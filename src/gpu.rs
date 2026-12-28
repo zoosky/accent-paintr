@@ -143,6 +143,8 @@ impl Gpu {
     pub(crate) fn new() -> Result<(Self, EventLoop<()>)> {
         let events_loop = EventLoop::new();
         let ctx = glium::glutin::ContextBuilder::new()
+            // Painting happens in a texture. Newer Mesa versions have no sRGB format to offer here.
+            .with_srgb(false)
             .with_multisampling(0)
             .build_headless(
                 &events_loop,

@@ -299,7 +299,7 @@ where
             }
         } else if options.brainstorm
             && options.output.is_some()
-            && render_count + 1 < options.world.frames.unwrap_or(usize::max_value())
+            && render_count + 1 < options.world.frames.unwrap_or(usize::MAX)
         {
             current_seed += 1;
         } else if report.explicit_quit || !options.brainstorm || options.output.is_some() {

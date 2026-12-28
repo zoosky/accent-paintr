@@ -19,10 +19,11 @@ See the [gallery](/posts/gallery) for what it can do.
 - A current stable version of [Rust](https://rustup.rs)
 - A graphics card with OpenGL 4.0 or newer. All Macs that run a current macOS have it
 
-On Debian and Ubuntu, also install the graphics libraries:
+On Debian and Ubuntu, also install a compiler and the graphics and font libraries:
 
 ```bash
-sudo apt-get install libgl1 libegl1 libx11-xcb1 libxcursor1 libxi6 libxrandr2
+sudo apt-get install build-essential pkg-config libfreetype-dev libfontconfig-dev \
+  libgl1 libegl1 libx11-xcb1 libxcursor1 libxi6 libxrandr2
 ```
 
 ### Your First Painting
