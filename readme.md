@@ -1,0 +1,43 @@
+# accent-paintr
+
+[![Rust](https://github.com/zoosky/accent-paintr/actions/workflows/rust.yml/badge.svg)](https://github.com/zoosky/accent-paintr/actions/workflows/rust.yml)
+
+A brush for generative fine illustrations. [Read the guide!](https://zoosky.github.io/accent-paintr/)
+
+accent-paintr is a graphics library and command line tool for print and web. You write a composition in Rust, and it paints it in a window or saves it as images.
+
+![Downpour, a drip painting](docs/content/posts/gallery/gallery-downpour.png)
+
+*Downpour*, from the [gallery](https://zoosky.github.io/accent-paintr/posts/gallery/). Its source is in [`examples/gallery_downpour.rs`](examples/gallery_downpour.rs).
+
+## Features
+
+* Repeatable paintings: every random number comes from a seed
+* Export at any resolution without changing the picture
+* A different GLSL shader for each path, if you like
+* Live editing of shaders, with `#include` support
+* Uniforms from plain Rust structs, with a derive macro
+* Animation, and a brainstorm mode to compare seeds
+
+## Getting Started
+
+You need a current stable version of Rust and OpenGL 4.0.
+
+```bash
+cargo new illustrations && cd illustrations
+cargo add --git https://github.com/zoosky/accent-paintr accent-paintr
+```
+
+The [guide](https://zoosky.github.io/accent-paintr/) continues from here. To see an example first, clone this repository and run:
+
+```bash
+cargo run --release --example gallery_downpour
+```
+
+## Credits
+
+accent-paintr is partially based on [valora](https://github.com/turnage/valora) by Payton Turnage, 2018, used under the MIT license.
+
+## License
+
+[MIT](license.md)

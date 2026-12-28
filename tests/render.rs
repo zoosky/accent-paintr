@@ -1,0 +1,266 @@
+//! Paints the documented examples and checks the colors at a few points of the picture. Paints the
+//! gallery and compares it with the published pictures.
+//!
+//! It paints with release builds, as the docs recommend, because errors in unsafe OpenGL code can
+//! show up only there.
+//!
+//! This needs OpenGL 4.0, and on Linux also a display; `xvfb-run` provides one. It has its own
+//! `main` instead of the test harness, and paints one example at a time.
+
+use image::{DynamicImage, GenericImageView};
+use std::{env, fs, path::Path, process::Command};
+
+const WHITE: [u8; 3] = [255, 255, 255];
+const RED: [u8; 3] = [255, 0, 0];
+const MAGENTA: [u8; 3] = [255, 0, 255];
+
+/// How far a color channel may be off, because GPUs round differently.
+const TOLERANCE: i32 = 4;
+
+struct Painting {
+    example: &'static str,
+    /// The directory to run in, because shaders are loaded relative to it.
+    directory: &'static str,
+    /// Points in the image, from the top left, and their colors.
+    points: &'static [((u32, u32), [u8; 3])],
+}
+
+// The shader examples paint `mix(white, color, x / width)`, converted from linear color to sRGB.
+const PAINTINGS: &[Painting] = &[
+    Painting {
+        example: "docs_home",
+        directory: ".",
+        points: &[((10, 10), WHITE), ((256, 325), RED), ((256, 175), RED)],
+    },
+    Painting {
+        example: "docs_illustrator",
+        directory: ".",
+        points: &[((10, 10), WHITE), ((256, 325), RED), ((256, 175), WHITE)],
+    },
+    Painting {
+        example: "docs_painting_the_canvas",
+        directory: ".",
+        points: &[
+            ((10, 10), WHITE),
+            ((256, 325), WHITE),
+            ((256, 425), MAGENTA),
+        ],
+    },
+    Painting {
+        example: "docs_path_creation",
+        directory: ".",
+        points: &[
+            ((10, 10), WHITE),
+            ((256, 325), WHITE),
+            ((256, 425), MAGENTA),
+        ],
+    },
+    Painting {
+        example: "docs_path_manipulation",
+        directory: ".",
+        points: &[((10, 10), WHITE), ((256, 325), RED)],
+    },
+    Painting {
+        example: "docs_randomness",
+        directory: ".",
+        points: &[((269, 23), RED), ((338, 614), RED), ((71, 20), WHITE)],
+    },
+    Painting {
+        example: "docs_paint_trait",
+        directory: ".",
+        points: &[
+            ((10, 10), WHITE),
+            ((120, 325), [255, 218, 255]),
+            ((400, 325), WHITE),
+        ],
+    },
+    Painting {
+        example: "docs_open_path",
+        directory: ".",
+        points: &[
+            ((10, 10), WHITE),
+            ((64, 225), MAGENTA),
+            ((192, 425), MAGENTA),
+        ],
+    },
+    Painting {
+        example: "docs_transforms",
+        directory: ".",
+        points: &[((10, 10), WHITE), ((256, 205), RED), ((256, 325), WHITE)],
+    },
+    Painting {
+        example: "docs_shader_include",
+        directory: "examples/docs_shader_include",
+        points: &[
+            ((10, 10), WHITE),
+            ((256, 325), RED),
+            ((288, 325), [0, 0, 0]),
+            ((304, 325), [192, 0, 0]),
+        ],
+    },
+    Painting {
+        example: "docs_custom_shaders",
+        directory: "examples/docs_custom_shaders",
+        points: &[
+            ((10, 10), WHITE),
+            ((130, 325), [246, 231, 231]),
+            ((380, 325), [228, 172, 172]),
+        ],
+    },
+    Painting {
+        example: "simple",
+        directory: ".",
+        points: &[
+            ((10, 10), WHITE),
+            ((130, 325), [0, 246, 232]),
+            ((380, 325), [0, 228, 174]),
+        ],
+    },
+];
+
+/// The gallery pieces and their seeds.
+const GALLERY: &[(&str, u64)] = &[
+    ("estuary", 0),
+    ("anemone", 0),
+    ("strata", 0),
+    ("boulevard", 0),
+    ("two_faces", 0),
+    ("squall", 2),
+    ("downpour", 0),
+];
+
+/// Paints the first frame of an example.
+fn paint(
+    example: &str,
+    directory: &str,
+    seed: u64,
+    size: (u32, u32),
+    output: &Path,
+) -> Result<DynamicImage, String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let output = output.join(example);
+    let result = Command::new(env!("CARGO"))
+        .args(&["run", "--release", "--quiet", "--manifest-path"])
+        .arg(root.join("Cargo.toml"))
+        .args(&["--example", example, "--", "--frames", "1"])
+        .args(&["--seed", &seed.to_string()])
+        .args(&["--width", &size.0.to_string()])
+        .args(&["--height", &size.1.to_string()])
+        .arg("--output")
+        .arg(&output)
+        .current_dir(root.join(directory))
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !result.status.success() {
+        return Err(format!(
+            "failed with {}\n{}",
+            result.status,
+            String::from_utf8_lossy(&result.stderr)
+        ));
+    }
+    image::open(output.join(format!("{}_1.png", seed))).map_err(|e| e.to_string())
+}
+
+fn is_close(a: &[u8], b: &[u8], tolerance: i32) -> bool {
+    a.iter()
+        .zip(b)
+        .all(|(a, b)| (i32::from(*a) - i32::from(*b)).abs() <= tolerance)
+}
+
+fn check_points(painting: &Painting, output: &Path) -> Result<(), String> {
+    let size = (512, 650);
+    let image = paint(painting.example, painting.directory, 0, size, output)?;
+    let mut problems = vec![];
+    for ((x, y), expected) in painting.points {
+        let actual = image.get_pixel(*x, *y).0;
+        if actual[3] != 255 || !is_close(&actual[..3], expected, TOLERANCE) {
+            problems.push(format!(
+                "at ({}, {}): expected {:?}, painted {:?}",
+                x, y, expected, actual
+            ));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
+}
+
+fn check_gallery(name: &str, seed: u64, output: &Path) -> Result<(), String> {
+    let published = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("docs/content/posts/gallery")
+        .join(format!("gallery-{}.png", name.replace('_', "-")));
+    let published = image::open(published).map_err(|e| e.to_string())?;
+    let size = published.dimensions();
+    let painted = paint(&format!("gallery_{}", name), ".", seed, size, output)?;
+    if painted.dimensions() != size {
+        return Err(format!(
+            "painted {:?} pixels, not {:?}",
+            painted.dimensions(),
+            size
+        ));
+    }
+
+    // GPUs smooth edges differently, so a few pixels may differ.
+    let different = published
+        .pixels()
+        .zip(painted.pixels())
+        .filter(|((_, _, a), (_, _, b))| !is_close(&a.0, &b.0, 24))
+        .count();
+    let share = different as f32 / (size.0 * size.1) as f32;
+    if share > 0.01 {
+        return Err(format!(
+            "{:.1}% of the pixels differ from the published picture",
+            share * 100.
+        ));
+    }
+    Ok(())
+}
+
+/// Returns the `docs_*` and `gallery_*` examples that are not listed above.
+fn missing() -> Vec<String> {
+    fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("docs_") || name.starts_with("gallery_"))
+        .filter(|name| PAINTINGS.iter().all(|p| p.example != name))
+        .filter(|name| {
+            GALLERY
+                .iter()
+                .all(|(g, _)| format!("gallery_{}", g) != *name)
+        })
+        .collect()
+}
+
+fn main() {
+    let output = env::temp_dir().join(format!("accent-paintr-render-{}", std::process::id()));
+    let mut failed = false;
+    let mut report = |name: &str, result: Result<(), String>| match result {
+        Ok(()) => println!("render {} ... ok", name),
+        Err(problem) => {
+            failed = true;
+            println!("render {} ... FAILED\n{}", name, problem);
+        }
+    };
+
+    for painting in PAINTINGS {
+        report(painting.example, check_points(painting, &output));
+    }
+    for (name, seed) in GALLERY {
+        report(name, check_gallery(name, *seed, &output));
+    }
+    for name in missing() {
+        report(
+            &name,
+            Err("add it to the lists in tests/render.rs".to_string()),
+        );
+    }
+
+    if failed {
+        println!("\nthe pictures are in {}", output.display());
+        std::process::exit(1);
+    }
+    fs::remove_dir_all(&output).unwrap();
+}

@@ -1,0 +1,142 @@
+---
+title: Running a Painting
+date: 2026-12-29
+lead: Preview a painting, find a seed you like, and export it.
+tags: [docs, cli]
+menu:
+  order: 2
+---
+
+Every painting that uses `Options::from_args()` is also a command line program. Put its options after `--`, so that cargo passes them on:
+
+```bash
+cargo run --release -- --seed 7
+```
+
+Always use `--release`. Debug builds paint much more slowly.
+
+### Previewing in a Window
+
+Without `--output`, the painting opens in a window and runs until you close it. Two keys work there:
+
+- **R** starts again with a new random seed
+- **Escape** closes the window
+
+accent-paintr does not show the seed that R picks. To be able to paint a picture again, print the seed in your setup function with `println!("seed {}", world.seed)`.
+
+`--frames 48` closes the window after 48 frames. Add `--brainstorm`, and the painting starts over instead of closing.
+
+### Saving to Files
+
+With `--output`, accent-paintr opens no window and saves each frame as a PNG file in the folder you name:
+
+```bash
+cargo run --release -- --frames 1 --output out
+```
+
+This saves `out/0_1.png`. The name consists of the seed and the frame number. Frame 0 is never saved, so the first file is frame 1. Existing files with the same name are overwritten.
+
+Set `--frames` whenever you save. Without it, accent-paintr saves frames until you stop it with Ctrl+C.
+
+If a painting needs time to develop, skip its first frames with `--delay`. This saves only frame 101:
+
+```bash
+cargo run --release -- --delay 100 --frames 1 --output out
+```
+
+### Comparing Seeds
+
+With `--brainstorm` and `--output`, each file gets the next seed. This saves 20 different pictures, with the seeds 0 to 19:
+
+```bash
+cargo run --release -- --brainstorm --frames 20 --output out
+```
+
+Pick one, and paint it again with its `--seed`.
+
+### Exporting at a Higher Resolution
+
+`--width` and `--height` set the size of the world that you compose in. `--scale` multiplies the number of pixels and leaves the composition as it is. This saves the default world of 512 by 650 as an image of 4096 by 5200 pixels:
+
+```bash
+cargo run --release -- --scale 8 --frames 1 --output print
+```
+
+For print, divide the pixels by the resolution of the printer: at 300 dots per inch, this image is about 13.6 by 17.3 inches (35 by 44 cm). How far you can go depends on the largest texture and the memory of your graphics card.
+
+Change the scale, not the width and height, to get a larger version of the same picture. If you use [custom shaders](/posts/custom-shaders), they have to take the scale into account.
+
+### Making a Video
+
+Save the frames, then join them with [ffmpeg](https://ffmpeg.org). At the default rate of 24 frames per second, 120 frames make a video of five seconds:
+
+```bash
+cargo run --release -- --frames 120 --output out
+ffmpeg -framerate 24 -i out/0_%03d.png -pix_fmt yuv420p painting.mp4
+```
+
+`%03d` stands for a frame number with three digits. accent-paintr fills frame numbers with zeros up to the length of the `--frames` value, so use `%02d` for `--frames 48`.
+
+### All Options
+
+`--help` prints this list. Note that `-h` is short for `--height`, not for help.
+
+```
+accent-paintr 0.2.12
+Command line options for a painting run.
+
+Construct with `Options::from_args()` to run the CLI.
+
+USAGE:
+    simple [FLAGS] [OPTIONS]
+
+FLAGS:
+    -b, --brainstorm
+            In brainstorm mode:
+
+            * When rendering a limited number of frames to screen, the preview will not close.
+
+            * When rendering to file, every frame will be rendered with a different seed.
+        --help
+            Prints help information
+
+    -V, --version
+            Prints version information
+
+
+OPTIONS:
+    -d, --delay <delay>
+            The number of frames to delay saving to file. For example, if delay=100, 100 frames will be rendered
+            silently and then the 101st and those after it will be saved to file [default: 0]
+    -r, --frames_per_second <framerate>
+            The number of frames (to try) to render per second [default: 24]
+
+    -f, --frames <frames>
+            The total number of frames in this painting
+
+    -h, --height <height>
+            The height in coordinate space of the painting.
+
+            Coordinate space may differ from output space. If height is 500 but scale is 10, the painting will have a
+            coordinate space height of 500, but the final output will have a height of 5000 pixels. [default: 650]
+    -o, --output <output>
+            Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png
+
+    -s, --scale <scale>
+            The scale of the output.
+
+            The final output space is (width*scale)x(height*scale). This value is useful for painting and doing work at
+            one quickly rendering resolution, and later exporting at a much higher resolution while preserving the
+            composition exactly.
+
+            This value may be needed when writing shaders or using other raster graphics, to adjust them for the real
+            output size. Vector painting such as with paths should not need to consider this. [default: 1.0]
+    -e, --seed <seed>
+            The RNG seed for this painting [default: 0]
+
+    -w, --width <width>
+            The width in coordinate space of the painting.
+
+            Coordinate space may differ from output space. If width is 500 but scale is 10, the painting will have a
+            coordinate space width of 500, but the final output will have a width of 5000 pixels. [default: 512]
+```

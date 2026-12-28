@@ -1,0 +1,109 @@
+---
+title: Painting the Canvas
+date: 2026-12-28
+lead: Coordinates, colors, and the canvas you paint on.
+tags: [docs, canvas]
+menu:
+  order: 3
+---
+
+You paint on a [Canvas](https://github.com/zoosky/accent-paintr/blob/main/src/canvas.rs). It has drawing operations for building a path, and for filling or stroking it. For example, this strokes a triangle:
+
+```rust
+canvas.set_color(LinSrgb::new(1., 0., 1.));
+canvas.move_to(P2::new(430., 225.));
+canvas.line_to(P2::new(83., 225.));
+canvas.line_to(P2::new(256., 525.));
+canvas.close_path();
+canvas.set_stroke_width(10.);
+canvas.stroke();
+```
+
+![A stroked triangle.](basics-triangle.gif)
+
+### Coordinates
+
+The origin is the bottom left corner. `x` grows to the right and `y` grows upwards, to `world.width` and `world.height`. Angles start on the right and grow counterclockwise.
+
+`P2` is a point and `V2` is a vector. `world.center()` returns the middle of the painting. Place things relative to the world instead of using fixed numbers, and the painting also works in other sizes.
+
+### Paths
+
+`move_to` starts a path. These operations add to it:
+
+- `line_to` adds a straight line
+- `quadratic_to` and `cubic_to` add Bézier curves with one or two control points
+- `arc` adds a part of an ellipse
+- `close_path` joins the end to the start
+
+`fill` paints the area inside the path, and `stroke` paints a line along it. Both use up the path, so build it again if you want to do both. The canvas holds one path at a time: `move_to` discards a path that you have not painted yet.
+
+### Colors
+
+`set_color` applies to everything you paint after it. It accepts the color types of [palette](https://docs.rs/palette/0.5.0/palette/), such as `LinSrgb` and `Hsv`. `set_color_alpha` also takes an opacity between 0 and 1.
+
+`LinSrgb` holds linear light, which is what accent-paintr calculates with. Color pickers and hex codes use sRGB instead. If you pass their numbers to `LinSrgb` unchanged, the colors come out too light, so convert them with `palette::Srgb::new(0.8, 0.4, 0.2).into_linear()`. Saved files are always in sRGB.
+
+### The Paint Trait
+
+You rarely have to work at this low level. Any type that implements [Paint](https://github.com/zoosky/accent-paintr/blob/main/src/paint.rs) knows how to draw its own path, and the shapes in accent-paintr do. Wrap a shape in `Filled` or `Stroked` to paint it. This strokes an equilateral triangle:
+
+```rust
+canvas.set_color(LinSrgb::new(1., 0., 1.));
+canvas.paint(Stroked {
+    width: 2.,
+    element: Ngon::triangle(world.center(), /*radius=*/ 200.),
+});
+```
+
+[Path Creation](/posts/path-creation) lists the shapes.
+
+### Painting Your Own Types
+
+Implement `Paint` for your own patterns, and you can use them like the built-in shapes. This flower draws one path, with a curve for each petal:
+
+```rust
+#[derive(Copy, Clone, Debug)]
+struct Flower {
+    center: P2,
+    radius: f32,
+    petals: usize,
+}
+
+impl Paint for Flower {
+    fn paint(&self, canvas: &mut Canvas) {
+        let petal = Angle::two_pi() / self.petals as f32;
+
+        canvas.move_to(self.center);
+        for i in 0..self.petals {
+            let start = petal * i as f32;
+            let left = self.center.translate_along(start, self.radius);
+            let right = self.center.translate_along(start + petal, self.radius);
+            canvas.cubic_to(left, right, self.center);
+        }
+        canvas.close_path();
+    }
+}
+```
+
+Now you can fill and stroke it:
+
+```rust
+let flower = Flower {
+    center: world.center(),
+    radius: 250.,
+    petals: 7,
+};
+
+canvas.set_color_alpha(LinSrgb::new(1., 0., 1.), 0.3);
+canvas.paint(Filled(flower));
+canvas.set_color(LinSrgb::new(1., 0., 1.));
+canvas.paint(Stroked {
+    width: 2.,
+    element: flower,
+});
+```
+
+![A flower with seven petals, filled with light magenta and outlined in magenta.](basics-flower.png)
+
+`Filled` and `Stroked` paint the path that `paint` leaves on the canvas. For a pattern with several paths or colors, set the colors and paint each part inside `paint`, and pass the value to `canvas.paint` without a wrapper.

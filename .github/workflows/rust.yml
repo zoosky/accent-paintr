@@ -1,0 +1,21 @@
+name: Rust
+
+on: [push]
+
+jobs:
+  build:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Run Rustfmt
+      run: cargo fmt -- --check
+    - name: Run Cargo check
+      run: cargo check --features=ci
+    - name: Build
+      run: cargo build --verbose --all
+    - name: Install a display and software OpenGL for the rendering test
+      run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libgl1 libegl1 libx11-xcb1 libxcursor1 libxi6 libxrandr2
+    - name: Run tests
+      run: xvfb-run -a cargo test --verbose --all

@@ -1,0 +1,15 @@
+[package]
+name = "accent-paintr_derive"
+version = "0.1.0"
+authors = ["Zoo Sky <zoosky@gmail.com>"]
+edition = "2018"
+description = "Derives for accent-paintr."
+license = "MIT"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = "1.0.11"
+proc-macro2 = "1.0.6"
+quote = "1.0.2"

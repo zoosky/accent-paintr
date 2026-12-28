@@ -1,0 +1,67 @@
+server:
+  address: "127.0.0.1"
+  port: 4410
+
+content:
+  directory: "./content"
+
+theme:
+  name: "papermood"
+  directory: "./themes"
+
+site:
+  name: "accent-paintr"
+  description: "A brush for generative fine illustrations."
+  # The site's public URL. Feeds and social tags use it for absolute links,
+  # and its path (/accent-paintr) prefixes every internal link in the build.
+  url: "https://zoosky.github.io/accent-paintr"
+  language: en            # the default language owns the plain URLs
+  languages: [en]         # two or more entries switch i18n on
+  extra:
+    papermood:
+      default_theme: auto # auto | light | dark
+      show_reading_time: true
+      show_breadcrumbs: true
+      show_toc: true
+      show_post_nav_links: true
+      show_rss_in_list: true
+      show_backlinks: true  # "Pages linking here" from [[wiki links]]
+      posts_prefix: /posts  # scope the home feed and archives to one section
+      home_limit: 0         # the home page lists the chapters itself
+      home_info:
+        title: "accent-paintr"
+        # The card body comes from content/home/default.md (and its
+        # translations). This plain-text string is the fallback for a
+        # home page without a body.
+        content: >-
+          A brush for generative fine illustrations.
+      menu:
+        - name: Docs
+          url: /posts
+        - name: Archives
+          url: /archives
+        - name: Search
+          url: /search
+        - name: Tags
+          url: /tags
+      social:
+        - name: rss
+          url: /feed.xml
+
+# Server-side diagram rendering in every mode. Papermood loads no external
+# JavaScript, so mermaid and svgbob blocks arrive as inline SVG.
+diagrams:
+  render_mode: server
+
+search:
+  enabled: true
+  exclude:
+    - "/404"
+    - "/tags/*"
+
+feed:
+  enabled: true
+
+dev:
+  hot_reload: true
+  browser_reload: true

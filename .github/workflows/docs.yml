@@ -1,0 +1,61 @@
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+    - docs/**
+    - .github/workflows/docs.yml
+  workflow_dispatch:
+
+env:
+  ACCENT_VERSION: v0.30.0-rc.8
+
+# Let a running deployment finish, then deploy the newest commit.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install accent
+      run: |
+        curl -fsSL "https://raw.githubusercontent.com/AccentCMS/accent/$ACCENT_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
+        sh "$RUNNER_TEMP/install.sh" --require-verify
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+    - name: Validate content
+      run: accent validate
+      working-directory: docs
+    - name: Build site
+      run: accent build --clean
+      working-directory: docs
+    - name: Upload site
+      uses: actions/upload-pages-artifact@v5
+      with:
+        path: docs/output
+
+  deploy:
+
+    needs: build
+    runs-on: ubuntu-latest
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v5
