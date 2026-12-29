@@ -83,6 +83,15 @@ fn paint(name: &str, ctx: Context, canvas: &mut Canvas) {
                 height: 4.,
             }));
         }
+        // Half white and half black.
+        "sharp_gradient" => {
+            let ends = (P2::new(0., 0.), P2::new(64., 9.));
+            let gradient = Gradient::linear(ends.0, ends.1)
+                .color(0.5, white)
+                .color(0.5, black);
+            canvas.set_gradient(&gradient);
+            canvas.paint(Filled(world));
+        }
         "no_colors" => {
             canvas.set_gradient(&Gradient::radial(world.center(), 20.));
             canvas.paint(Filled(world));
@@ -560,6 +569,23 @@ fn gradients_look_the_same_at_every_scale(output: &Path) {
     fails_with("no_colors", &args, "a gradient needs 1 to 16 colors");
 }
 
+fn sharp_edges_in_gradients_are_smooth(output: &Path) {
+    let image = image::open(&save(output, "sharp_gradient", &[])[0]).unwrap();
+    let mut between = 0;
+    for y in 0..SIZE {
+        let row: Vec<_> = (0..SIZE).map(|x| image.get_pixel(x, y).0[0]).collect();
+        assert!(row.is_sorted_by(|a, b| a >= b), "{:?}", row);
+        assert_eq!((row[0], row[SIZE as usize - 1]), (255, 0));
+        between += row.iter().filter(|v| (1..255).contains(*v)).count();
+    }
+    // About one pixel in each row.
+    assert!(
+        (SIZE as usize / 2..SIZE as usize * 2).contains(&between),
+        "{}",
+        between
+    );
+}
+
 fn svg_files_hold_the_paths(output: &Path) {
     let text = |files: &[PathBuf]| fs::read_to_string(files.last().unwrap()).unwrap();
     let paths = |text: &str| text.matches("<path ").count();
@@ -640,7 +666,11 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 21] = [
+    let tests: [(&str, Test); 22] = [
+        (
+            "sharp_edges_in_gradients_are_smooth",
+            sharp_edges_in_gradients_are_smooth,
+        ),
         (
             "gradients_look_the_same_at_every_scale",
             gradients_look_the_same_at_every_scale,

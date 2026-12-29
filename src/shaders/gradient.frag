@@ -29,22 +29,23 @@ float place(int i) {
 
 void main() {
   vec2 line = end - start;
-  float t = 1.;
+  // Behind the last color, for a gradient without a length.
+  float t = 2.;
   if (radius > 0.) {
     t = length(v_position - start) / radius;
   } else if (dot(line, line) > 0.) {
     t = dot(v_position - start, line) / dot(line, line);
   }
+  float pixel = max(fwidth(t), 1e-6);
 
   vec4 mixed = color(0);
   for (int i = 1; i < count; i++) {
     float before = place(i - 1);
     float after = place(i);
-    if (t >= after) {
-      mixed = color(i);
-    } else if (t > before) {
-      mixed = mix(color(i - 1), color(i), (t - before) / (after - before));
-    }
+    // Colors at the same place change within a pixel, or else the edge would be jagged.
+    float width = max(after - before, pixel);
+    float part = clamp((t - (before + after) / 2.) / width + 0.5, 0., 1.);
+    mixed += (color(i) - color(i - 1)) * part;
   }
-  frag = mixed.a > 0. ? vec4(mixed.rgb / mixed.a, mixed.a) : vec4(0.);
+  frag = mixed.a > 0. ? clamp(vec4(mixed.rgb / mixed.a, mixed.a), 0., 1.) : vec4(0.);
 }

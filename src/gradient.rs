@@ -4,7 +4,11 @@ use crate::{
     P2,
     uniforms::{IntoUniformValue, UniformValue},
 };
-use palette::{Alpha, LinSrgb, LinSrgba, convert::IntoColorUnclamped};
+use palette::{
+    Alpha, LinSrgb, LinSrgba,
+    convert::IntoColorUnclamped,
+    encoding::{FromLinear, Srgb},
+};
 use std::collections::HashMap;
 
 /// How many colors `gradient.frag` has space for.
@@ -131,20 +135,49 @@ impl Gradient {
         values
     }
 
-    /// Returns the colors with others between them, for programs that mix colors in another way. The
-    /// places are from 0 to 1.
+    /// Returns the colors with others between them, for programs that mix them in sRGB and without
+    /// their opacity. The places are from 0 to 1.
     pub(crate) fn fine_colors(&self) -> Vec<(f32, LinSrgba)> {
-        const STEPS: usize = 16;
         let mut fine: Vec<_> = self.colors.first().copied().into_iter().collect();
         for pair in self.colors.windows(2) {
-            let ((from, a), (to, b)) = (pair[0], pair[1]);
-            let steps = if a == b || from == to { 1 } else { STEPS };
-            for step in 1..=steps {
-                let part = step as f32 / steps as f32;
-                fine.push((from + (to - from) * part, mix(a, b, part)));
+            let ((from, mut a), (to, mut b)) = (pair[0], pair[1]);
+            // An invisible color would tint the visible one.
+            if a.alpha <= 0. {
+                a.color = b.color;
+            } else if b.alpha <= 0. {
+                b.color = a.color;
             }
+            if fine.last() != Some(&(from, a)) {
+                fine.push((from, a));
+            }
+            if from < to {
+                add_between(&mut fine, (from, a), (to, b), 8);
+            }
+            fine.push((to, b));
         }
         fine
+    }
+}
+
+/// Adds colors until mixing them in sRGB makes no visible difference.
+fn add_between(
+    fine: &mut Vec<(f32, LinSrgba)>,
+    from: (f32, LinSrgba),
+    to: (f32, LinSrgba),
+    depth: usize,
+) {
+    let encode = |color: LinSrgba| {
+        let encode = |value: f32| -> f32 { Srgb::from_linear(value.clamp(0., 1.)) };
+        let color = color.color;
+        [encode(color.red), encode(color.green), encode(color.blue)]
+    };
+    let middle = ((from.0 + to.0) / 2., mix(from.1, to.1, 0.5));
+    let (a, b, exact) = (encode(from.1), encode(to.1), encode(middle.1));
+    let is_off = (0..3).any(|i| ((a[i] + b[i]) / 2. - exact[i]).abs() > 0.5 / 255.);
+    if depth > 0 && is_off {
+        add_between(fine, from, middle, depth - 1);
+        fine.push(middle);
+        add_between(fine, middle, to, depth - 1);
     }
 }
 
@@ -162,7 +195,7 @@ fn premultiply(color: LinSrgba) -> [f32; 4] {
     ]
 }
 
-/// Mixes like the shader. An invisible color does not change the other one.
+/// Mixes like the shader.
 fn mix(a: LinSrgba, b: LinSrgba, part: f32) -> LinSrgba {
     let (a, b) = (premultiply(a), premultiply(b));
     let [red, green, blue, alpha] = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * part);
@@ -189,12 +222,38 @@ mod test {
     }
 
     #[test]
-    fn colors_between_are_mixed_in_linear_light() {
-        let fine = gradient().color(0., RED).color(1., BLUE).fine_colors();
-        assert_eq!(fine[8], (0.5, LinSrgba::new(0.5, 0., 0.5, 1.)));
-        // Something invisible has no color.
-        let fine = gradient().color(0., RED).color_alpha(1., BLUE, 0.);
-        assert_eq!(fine.fine_colors()[8], (0.5, LinSrgba::new(1., 0., 0., 0.5)));
+    fn mixing_in_srgb_looks_the_same() {
+        let encode = |value: f32| -> f32 { Srgb::from_linear(value) };
+        for (dark, light) in [(0., 1.), (0.02, 0.3), (1., 0.)] {
+            let (a, b) = (LinSrgb::new(dark, 0., 0.), LinSrgb::new(light, 0., 0.));
+            let fine = gradient().color(0., a).color(1., b).fine_colors();
+            assert!(fine.len() < 100, "{} colors", fine.len());
+            for i in 0..=1000 {
+                let place = i as f32 / 1000.;
+                let next = fine.partition_point(|(p, _)| *p < place).max(1);
+                let ((from, a), (to, b)) = (fine[next - 1], fine[next]);
+                let part = (place - from) / (to - from);
+                let mixed = encode(a.red) + (encode(b.red) - encode(a.red)) * part;
+                let exact = encode(dark + (light - dark) * place);
+                // Exactly at black, sRGB is too steep for a few colors.
+                let limit = if dark.min(light) == 0. { 2. } else { 1. };
+                let off = (mixed - exact).abs() * 255.;
+                assert!(off < limit, "{} at {}", off, place);
+            }
+        }
+    }
+
+    #[test]
+    fn invisible_colors_have_no_tint() {
+        let fine = gradient()
+            .color_alpha(0., BLUE, 0.)
+            .color(0.5, RED)
+            .color_alpha(1., BLUE, 0.)
+            .fine_colors();
+        let visible: Vec<_> = fine.iter().filter(|(_, c)| c.color != RED).collect();
+        // The first one is at the same place as a red one, so nothing is mixed with it.
+        assert_eq!(visible.len(), 1);
+        assert_eq!((fine[0].0, fine[1].0), (0., 0.));
     }
 
     #[test]
