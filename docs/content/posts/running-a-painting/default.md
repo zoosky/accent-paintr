@@ -80,7 +80,7 @@ Pick one, and paint it again with its `--seed`.
 cargo run --release -- --scale 8 --frames 1 --output print
 ```
 
-How far you can go depends on the largest texture and the memory of your graphics card.
+How far you can go depends on your graphics card. If the picture is too large, the error message tells you the largest scale that fits.
 
 Change the scale, not the width and height, to get a larger version of the same picture. If you use [custom shaders](/posts/custom-shaders), they have to take the scale into account.
 
@@ -121,7 +121,7 @@ The file also has the version of accent-paintr. If you run the painting with `ca
 
 ### Making a Video
 
-Save the frames, then join them with [ffmpeg](https://ffmpeg.org). At the default rate of 24 frames per second, 120 frames make a video of five seconds:
+Save the frames, then join them with [ffmpeg](https://ffmpeg.org). At the default rate of 24 frames per second, 120 frames make a video of five seconds. The terminal shows how many are finished:
 
 ```bash
 cargo run --release -- --frames 120 --output out

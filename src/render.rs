@@ -5,6 +5,7 @@ use crate::{
     canvas::*,
     gpu::*,
     preview::{self, Action},
+    progress::Progress,
     settings::{self, Commit},
     window::PreviewWindow,
 };
@@ -109,6 +110,7 @@ pub struct Renderer<'a, F> {
     /// How many frames to render after the delay. The options say what the painting knows.
     pub frames: Option<usize>,
     pub commit: Option<&'a Commit>,
+    pub progress: &'a mut Progress,
     pub rng: &'a mut ChaCha20Rng,
     pub output_width: u32,
     pub output_height: u32,
@@ -366,10 +368,11 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         if let RenderStrategy::File { output_path, .. } = &*self.strategy
             && frame_number > self.options.delay
         {
-            std::fs::write(
-                output_path(frame_number, current_seed),
-                self.encode(self.sheet(), frame_number)?,
-            )?;
+            let file = output_path(frame_number, current_seed);
+            let png = self.encode(self.sheet(), frame_number)?;
+            std::fs::write(&file, png)
+                .map_err(|e| anyhow::anyhow!("could not save {}: {}", file.display(), e))?;
+            self.progress.finish_one();
         }
         self.show()
     }

@@ -10,6 +10,7 @@ mod gpu;
 mod noise_traits;
 mod paper;
 mod preview;
+mod progress;
 mod raster;
 mod render;
 mod settings;
@@ -76,6 +77,7 @@ use anyhow::Error;
 use clap::Args;
 use euclid::{Point3D, Size2D, UnknownUnit, Vector2D, Vector3D};
 use lyon_path::math::Point;
+use progress::Progress;
 use render::*;
 use settings::Commit;
 use std::{path::PathBuf, time::Duration};
@@ -263,6 +265,18 @@ where
     {
         anyhow::bail!("--dpi must be above 0, but it is {}", dpi);
     }
+    let world = &options.world;
+    let numbers = [
+        ("width", world.width),
+        ("height", world.height),
+        ("scale", world.scale),
+        ("frames_per_second", world.framerate as f32),
+    ];
+    for (name, number) in numbers {
+        if !(number.is_finite() && number > 0.) {
+            anyhow::bail!("--{} must be above 0, but it is {}", name, number);
+        }
+    }
     let (output_width, output_height) = if let Some(size) = options.size {
         let dpi = *options.dpi.get_or_insert(paper::DEFAULT_DPI);
         let (output, scale) = size.output(&options.world, dpi)?;
@@ -286,6 +300,7 @@ where
 
     let (gpu, mut strategy) = if let Some(base_path) = options.output.clone() {
         let gpu = Gpu::new()?;
+        check_size(&options, (output_width, output_height), gpu.largest_side())?;
         let sheet = gpu.build_sheet(
             output_width,
             output_height,
@@ -351,6 +366,10 @@ where
         preview::tell(preview::KEYS);
     }
     let mut render_count = 0;
+    let mut progress = Progress::new(match options.output {
+        Some(_) => frames.unwrap_or(1),
+        None => 0,
+    });
     loop {
         let current_seed = seeds.current();
         if let RenderStrategy::Screen { window, .. } = &strategy {
@@ -379,6 +398,7 @@ where
                 _ => frames,
             },
             commit: commit.as_ref(),
+            progress: &mut progress,
             rng: &mut rng,
             output_width,
             output_height,
@@ -407,8 +427,56 @@ where
 
         render_count += 1;
     }
+    if let Some(folder) = &options.output {
+        progress.end(folder);
+    }
 
     Ok(())
+}
+
+/// Returns an error if the graphics card cannot paint a picture of this size, with an option that
+/// makes it fit.
+fn check_size(options: &Options, output: (u32, u32), limit: u32) -> Result<()> {
+    let world = &options.world;
+    if output.0 == 0 || output.1 == 0 {
+        anyhow::bail!(
+            "a painting of {} by {} with --scale {} has less than a pixel",
+            world.width,
+            world.height,
+            world.scale
+        );
+    }
+    let longest = output.0.max(output.1);
+    if longest <= limit {
+        return Ok(());
+    }
+    // Rounded down, with three digits.
+    let round = |number: f64| {
+        let digits = 10_f64.powf(2. - number.log10().floor());
+        (number * digits).floor() / digits
+    };
+    let option = match options.size {
+        Some(_) => {
+            let dpi = options.dpi.unwrap_or(paper::DEFAULT_DPI);
+            format!(
+                "--dpi {}",
+                round(dpi * f64::from(limit) / f64::from(longest))
+            )
+        }
+        None => {
+            let side = f64::from(world.width.max(world.height));
+            format!("--scale {}", round(f64::from(limit) / side))
+        }
+    };
+    anyhow::bail!(
+        "the picture would have {} by {} pixels, but this graphics card can only paint {} by {}. \
+         With {} it fits",
+        output.0,
+        output.1,
+        limit,
+        limit,
+        option
+    )
 }
 
 /// Run an illustrator.
@@ -421,7 +489,40 @@ pub fn run<I: Illustrator>(options: Options) -> Result<()> {
 
 #[cfg(test)]
 mod test {
-    use super::prelude::*;
+    use super::{check_size, prelude::*};
+
+    #[test]
+    fn pictures_that_are_too_large_get_a_size_that_fits() {
+        let limit = 16384;
+        let suggestion = |args: &str| {
+            let mut options = Options::parse_from(format!("test {}", args).split(' '));
+            let world = &mut options.world;
+            let output = match options.size {
+                Some(size) => {
+                    let (output, scale) = size.output(world, options.dpi.unwrap()).unwrap();
+                    world.scale = scale;
+                    output
+                }
+                None => (
+                    (world.width * world.scale) as u32,
+                    (world.height * world.scale) as u32,
+                ),
+            };
+            check_size(&options, output, limit).map_err(|e| {
+                let text = e.to_string();
+                text.split("With ").nth(1).unwrap().replace(" it fits", "")
+            })
+        };
+        assert_eq!(suggestion("--scale 400"), Err("--scale 25.2".to_string()));
+        assert_eq!(suggestion("--scale 25.2"), Ok(()));
+        let huge = "--width 200000 --height 10";
+        let scale = suggestion(huge).unwrap_err();
+        assert_eq!(scale, "--scale 0.0819");
+        let paper = "--width 841 --height 1189 --size A0 --dpi";
+        let dpi = suggestion(&format!("{} 1200", paper)).unwrap_err();
+        assert_eq!(dpi, "--dpi 350");
+        assert_eq!(suggestion(&format!("{} 350", paper)), Ok(()));
+    }
 
     /// If this fails after an update, seeds give other pictures than before.
     #[test]

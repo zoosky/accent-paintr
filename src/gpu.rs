@@ -335,6 +335,11 @@ impl Gpu {
         Ok((gpu, adapter))
     }
 
+    /// Returns the largest width and height of a picture in pixels.
+    pub(crate) fn largest_side(&self) -> u32 {
+        self.device.limits().max_texture_dimension_2d
+    }
+
     /// Whether the graphics card can paint with 32 bits per channel, and not only 16.
     pub(crate) fn is_precise(&self) -> bool {
         self.format == TextureFormat::Rgba32Float
@@ -487,7 +492,7 @@ impl Gpu {
         passes: Passes,
         keep_paint: bool,
     ) -> Result<Sheet> {
-        let limit = self.device.limits().max_texture_dimension_2d;
+        let limit = self.largest_side();
         if width == 0 || height == 0 {
             bail!(
                 "the picture has no pixels, because its size is {}x{}",

@@ -422,7 +422,17 @@ fn bad_input_gives_an_error(output: &Path) {
     );
     let sizes = ["--width", "200000", "--output", output];
     fails_with("half", &sizes, "this graphics card can only paint");
-    fails_with("half", &["--width", "0", "--output", output], "no pixels");
+    for (option, value) in [
+        ("--width", "0"),
+        ("--height", "NaN"),
+        ("--scale", "0"),
+        ("--frames_per_second", "0"),
+    ] {
+        let text = format!("{} must be above 0", option);
+        fails_with("half", &[option, value, "--output", output], &text);
+    }
+    let sizes = ["--scale", "0.001", "--output", output];
+    fails_with("half", &sizes, "less than a pixel");
 }
 
 fn paper_sizes_are_saved(output: &Path) {
