@@ -3,6 +3,7 @@
 use crate::{
     Result,
     glsl::{self, Fragment},
+    gradient::Gradient,
     raster::{Method, raster_path},
     uniforms::*,
     window::PreviewWindow,
@@ -39,6 +40,7 @@ pub struct GpuVertex {
 }
 
 const FRAGMENT_SHADER: &str = include_str!("shaders/default.frag");
+const GRADIENT_SHADER: &str = include_str!("shaders/gradient.frag");
 
 /// The samples per pixel that the graphics card paints at once. All cards have 4, but not all have
 /// more. `average.wgsl` has the same number.
@@ -67,6 +69,19 @@ pub struct Element {
     pub color: LinSrgba,
     pub raster_method: Method,
     pub shader: Shader,
+    /// The gradient that the shader paints, if it does.
+    pub gradient: Option<Rc<Gradient>>,
+}
+
+impl Shader {
+    /// Returns the same shader with other values.
+    pub(crate) fn with_values(&self, values: HashMap<String, UniformValue>) -> Self {
+        Self {
+            id: random(),
+            program: self.program.clone(),
+            uniforms: Rc::new(values),
+        }
+    }
 }
 
 /// How often a picture is painted, each time shifted by less than a pixel. The mean has smoother
@@ -158,6 +173,7 @@ pub struct Gpu {
     average_layout: BindGroupLayout,
     average: RenderPipeline,
     program: Option<Rc<Program>>,
+    gradient: Option<Rc<Program>>,
 }
 
 /// Triangles with the same shader.
@@ -330,8 +346,10 @@ impl Gpu {
             average_layout,
             average,
             program: None,
+            gradient: None,
         };
         gpu.program = Some(gpu.compile_glsl(FRAGMENT_SHADER)?);
+        gpu.gradient = Some(gpu.compile_glsl(GRADIENT_SHADER)?);
         Ok((gpu, adapter))
     }
 
@@ -397,6 +415,15 @@ impl Gpu {
         self.program
             .as_ref()
             .is_some_and(|program| Rc::ptr_eq(program, &shader.program))
+    }
+
+    /// Returns the shader for gradients, which still needs its values.
+    pub(crate) fn gradient_shader(&self) -> Shader {
+        Shader {
+            id: random(),
+            program: self.gradient.clone().expect("it is set in the constructor"),
+            uniforms: Default::default(),
+        }
     }
 
     pub(crate) fn default_shader(&self) -> Shader {

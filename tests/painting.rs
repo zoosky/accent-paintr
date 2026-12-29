@@ -59,6 +59,34 @@ fn paint(name: &str, ctx: Context, canvas: &mut Canvas) {
             canvas.set_color(LinSrgb::new(light, light, light));
             canvas.paint(Filled(world));
         }
+        "gradients" => {
+            let ends = (P2::new(0., 0.), P2::new(64., 64.));
+            canvas.set_gradient(
+                &Gradient::linear(ends.0, ends.1)
+                    .color(0., white)
+                    .color(1., black),
+            );
+            canvas.paint(Filled(world));
+            let circle = Gradient::radial(world.center(), 20.);
+            canvas.set_gradient(
+                &circle
+                    .color(0., black)
+                    .color(0.9, white)
+                    .color_alpha(1., white, 0.),
+            );
+            canvas.paint(Filled(world));
+            // The next color ends the gradient.
+            canvas.set_color(white);
+            canvas.paint(Filled(Rect {
+                bottom_left: P2::new(60., 60.),
+                width: 4.,
+                height: 4.,
+            }));
+        }
+        "no_colors" => {
+            canvas.set_gradient(&Gradient::radial(world.center(), 20.));
+            canvas.paint(Filled(world));
+        }
         "slope" => {
             canvas.move_to(P2::new(0., 0.));
             canvas.line_to(P2::new(64., 0.));
@@ -504,6 +532,34 @@ fn settings_paint_the_same_picture(output: &Path) {
     assert!(fs::read(again).unwrap() == bytes, "another picture");
 }
 
+fn gradients_look_the_same_at_every_scale(output: &Path) {
+    let open = |args: &[&str]| image::open(&save(output, "gradients", args)[0]).unwrap();
+    let small = open(&[]);
+    // The middle of a pixel stays where it is.
+    let large = open(&["--scale", "3"]);
+    for x in 0..SIZE {
+        for y in 0..SIZE {
+            // Not at the edge of the circle and the square.
+            let distance = (x as f32 - 31.5).hypot(y as f32 - 31.5);
+            if (17. ..21.).contains(&distance) || (x > 58 && y < 5) {
+                continue;
+            }
+            let (a, b) = (
+                small.get_pixel(x, y).0,
+                large.get_pixel(3 * x + 1, 3 * y + 1).0,
+            );
+            let same = a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 3);
+            assert!(same, "at {}, {}: {:?} and {:?}", x, y, a, b);
+        }
+    }
+    assert!(small.get_pixel(1, 62).0[0] > 250);
+    assert!(small.get_pixel(32, 32).0[0] < 60);
+    assert_eq!(small.get_pixel(62, 1).0, [255; 4]);
+
+    let args = ["--output", output.to_str().unwrap()];
+    fails_with("no_colors", &args, "a gradient needs 1 to 16 colors");
+}
+
 fn svg_files_hold_the_paths(output: &Path) {
     let text = |files: &[PathBuf]| fs::read_to_string(files.last().unwrap()).unwrap();
     let paths = |text: &str| text.matches("<path ").count();
@@ -584,7 +640,11 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 20] = [
+    let tests: [(&str, Test); 21] = [
+        (
+            "gradients_look_the_same_at_every_scale",
+            gradients_look_the_same_at_every_scale,
+        ),
         ("svg_files_hold_the_paths", svg_files_hold_the_paths),
         ("svg_files_warn_about_shaders", svg_files_warn_about_shaders),
         (

@@ -23,6 +23,7 @@ src/                    library source
   attributes/           center
   paint.rs              Paint trait — how shapes get drawn
   path.rs               Path — held, mutable paths
+  gradient.rs           Gradient — linear and radial, painted with shaders/gradient.frag
   text.rs               Font, Text, Letter — text from font files as paths
   raster.rs             Path rasterizer — turns vector paths into GPU vertices
   svg.rs                saves the paths as SVG files
@@ -34,7 +35,7 @@ src/                    library source
   preview.rs            keys and seeds of the preview window
   shaders.rs            ShaderProgram — live-reloading GLSL
   uniforms.rs           OwnedUniforms — derive-based GLSL uniform interface
-  shaders/              paint.wgsl / default.frag / average.wgsl / window.wgsl
+  shaders/              paint.wgsl / default.frag / gradient.frag / average.wgsl / window.wgsl
 accent-paintr_derive/   proc-macro crate: the UniformSet derive
 examples/               simple.rs, diamonds.rs (+ pattern.frag, red.frag);
                         docs_* hold the code shown in docs/content/, and

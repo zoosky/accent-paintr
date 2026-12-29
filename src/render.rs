@@ -127,6 +127,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         mut f: impl FnMut(Context, &mut Canvas),
     ) -> Result<RenderReport> {
         let default_shader = self.gpu.default_shader();
+        let gradient_shader = self.gpu.gradient_shader();
 
         let mut next_frame = None;
         let mut shown: Option<(usize, Canvas)> = None;
@@ -143,7 +144,11 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
             }
         }) {
             let start = Instant::now();
-            let mut canvas = Canvas::new(default_shader.clone(), self.options.world.scale);
+            let mut canvas = Canvas::new(
+                default_shader.clone(),
+                gradient_shader.clone(),
+                self.options.world.scale,
+            );
             f(
                 Context {
                     rng: self.rng,

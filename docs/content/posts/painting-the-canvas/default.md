@@ -71,6 +71,38 @@ If a transparent line crosses itself, it is darker there, because each part of i
 
 `LinSrgb` holds linear light, which is what accent-paintr calculates with. Color pickers and hex codes use sRGB instead. If you pass their numbers to `LinSrgb` unchanged, the colors come out too light, so convert them with `palette::Srgb::new(0.8, 0.4, 0.2).into_linear()`. Saved files are always in sRGB.
 
+### Gradients
+
+A gradient paints with several colors instead of one. A linear gradient goes from one point to another:
+
+```rust
+let (bottom, top) = (P2::new(0., 0.), P2::new(0., world.height));
+let sky = Gradient::linear(bottom, top)
+    .color(0., LinSrgb::new(1., 0.45, 0.15))
+    .color(0.4, LinSrgb::new(0.6, 0.1, 0.3))
+    .color(1., LinSrgb::new(0.02, 0.02, 0.15));
+canvas.set_gradient(&sky);
+canvas.paint(Filled(world));
+```
+
+Each color has a place, from 0 at the first point to 1 at the second. The colors between them are mixed in linear light.
+
+A radial gradient goes from a center to a circle around it. Here the sun ends with a sharp edge, because two colors have the same place, and its glow fades out:
+
+```rust
+let yellow = LinSrgb::new(1., 0.8, 0.3);
+let sun = Gradient::radial(P2::new(256., 260.), 200.)
+    .color(0.4, yellow)
+    .color_alpha(0.4, yellow, 0.5)
+    .color_alpha(1., yellow, 0.);
+canvas.set_gradient(&sun);
+canvas.paint(Filled(Ellipse::circle(P2::new(256., 260.), 200.)));
+```
+
+![A sun with a glow in front of an evening sky.](gradients.png)
+
+The points belong to the painting and not to the path, so several shapes can share one gradient. It also works for lines. The next `set_color` or `set_shader` ends it. A gradient has up to 16 colors.
+
 ### The Paint Trait
 
 You rarely have to work at this low level. Any type that implements [Paint](https://github.com/zoosky/accent-paintr/blob/main/src/paint.rs) knows how to draw its own path, and the shapes in accent-paintr do. Wrap a shape in `Filled` or `Stroked` to paint it. This strokes an equilateral triangle:

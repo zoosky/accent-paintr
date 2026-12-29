@@ -34,7 +34,7 @@ const WITH_SHADERS: &[&str] = &[
 
 /// Paintings with transparent colors. Programs for SVG files mix them in sRGB instead of linear light,
 /// so only the shapes are the same.
-const WITH_OPACITY: &[&str] = &["docs_paint_trait", "gallery_anemone"];
+const WITH_OPACITY: &[&str] = &["docs_gradients", "docs_paint_trait", "gallery_anemone"];
 
 /// How much smaller the gallery pictures are when they are compared.
 const SHRINK: u32 = 8;
@@ -94,6 +94,18 @@ const PAINTINGS: &[Painting] = &[
             ((10, 10), WHITE),
             ((120, 325), [255, 218, 255]),
             ((400, 325), WHITE),
+        ],
+    },
+    Painting {
+        example: "docs_gradients",
+        directory: ".",
+        points: &[
+            ((10, 10), [53, 41, 109]),
+            ((20, 400), [206, 95, 147]),
+            // The sun and its glow.
+            ((330, 390), [255, 231, 149]),
+            ((256, 240), [189, 130, 138]),
+            ((100, 640), [25, 25, 63]),
         ],
     },
     Painting {

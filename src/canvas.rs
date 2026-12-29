@@ -1,13 +1,14 @@
 //! A painting surface.
 
 use crate::{
-    Angle, Element, Method, P2, Result, V2, gpu::Shader, paint::Paint, raster::Line,
+    Angle, Element, Gradient, Method, P2, Result, V2, gpu::Shader, paint::Paint, raster::Line,
     transforms::Rotate,
 };
 use euclid::approxeq::ApproxEq;
 use lyon_path::{Path, builder::WithSvg, path::BuilderImpl};
 use lyon_tessellation::FillRule;
 use palette::{Alpha, LinSrgb, LinSrgba, convert::IntoColorUnclamped};
+use std::rc::Rc;
 
 /// How the ends of lines look.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
@@ -39,6 +40,9 @@ pub struct Canvas {
     started: bool,
     shader: Shader,
     color: LinSrgba,
+    gradient_shader: Shader,
+    /// Used instead of the color and the shader, with its own shader.
+    gradient: Option<(Rc<Gradient>, Shader)>,
     stroke_width: f32,
     line_ends: LineEnds,
     line_corners: LineCorners,
@@ -54,11 +58,13 @@ pub struct Canvas {
 }
 
 impl Canvas {
-    pub(crate) fn new(default_shader: Shader, scale: f32) -> Self {
+    pub(crate) fn new(default_shader: Shader, gradient_shader: Shader, scale: f32) -> Self {
         Self {
             path: Path::svg_builder(),
             started: false,
             shader: default_shader,
+            gradient_shader,
+            gradient: None,
             color: Alpha::<LinSrgb, _>::new(1., 1., 1., 1.),
             scale,
             stroke_width: scale,
@@ -74,10 +80,7 @@ impl Canvas {
     /// Returns an error if a path with invalid numbers was painted.
     pub(crate) fn check(&self) -> Result<()> {
         match &self.problem {
-            Some(problem) => Err(anyhow::anyhow!(
-                "cannot paint a path with {}, because the number is not finite",
-                problem
-            )),
+            Some(problem) => Err(anyhow::anyhow!("{}", problem)),
             None => Ok(()),
         }
     }
@@ -103,7 +106,7 @@ impl Canvas {
 
     /// Sets the current color. Shaders also get values outside of 0 to 1.
     pub fn set_color(&mut self, color: impl IntoColorUnclamped<LinSrgb>) {
-        self.color = Alpha::from(color.into_color_unclamped());
+        self.set_color_alpha(color, 1.);
     }
 
     /// Sets the current color and its opacity, from 0 (invisible) to 1.
@@ -112,6 +115,21 @@ impl Canvas {
             color: color.into_color_unclamped(),
             alpha,
         };
+        self.gradient = None;
+    }
+
+    /// Paints with a gradient instead of a color, until the next color or shader is set.
+    ///
+    /// The points of the gradient are those of the painting, so several paths can share one.
+    pub fn set_gradient(&mut self, gradient: &Gradient) {
+        if let Some(problem) = gradient.problem() {
+            self.problem.get_or_insert(problem);
+            return;
+        }
+        let shader = self
+            .gradient_shader
+            .with_values(gradient.uniforms(self.scale));
+        self.gradient = Some((Rc::new(gradient.clone()), shader));
     }
 
     /// Starts a new path at the given point. An unfinished path is dropped. A path without `move_to`
@@ -261,6 +279,7 @@ impl Canvas {
     /// times per frame will be slow.
     pub fn set_shader(&mut self, shader: Shader) {
         self.shader = shader;
+        self.gradient = None;
     }
 
     fn push_element(&mut self, raster_method: Method) {
@@ -269,14 +288,22 @@ impl Canvas {
         self.started = false;
         self.joins_overlaps = false;
         if let Some(problem) = self.path_problem.take() {
-            self.problem.get_or_insert(problem);
+            self.problem.get_or_insert(format!(
+                "cannot paint a path with {}, because the number is not finite",
+                problem
+            ));
             return;
         }
 
+        let (gradient, shader) = match &self.gradient {
+            Some((gradient, shader)) => (Some(gradient.clone()), shader.clone()),
+            None => (None, self.shader.clone()),
+        };
         self.elements.push(Element {
             path: path.build(),
             color: self.color,
-            shader: self.shader.clone(),
+            shader,
+            gradient,
             raster_method,
         });
     }

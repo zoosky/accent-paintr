@@ -1,16 +1,17 @@
 //! Paintings as SVG files.
 
 use crate::{
-    Gpu, P2, PaperSize, Result, World,
+    Gpu, Gradient, P2, PaperSize, Result, World,
     canvas::{LineCorners, LineEnds},
     gpu::Element,
+    gradient::Shape,
     raster::Method,
     render::encode_pixel,
 };
 use lyon_path::{Path, PathEvent};
 use lyon_tessellation::FillRule;
 use palette::LinSrgba;
-use std::fmt::Write;
+use std::{fmt::Write, rc::Rc};
 
 /// Corners that are longer than this many line widths are cut off. SVG counts the whole corner, and
 /// the rasterizer half of it, so this is twice its limit.
@@ -27,6 +28,9 @@ pub struct Svg {
     /// How many digits after the point the numbers have.
     digits: usize,
     paths: String,
+    /// The last gradient, and how many there are.
+    gradient: Option<Rc<Gradient>>,
+    gradients: usize,
     /// The most bytes of paths. With `--keep-paint`, a preview could collect them for hours.
     limit: usize,
     /// Whether there were more paths than that.
@@ -56,6 +60,8 @@ impl Svg {
             // As many as the numbers of the canvas have, which are precise to about 7 digits.
             digits: (6. - width.max(height).log10().floor()).clamp(0., 40.) as usize,
             paths: String::new(),
+            gradient: None,
+            gradients: 0,
             limit: 1_000_000_000,
             is_full: false,
             warned: false,
@@ -64,29 +70,90 @@ impl Svg {
 
     pub fn clear(&mut self) {
         self.paths.clear();
+        self.gradient = None;
+        self.gradients = 0;
         self.is_full = false;
     }
 
     /// Adds what was painted on a canvas. Warns once if a custom shader gets lost.
     pub fn add(&mut self, elements: &[Element], gpu: &Gpu) {
         for element in elements {
-            if !self.warned && !gpu.is_default(&element.shader) {
+            let is_custom = element.gradient.is_none() && !gpu.is_default(&element.shader);
+            if is_custom && !self.warned {
                 eprintln!(
                     "SVG files cannot have custom shaders. The paths get their plain color instead."
                 );
                 self.warned = true;
             }
-            self.add_path(&element.path, element.color, element.raster_method);
+            match &element.gradient {
+                Some(gradient) => {
+                    self.add_gradient(gradient);
+                    let paint = format!("url(#gradient-{})", self.gradients);
+                    self.add_path(&element.path, &paint, 1., element.raster_method);
+                }
+                None => {
+                    let (paint, alpha) = encode(element.color);
+                    self.add_path(&element.path, &paint, alpha, element.raster_method);
+                }
+            }
         }
     }
 
-    fn add_path(&mut self, path: &Path, color: LinSrgba, method: Method) {
+    /// Adds a gradient for the next paths, if it is not the same as before.
+    fn add_gradient(&mut self, gradient: &Rc<Gradient>) {
+        if self.is_full || self.gradient.as_ref() == Some(gradient) {
+            return;
+        }
+        self.gradient = Some(gradient.clone());
+        self.gradients += 1;
+        let number = |number: f32| round(number.into(), self.digits);
+        let height = |y: f32| round(self.view.1 - f64::from(y), self.digits);
+        let (name, shape) = match gradient.shape {
+            Shape::Linear { from, to } => (
+                "linearGradient",
+                format!(
+                    "x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"",
+                    number(from.x),
+                    height(from.y),
+                    number(to.x),
+                    height(to.y)
+                ),
+            ),
+            Shape::Radial { center, radius } => (
+                "radialGradient",
+                format!(
+                    "cx=\"{}\" cy=\"{}\" r=\"{}\"",
+                    number(center.x),
+                    height(center.y),
+                    number(radius.max(0.))
+                ),
+            ),
+        };
+        let mut stops = String::new();
+        for (place, color) in gradient.fine_colors() {
+            let (paint, alpha) = encode(color);
+            let _ = write!(
+                stops,
+                "<stop offset=\"{}\" stop-color=\"{}\"",
+                round(place.into(), 5),
+                paint
+            );
+            if alpha < 1. {
+                let _ = write!(stops, " stop-opacity=\"{}\"", round(alpha.into(), 5));
+            }
+            stops += "/>";
+        }
+        let _ = writeln!(
+            self.paths,
+            "<{} id=\"gradient-{}\" gradientUnits=\"userSpaceOnUse\" {}>{}</{}>",
+            name, self.gradients, shape, stops, name
+        );
+    }
+
+    fn add_path(&mut self, path: &Path, paint: &str, alpha: f32, method: Method) {
         if self.is_full {
             return;
         }
-        let [red, green, blue, _] = encode_pixel::<u8>([color.red, color.green, color.blue, 1.]);
-        let paint = format!("#{:02x}{:02x}{:02x}", red, green, blue);
-        let [.., alpha] = encode_pixel::<f32>([0., 0., 0., color.alpha]);
         let opacity = |name: &str| match alpha {
             1. => String::new(),
             _ => format!(" {}-opacity=\"{}\"", name, round(alpha.into(), 5)),
@@ -177,6 +244,13 @@ impl Svg {
     }
 }
 
+/// Returns a color for SVG and its opacity.
+fn encode(color: LinSrgba) -> (String, f32) {
+    let [red, green, blue, _] = encode_pixel::<u8>([color.red, color.green, color.blue, 1.]);
+    let [.., alpha] = encode_pixel::<f32>([0., 0., 0., color.alpha]);
+    (format!("#{:02x}{:02x}{:02x}", red, green, blue), alpha)
+}
+
 /// Writes a number with up to this many digits after the point.
 fn round(number: f64, digits: usize) -> String {
     let text = format!("{:.*}", digits, number);
@@ -192,6 +266,7 @@ mod test {
     use super::*;
     use crate::{Options, raster::Line};
     use clap::Parser;
+    use palette::LinSrgb;
 
     fn svg(args: &str) -> Svg {
         let options = Options::parse_from(format!("test {}", args).split(' '));
@@ -220,9 +295,11 @@ mod test {
             "M0 50Q10 50 10 30C0.5 49 1.5 48 2.5 47Z"
         );
 
+        let (paint, alpha) = encode(LinSrgba::new(1., 0., 0.5, 0.25));
         svg.add_path(
             &path,
-            LinSrgba::new(1., 0., 0.5, 0.25),
+            &paint,
+            alpha,
             Method::Stroke(Line {
                 width: 3.,
                 ends: LineEnds::Flat,
@@ -232,16 +309,31 @@ mod test {
         let look = "fill=\"none\" stroke=\"#ff00bc\" stroke-width=\"1.5\" stroke-opacity=\"0.25\"";
         assert!(svg.paths.contains(look), "{}", svg.paths);
         svg.clear();
-        svg.add_path(
-            &path,
-            LinSrgba::new(f32::NAN, 9., -1., 2.),
-            Method::Fill(FillRule::EvenOdd),
-        );
+        let (paint, alpha) = encode(LinSrgba::new(f32::NAN, 9., -1., 2.));
+        svg.add_path(&path, &paint, alpha, Method::Fill(FillRule::EvenOdd));
         assert!(
             svg.paths.starts_with("<path fill=\"#00ff00\" d="),
             "{}",
             svg.paths
         );
+    }
+
+    #[test]
+    fn paths_share_a_gradient() {
+        let mut svg = svg("--width 100 --height 50");
+        let white = LinSrgb::new(1., 1., 1.);
+        let gradient = |x| {
+            let gradient = Gradient::linear(P2::new(x, 0.), P2::new(20., 50.));
+            Rc::new(gradient.color_alpha(0., white, 0.5).color(1., white))
+        };
+        for x in [10., 10., 30.] {
+            svg.add_gradient(&gradient(x));
+        }
+        assert_eq!(svg.gradients, 2);
+        let start = "<linearGradient id=\"gradient-1\" gradientUnits=\"userSpaceOnUse\" \
+                     x1=\"10\" y1=\"50\" x2=\"20\" y2=\"0\">\
+                     <stop offset=\"0\" stop-color=\"#ffffff\" stop-opacity=\"0.5\"/>";
+        assert!(svg.paths.starts_with(start), "{}", svg.paths);
     }
 
     #[test]
@@ -252,11 +344,10 @@ mod test {
         let path = path.build();
         let mut svg = svg("--width 10");
         svg.limit = 100;
-        let white = LinSrgba::new(1., 1., 1., 1.);
-        svg.add_path(&path, white, Method::Fill(FillRule::EvenOdd));
+        svg.add_path(&path, "#ffffff", 1., Method::Fill(FillRule::EvenOdd));
         assert!(svg.file(&[]).is_ok());
         for _ in 0..5 {
-            svg.add_path(&path, white, Method::Fill(FillRule::EvenOdd));
+            svg.add_path(&path, "#ffffff", 1., Method::Fill(FillRule::EvenOdd));
         }
         assert!(svg.file(&[]).is_err());
         assert!(svg.paths.is_empty());
