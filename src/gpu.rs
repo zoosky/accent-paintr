@@ -366,7 +366,10 @@ impl Gpu {
         ];
         match errors.into_iter().flatten().next() {
             Some(wgpu::Error::OutOfMemory { .. }) => {
-                bail!("the graphics card does not have enough memory for this picture")
+                bail!(
+                    "the graphics card does not have enough memory for this picture. Use a smaller \
+                     --scale or --dpi"
+                )
             }
             Some(error) => bail!("{}", error),
             None => Ok(result),

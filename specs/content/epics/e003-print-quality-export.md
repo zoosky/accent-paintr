@@ -2,7 +2,7 @@
 title: "Print-quality export"
 uid: 01a2bf4e-22a3-7572-9614-1589b60c0173
 alias: e003
-state: "in_progress"
+state: "done"
 date: 2026-12-29
 lead: "Files that a print shop can use, and that can be painted again."
 related: ["f005", "f006", "f007", "f008", "b001", "b002"]

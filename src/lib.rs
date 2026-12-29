@@ -366,10 +366,11 @@ where
         preview::tell(preview::KEYS);
     }
     let mut render_count = 0;
-    let mut progress = Progress::new(match options.output {
+    let total = match options.output {
         Some(_) => frames.unwrap_or(1),
         None => 0,
-    });
+    };
+    let mut progress = Progress::new(total, options.delay);
     loop {
         let current_seed = seeds.current();
         if let RenderStrategy::Screen { window, .. } = &strategy {
@@ -450,6 +451,17 @@ fn check_size(options: &Options, output: (u32, u32), limit: u32) -> Result<()> {
     if longest <= limit {
         return Ok(());
     }
+    let fits = f64::from(limit) / f64::from(longest);
+    if f64::from(output.0.min(output.1)) * fits < 1.01 {
+        anyhow::bail!(
+            "a picture of {} by {} pixels is too long and thin for this graphics card, which can \
+             only paint {} by {}",
+            output.0,
+            output.1,
+            limit,
+            limit
+        );
+    }
     // Rounded down, with three digits.
     let round = |number: f64| {
         let digits = 10_f64.powf(2. - number.log10().floor());
@@ -470,7 +482,7 @@ fn check_size(options: &Options, output: (u32, u32), limit: u32) -> Result<()> {
     };
     anyhow::bail!(
         "the picture would have {} by {} pixels, but this graphics card can only paint {} by {}. \
-         With {} it fits",
+         Use at most {}",
         output.0,
         output.1,
         limit,
@@ -510,14 +522,24 @@ mod test {
             };
             check_size(&options, output, limit).map_err(|e| {
                 let text = e.to_string();
-                text.split("With ").nth(1).unwrap().replace(" it fits", "")
+                text.split("Use at most ")
+                    .nth(1)
+                    .unwrap_or(&text)
+                    .to_string()
             })
         };
         assert_eq!(suggestion("--scale 400"), Err("--scale 25.2".to_string()));
         assert_eq!(suggestion("--scale 25.2"), Ok(()));
-        let huge = "--width 200000 --height 10";
-        let scale = suggestion(huge).unwrap_err();
-        assert_eq!(scale, "--scale 0.0819");
+        assert_eq!(
+            suggestion("--width 200000 --height 100"),
+            Err("--scale 0.0819".to_string())
+        );
+        assert_eq!(
+            suggestion("--width 200000 --height 100 --scale 0.0819"),
+            Ok(())
+        );
+        let thin = suggestion("--width 200000 --height 10").unwrap_err();
+        assert!(thin.contains("too long and thin"));
         let paper = "--width 841 --height 1189 --size A0 --dpi";
         let dpi = suggestion(&format!("{} 1200", paper)).unwrap_err();
         assert_eq!(dpi, "--dpi 350");

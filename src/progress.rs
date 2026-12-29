@@ -10,7 +10,8 @@ use std::{
 pub struct Progress {
     total: usize,
     finished: usize,
-    start: Instant,
+    /// When the first picture was finished.
+    first: Option<Instant>,
     /// When the line was written the last time.
     shown: Option<Instant>,
     enabled: bool,
@@ -20,27 +21,39 @@ pub struct Progress {
 const WIDTH: usize = 60;
 
 impl Progress {
-    /// A single picture needs no progress.
-    pub fn new(total: usize) -> Self {
+    /// A single picture needs no progress, but frames before it do.
+    pub fn new(total: usize, delay: usize) -> Self {
+        let enabled = total > 1 || (total == 1 && delay > 0);
         Self {
             total,
             finished: 0,
-            start: Instant::now(),
+            first: None,
             shown: None,
-            enabled: total > 1 && stderr().is_terminal(),
+            enabled: enabled && stderr().is_terminal(),
+        }
+    }
+
+    /// Shows a frame that is not saved, because it is before the end of the delay.
+    pub fn skip(&mut self, frame: usize, delay: usize) {
+        if delay > 0 {
+            self.show(|_| format!("frame {} of {} that are not saved", frame, delay));
         }
     }
 
     /// Counts a finished picture.
     pub fn finish_one(&mut self) {
         self.finished += 1;
+        let first = *self.first.get_or_insert_with(Instant::now);
+        self.show(|progress| describe(progress.finished, progress.total, first.elapsed()));
+    }
+
+    fn show(&mut self, line: impl FnOnce(&Self) -> String) {
         // Writing for each frame would slow down fast paintings.
         let is_due = self
             .shown
             .is_none_or(|shown| shown.elapsed() > Duration::from_millis(100));
         if self.enabled && is_due {
-            let line = describe(self.finished, self.total, self.start.elapsed());
-            let _ = write!(stderr(), "\r{:<WIDTH$}", line);
+            let _ = write!(stderr(), "\r{:<WIDTH$}", line(self));
             self.shown = Some(Instant::now());
         }
     }
@@ -48,7 +61,15 @@ impl Progress {
     /// Replaces the progress with a summary.
     pub fn end(mut self, folder: &Path) {
         if self.enabled {
-            let line = format!("saved {} pictures in {}", self.finished, folder.display());
+            let line = {
+                let s = if self.finished == 1 { "" } else { "s" };
+                format!(
+                    "saved {} picture{} in {}",
+                    self.finished,
+                    s,
+                    folder.display()
+                )
+            };
             let _ = writeln!(stderr(), "\r{:<WIDTH$}", line);
             self.shown = None;
         }
@@ -64,11 +85,12 @@ impl Drop for Progress {
     }
 }
 
+/// The time is the one since the first picture was finished. What came before it, such as the setup,
+/// says nothing about the rest.
 fn describe(finished: usize, total: usize, elapsed: Duration) -> String {
     let mut text = format!("{} of {} pictures", finished, total);
-    // The first pictures say little about the rest.
     if elapsed > Duration::from_secs(2) && finished < total {
-        let left = elapsed.as_secs_f64() / finished as f64 * (total - finished) as f64;
+        let left = elapsed.as_secs_f64() / (finished - 1) as f64 * (total - finished) as f64;
         text += &format!(", about {} left", duration(left));
     }
     text
@@ -90,10 +112,11 @@ mod test {
     #[test]
     fn the_time_left_follows_the_time_so_far() {
         let text = |finished, seconds| describe(finished, 100, Duration::from_secs(seconds));
-        assert_eq!(text(1, 1), "1 of 100 pictures");
-        assert_eq!(text(25, 10), "25 of 100 pictures, about 30 s left");
-        assert_eq!(text(10, 60), "10 of 100 pictures, about 9 min left");
-        assert_eq!(text(1, 100), "1 of 100 pictures, about 2 h 45 min left");
+        assert_eq!(text(1, 0), "1 of 100 pictures");
+        assert_eq!(text(5, 1), "5 of 100 pictures");
+        assert_eq!(text(26, 10), "26 of 100 pictures, about 30 s left");
+        assert_eq!(text(11, 60), "11 of 100 pictures, about 9 min left");
+        assert_eq!(text(2, 100), "2 of 100 pictures, about 2 h 43 min left");
         assert_eq!(text(100, 100), "100 of 100 pictures");
     }
 }

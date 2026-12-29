@@ -80,7 +80,7 @@ Pick one, and paint it again with its `--seed`.
 cargo run --release -- --scale 8 --frames 1 --output print
 ```
 
-How far you can go depends on your graphics card. If the picture is too large, the error message tells you the largest scale that fits.
+How far you can go depends on your graphics card. If the picture is too large, the error message tells you the largest scale that it can paint. Its memory can set a lower limit: a picture needs about 80 bytes per pixel, and more with `--keep-paint`.
 
 Change the scale, not the width and height, to get a larger version of the same picture. If you use [custom shaders](/posts/custom-shaders), they have to take the scale into account.
 

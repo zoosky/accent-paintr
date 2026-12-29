@@ -373,6 +373,8 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
             std::fs::write(&file, png)
                 .map_err(|e| anyhow::anyhow!("could not save {}: {}", file.display(), e))?;
             self.progress.finish_one();
+        } else if let RenderStrategy::File { .. } = &*self.strategy {
+            self.progress.skip(frame_number, self.options.delay);
         }
         self.show()
     }
