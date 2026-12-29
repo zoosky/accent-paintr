@@ -268,7 +268,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         let content = if self.options.format == FileFormat::Svg {
             if !self.options.keep_paint {
                 self.svg.clear();
-                self.svg.add(canvas.elements(), self.gpu);
+                self.svg.add(canvas.elements(), self.gpu)?;
             }
             self.encode_svg(frame)?
         } else if self.options.keep_paint {
@@ -396,7 +396,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
             if clear {
                 self.svg.clear();
             }
-            self.svg.add(canvas.elements(), self.gpu);
+            self.svg.add(canvas.elements(), self.gpu)?;
         }
 
         if let RenderStrategy::File { output_path, .. } = &*self.strategy

@@ -1,7 +1,10 @@
 //! A painting surface.
 
 use crate::{
-    Angle, Element, Gradient, Method, P2, Result, V2, gpu::Shader, paint::Paint, raster::Line,
+    Angle, Element, Gradient, Method, P2, PlacedImage, Result, V2,
+    gpu::{Brush, Shader},
+    paint::Paint,
+    raster::Line,
     transforms::Rotate,
 };
 use euclid::approxeq::ApproxEq;
@@ -42,7 +45,7 @@ pub struct Canvas {
     color: LinSrgba,
     gradient_shader: Shader,
     /// Used instead of the color and the shader, with its own shader.
-    gradient: Option<(Rc<Gradient>, Shader)>,
+    brush: Option<(Brush, Shader)>,
     stroke_width: f32,
     line_ends: LineEnds,
     line_corners: LineCorners,
@@ -64,7 +67,7 @@ impl Canvas {
             started: false,
             shader: default_shader,
             gradient_shader,
-            gradient: None,
+            brush: None,
             color: Alpha::<LinSrgb, _>::new(1., 1., 1., 1.),
             scale,
             stroke_width: scale,
@@ -115,7 +118,7 @@ impl Canvas {
             color: color.into_color_unclamped(),
             alpha,
         };
-        self.gradient = None;
+        self.brush = None;
     }
 
     /// Paints with a gradient instead of a color, until the next color or shader is set.
@@ -129,7 +132,17 @@ impl Canvas {
         let shader = self
             .gradient_shader
             .with_values(gradient.uniforms(self.scale));
-        self.gradient = Some((Rc::new(gradient.clone()), shader));
+        self.brush = Some((Brush::Gradient(Rc::new(gradient.clone())), shader));
+    }
+
+    /// Paints with an image instead of a color, until the next color or shader is set. A path shows
+    /// the part of the image that is behind it, and nothing outside of the image.
+    pub fn set_image(&mut self, image: &PlacedImage) {
+        if let Some(problem) = image.problem() {
+            self.problem.get_or_insert(problem);
+            return;
+        }
+        self.brush = Some((Brush::Image(image.clone()), image.shader(self.scale)));
     }
 
     /// Starts a new path at the given point. An unfinished path is dropped. A path without `move_to`
@@ -279,7 +292,7 @@ impl Canvas {
     /// times per frame will be slow.
     pub fn set_shader(&mut self, shader: Shader) {
         self.shader = shader;
-        self.gradient = None;
+        self.brush = None;
     }
 
     fn push_element(&mut self, raster_method: Method) {
@@ -295,15 +308,15 @@ impl Canvas {
             return;
         }
 
-        let (gradient, shader) = match &self.gradient {
-            Some((gradient, shader)) => (Some(gradient.clone()), shader.clone()),
-            None => (None, self.shader.clone()),
+        let (brush, shader) = match &self.brush {
+            Some((brush, shader)) => (brush.clone(), shader.clone()),
+            None => (Brush::Color, self.shader.clone()),
         };
         self.elements.push(Element {
             path: path.build(),
             color: self.color,
             shader,
-            gradient,
+            brush,
             raster_method,
         });
     }

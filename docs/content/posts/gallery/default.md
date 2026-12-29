@@ -4,7 +4,7 @@ date: 2026-12-28
 lead: Seven illustrations, with the code that paints them.
 tags: [docs, gallery]
 menu:
-  order: 8
+  order: 9
 ---
 
 Each picture is an example in the [accent-paintr repository](https://github.com/zoosky/accent-paintr). To paint it yourself, clone the repository and run the command below the picture in its root folder. The image is saved in the folder `out`.

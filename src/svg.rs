@@ -1,9 +1,9 @@
 //! Paintings as SVG files.
 
 use crate::{
-    Gpu, Gradient, P2, PaperSize, Result, World,
+    Gpu, Gradient, Image, P2, PaperSize, PlacedImage, Result, World,
     canvas::{LineCorners, LineEnds},
-    gpu::Element,
+    gpu::{Brush, Element},
     gradient::Shape,
     raster::Method,
     render::encode_pixel,
@@ -31,6 +31,9 @@ pub struct Svg {
     /// The last gradient, and how many there are.
     gradient: Option<Rc<Gradient>>,
     gradients: usize,
+    /// The images that the file has already, and how often they were placed.
+    images: Vec<Image>,
+    places: usize,
     /// The most bytes of paths. With `--keep-paint`, a preview could collect them for hours.
     limit: usize,
     /// Whether there were more paths than that.
@@ -62,6 +65,8 @@ impl Svg {
             paths: String::new(),
             gradient: None,
             gradients: 0,
+            images: vec![],
+            places: 0,
             limit: 1_000_000_000,
             is_full: false,
             warned: false,
@@ -72,31 +77,85 @@ impl Svg {
         self.paths.clear();
         self.gradient = None;
         self.gradients = 0;
+        self.images.clear();
+        self.places = 0;
         self.is_full = false;
     }
 
     /// Adds what was painted on a canvas. Warns once if a custom shader gets lost.
-    pub fn add(&mut self, elements: &[Element], gpu: &Gpu) {
+    pub fn add(&mut self, elements: &[Element], gpu: &Gpu) -> Result<()> {
         for element in elements {
-            let is_custom = element.gradient.is_none() && !gpu.is_default(&element.shader);
+            let is_custom =
+                matches!(element.brush, Brush::Color) && !gpu.is_default(&element.shader);
             if is_custom && !self.warned {
                 eprintln!(
                     "SVG files cannot have custom shaders. The paths get their plain color instead."
                 );
                 self.warned = true;
             }
-            match &element.gradient {
-                Some(gradient) => {
+            match &element.brush {
+                Brush::Gradient(gradient) => {
                     self.add_gradient(gradient);
                     let paint = format!("url(#gradient-{})", self.gradients);
                     self.add_path(&element.path, &paint, 1., element.raster_method);
                 }
-                None => {
+                Brush::Image(image) => {
+                    self.add_image(image)?;
+                    let paint = format!("url(#place-{})", self.places);
+                    self.add_path(&element.path, &paint, 1., element.raster_method);
+                }
+                Brush::Color => {
                     let (paint, alpha) = encode(element.color);
                     self.add_path(&element.path, &paint, alpha, element.raster_method);
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Adds an image at its place. Each image is stored once.
+    fn add_image(&mut self, placed: &PlacedImage) -> Result<()> {
+        if self.is_full {
+            return Ok(());
+        }
+        let known = self.images.iter().position(|i| i.is_same(&placed.image));
+        let (width, height) = placed.image.size();
+        let index = match known {
+            Some(index) => index,
+            None => {
+                let (kind, file) = placed.image.file()?;
+                let _ = writeln!(
+                    self.paths,
+                    "<defs><image id=\"image-{}\" width=\"{}\" height=\"{}\" \
+                     preserveAspectRatio=\"none\" href=\"data:{};base64,{}\"/></defs>",
+                    self.images.len() + 1,
+                    width,
+                    height,
+                    kind,
+                    base64(&file)
+                );
+                self.images.push(placed.image.clone());
+                self.images.len() - 1
+            }
+        };
+        self.places += 1;
+        let rect = placed.rect;
+        let top = f64::from(rect.bottom_left.y) + f64::from(rect.height);
+        // A pattern repeats, so it is as large as the whole file.
+        let _ = writeln!(
+            self.paths,
+            "<pattern id=\"place-{}\" patternUnits=\"userSpaceOnUse\" width=\"{}\" height=\"{}\">\
+             <use href=\"#image-{}\" transform=\"translate({} {}) scale({} {})\"/></pattern>",
+            self.places,
+            round(self.view.0, self.digits),
+            round(self.view.1, self.digits),
+            index + 1,
+            round(rect.bottom_left.x.into(), self.digits),
+            round(self.view.1 - top, self.digits),
+            f64::from(rect.width) / f64::from(width),
+            f64::from(rect.height) / f64::from(height)
+        );
+        Ok(())
     }
 
     /// Adds a gradient for the next paths, if it is not the same as before.
@@ -244,6 +303,20 @@ impl Svg {
     }
 }
 
+fn base64(bytes: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for part in bytes.chunks(3) {
+        let byte = |i: usize| u32::from(part.get(i).copied().unwrap_or(0));
+        let bits = byte(0) << 16 | byte(1) << 8 | byte(2);
+        for i in 0..4 {
+            let letter = LETTERS[(bits >> (18 - 6 * i) & 63) as usize];
+            text.push(if i <= part.len() { letter.into() } else { '=' });
+        }
+    }
+    text
+}
+
 /// Returns a color for SVG and its opacity.
 fn encode(color: LinSrgba) -> (String, f32) {
     let [red, green, blue, _] = encode_pixel::<u8>([color.red, color.green, color.blue, 1.]);
@@ -271,6 +344,12 @@ mod test {
     fn svg(args: &str) -> Svg {
         let options = Options::parse_from(format!("test {}", args).split(' '));
         Svg::new(&options.world, options.size)
+    }
+
+    #[test]
+    fn files_are_encoded() {
+        let texts = ["", "f", "fo", "foo", "foob"].map(|t| base64(t.as_bytes()));
+        assert_eq!(texts, ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]);
     }
 
     #[test]

@@ -4,6 +4,7 @@ use crate::{
     Result,
     glsl::{self, Fragment},
     gradient::Gradient,
+    picture::PlacedImage,
     raster::{Method, raster_path},
     uniforms::*,
     window::PreviewWindow,
@@ -20,11 +21,12 @@ use wgpu::{
     BindGroupLayoutEntry, BindingResource, BindingType, BlendComponent, BlendFactor,
     BlendOperation, BlendState, Buffer, BufferBindingType, BufferDescriptor, BufferUsages, Color,
     ColorTargetState, ColorWrites, Device, DeviceDescriptor, ErrorFilter, Extent3d, Features,
-    FragmentState, IndexFormat, Instance, InstanceDescriptor, LoadOp, MapMode, MultisampleState,
-    Operations, Origin3d, PipelineLayout, PipelineLayoutDescriptor, PollType, Queue,
-    RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor,
-    RequestAdapterOptions, ShaderModule, ShaderModuleDescriptor, ShaderSource, ShaderStages,
-    StoreOp, Surface, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture,
+    FilterMode, FragmentState, IndexFormat, Instance, InstanceDescriptor, LoadOp, MapMode,
+    MipmapFilterMode, MultisampleState, Operations, Origin3d, PipelineLayout,
+    PipelineLayoutDescriptor, PollType, Queue, RenderPassColorAttachment, RenderPassDescriptor,
+    RenderPipeline, RenderPipelineDescriptor, RequestAdapterOptions, SamplerBindingType,
+    SamplerDescriptor, ShaderModule, ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp,
+    Surface, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture,
     TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureFormatFeatureFlags,
     TextureSampleType, TextureUsages, TextureView, TextureViewDimension, VertexBufferLayout,
     VertexState, VertexStepMode,
@@ -40,6 +42,9 @@ pub struct GpuVertex {
 }
 
 const FRAGMENT_SHADER: &str = include_str!("shaders/default.frag");
+/// The values that `image.wgsl` needs. They are encoded like those of other shaders.
+const IMAGE_VALUES: &str = "uniform vec2 corner; uniform vec2 size; out vec4 frag;
+    void main() { frag = vec4(corner, size); }";
 const GRADIENT_SHADER: &str = include_str!("shaders/gradient.frag");
 
 /// The samples per pixel that the graphics card paints at once. All cards have 4, but not all have
@@ -61,6 +66,8 @@ pub struct Shader {
     id: u64,
     program: Rc<Program>,
     uniforms: Rc<HashMap<String, UniformValue>>,
+    /// The image, if the program needs one.
+    image: Option<BindGroup>,
 }
 
 /// A rasterable element in a composition.
@@ -69,8 +76,16 @@ pub struct Element {
     pub color: LinSrgba,
     pub raster_method: Method,
     pub shader: Shader,
-    /// The gradient that the shader paints, if it does.
-    pub gradient: Option<Rc<Gradient>>,
+    pub brush: Brush,
+}
+
+/// What an element is painted with. The shader has the values for it.
+#[derive(Clone)]
+pub enum Brush {
+    /// The color, or a custom shader.
+    Color,
+    Gradient(Rc<Gradient>),
+    Image(PlacedImage),
 }
 
 impl Shader {
@@ -80,6 +95,7 @@ impl Shader {
             id: random(),
             program: self.program.clone(),
             uniforms: Rc::new(values),
+            image: self.image.clone(),
         }
     }
 }
@@ -174,12 +190,15 @@ pub struct Gpu {
     average: RenderPipeline,
     program: Option<Rc<Program>>,
     gradient: Option<Rc<Program>>,
+    image_layout: BindGroupLayout,
+    image: Option<Rc<Program>>,
 }
 
 /// Triangles with the same shader.
 struct Batch {
     program: Rc<Program>,
     uniforms: BindGroup,
+    image: Option<BindGroup>,
     vertices: Buffer,
     indices: Buffer,
     count: u32,
@@ -292,6 +311,23 @@ impl Gpu {
             label: Some("samples"),
             entries: &[texture_entry(0, true)],
         });
+        let image_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("image"),
+            entries: &[
+                BindGroupLayoutEntry {
+                    ty: BindingType::Texture {
+                        sample_type: TextureSampleType::Float { filterable: true },
+                        view_dimension: TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    ..texture_entry(0, false)
+                },
+                BindGroupLayoutEntry {
+                    ty: BindingType::Sampler(SamplerBindingType::Filtering),
+                    ..texture_entry(1, false)
+                },
+            ],
+        });
         let paint_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("paint"),
             bind_group_layouts: &[Some(&uniform_layout), Some(&uniform_layout)],
@@ -347,9 +383,12 @@ impl Gpu {
             average,
             program: None,
             gradient: None,
+            image_layout,
+            image: None,
         };
         gpu.program = Some(gpu.compile_glsl(FRAGMENT_SHADER)?);
         gpu.gradient = Some(gpu.compile_glsl(GRADIENT_SHADER)?);
+        gpu.image = Some(gpu.compile_image_shader()?);
         Ok((gpu, adapter))
     }
 
@@ -423,6 +462,7 @@ impl Gpu {
             id: random(),
             program: self.gradient.clone().expect("it is set in the constructor"),
             uniforms: Default::default(),
+            image: None,
         }
     }
 
@@ -431,6 +471,7 @@ impl Gpu {
             id: random(),
             program: self.program.clone().expect("it is set in the constructor"),
             uniforms: Default::default(),
+            image: None,
         }
     }
 
@@ -447,41 +488,141 @@ impl Gpu {
                     defines: &[],
                 },
             });
-            self.device
-                .create_render_pipeline(&RenderPipelineDescriptor {
-                    label: Some("paint"),
-                    layout: Some(&self.paint_layout),
-                    vertex: VertexState {
-                        module: &self.vertex_shader,
-                        entry_point: Some("main"),
-                        compilation_options: Default::default(),
-                        buffers: &[Some(VertexBufferLayout {
-                            array_stride: size_of::<GpuVertex>() as u64,
-                            step_mode: VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4],
-                        })],
-                    },
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: MultisampleState {
-                        count: SAMPLES,
-                        ..Default::default()
-                    },
-                    fragment: Some(FragmentState {
-                        module: &shader,
-                        entry_point: Some("main"),
-                        compilation_options: Default::default(),
-                        targets: &[Some(ColorTargetState {
-                            format: self.format,
-                            blend: Some(BlendState::ALPHA_BLENDING),
-                            write_mask: ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                })
+            self.build_pipeline(&shader, &self.paint_layout)
         })?;
         Ok(Rc::new(Program { pipeline, fragment }))
+    }
+
+    fn build_pipeline(&self, shader: &ShaderModule, layout: &PipelineLayout) -> RenderPipeline {
+        self.device
+            .create_render_pipeline(&RenderPipelineDescriptor {
+                label: Some("paint"),
+                layout: Some(layout),
+                vertex: VertexState {
+                    module: &self.vertex_shader,
+                    entry_point: Some("main"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(VertexBufferLayout {
+                        array_stride: size_of::<GpuVertex>() as u64,
+                        step_mode: VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4],
+                    })],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: MultisampleState {
+                    count: SAMPLES,
+                    ..Default::default()
+                },
+                fragment: Some(FragmentState {
+                    module: shader,
+                    entry_point: Some("main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(ColorTargetState {
+                        format: self.format,
+                        blend: Some(BlendState::ALPHA_BLENDING),
+                        write_mask: ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+    }
+
+    fn compile_image_shader(&self) -> Result<Rc<Program>> {
+        let fragment = Fragment::new(IMAGE_VALUES)?;
+        let pipeline = self.check(|| {
+            let shader = self
+                .device
+                .create_shader_module(wgpu::include_wgsl!("shaders/image.wgsl"));
+            let layout = self
+                .device
+                .create_pipeline_layout(&PipelineLayoutDescriptor {
+                    label: Some("image"),
+                    bind_group_layouts: &[
+                        Some(&self.uniform_layout),
+                        Some(&self.uniform_layout),
+                        Some(&self.image_layout),
+                    ],
+                    immediate_size: 0,
+                });
+            self.build_pipeline(&shader, &layout)
+        })?;
+        Ok(Rc::new(Program { pipeline, fragment }))
+    }
+
+    /// Returns a shader for an image, which still needs the values for its place. The versions of
+    /// the image have half the size each.
+    pub(crate) fn build_image(
+        &self,
+        size: (u32, u32),
+        versions: &[Vec<[half::f16; 4]>],
+    ) -> Result<Shader> {
+        let size = Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: 1,
+        };
+        let image = self.check(|| {
+            let texture = self.device.create_texture(&TextureDescriptor {
+                label: Some("image"),
+                size,
+                mip_level_count: versions.len() as u32,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format: TextureFormat::Rgba16Float,
+                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            for (level, pixels) in (0..).zip(versions) {
+                let size = size.mip_level_size(level, TextureDimension::D2);
+                self.queue.write_texture(
+                    TexelCopyTextureInfo {
+                        texture: &texture,
+                        mip_level: level,
+                        origin: Origin3d::ZERO,
+                        aspect: TextureAspect::All,
+                    },
+                    bytemuck::cast_slice(pixels),
+                    TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(size.width * 8),
+                        rows_per_image: None,
+                    },
+                    size,
+                );
+            }
+            let sampler = self.device.create_sampler(&SamplerDescriptor {
+                label: Some("image"),
+                mag_filter: FilterMode::Linear,
+                min_filter: FilterMode::Linear,
+                mipmap_filter: MipmapFilterMode::Linear,
+                ..Default::default()
+            });
+            self.device.create_bind_group(&BindGroupDescriptor {
+                label: Some("image"),
+                layout: &self.image_layout,
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: BindingResource::TextureView(
+                            &texture.create_view(&Default::default()),
+                        ),
+                    },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: BindingResource::Sampler(&sampler),
+                    },
+                ],
+            })
+        })?;
+        Ok(Shader {
+            id: random(),
+            program: self.image.clone().expect("it is set in the constructor"),
+            uniforms: Default::default(),
+            image: Some(image),
+        })
     }
 
     pub(crate) fn build_shader(
@@ -499,6 +640,7 @@ impl Gpu {
             id: random(),
             program,
             uniforms: Rc::new(values),
+            image: None,
         })
     }
 
@@ -625,6 +767,9 @@ impl Gpu {
                 for batch in batches.iter().flatten() {
                     pass.set_pipeline(&batch.program.pipeline);
                     pass.set_bind_group(1, &batch.uniforms, &[]);
+                    if let Some(image) = &batch.image {
+                        pass.set_bind_group(2, image, &[]);
+                    }
                     pass.set_vertex_buffer(0, batch.vertices.slice(..));
                     pass.set_index_buffer(batch.indices.slice(..), IndexFormat::Uint32);
                     pass.draw_indexed(0..batch.count, 0, 0..1);
@@ -711,6 +856,7 @@ impl Gpu {
             Some(Batch {
                 program: shader.program.clone(),
                 uniforms: self.uniform_group(&uniforms),
+                image: shader.image.clone(),
                 vertices: buffer(vertices, BufferUsages::VERTEX),
                 indices: buffer(indices, BufferUsages::INDEX),
                 count,

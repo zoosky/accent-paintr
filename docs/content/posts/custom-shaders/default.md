@@ -4,7 +4,7 @@ date: 2026-12-28
 lead: Shade each path with its own shader.
 tags: [docs, shaders]
 menu:
-  order: 7
+  order: 8
 ---
 
 A fragment shader is a small program that runs on the graphics card and computes the color of each pixel. With accent-paintr, you can shade each path with a different one, and pass your own values to it.

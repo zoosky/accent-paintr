@@ -18,13 +18,14 @@ wgpu = { version = "31.0", default-features = false, features = ["std", "metal",
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 pollster = "1.0"
 bytemuck = { version = "1.25", features = ["derive"] }
-half = "2"
+half = { version = "2", features = ["bytemuck"] }
 clap = { version = "4.6", features = ["derive", "wrap_help"] }
 rand = "0.10"
 rand_chacha = "0.10"
 itertools = "0.16"
 anyhow = "1.0"
 png = "0.18"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 lyon_path = "1.0"
 lyon_tessellation = "1.0"
 skrifa = "0.50"
@@ -37,9 +38,8 @@ accent-paintr_derive = { version = "0.1.0", path = "accent-paintr_derive" }
 noise = "0.9"
 
 [dev-dependencies]
-image = { version = "0.25", default-features = false, features = ["png"] }
 # Without text, which needs `ttf-parser`.
-resvg = { version = "0.51", default-features = false }
+resvg = { version = "0.51", default-features = false, features = ["raster-images"] }
 
 # These have their own main; see the files.
 [[test]]

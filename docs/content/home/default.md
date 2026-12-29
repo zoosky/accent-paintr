@@ -81,5 +81,6 @@ This saves the first second of the animation as 24 PNG files in the folder `out`
 4. [Path Creation](/posts/path-creation): shapes and lines
 5. [Path Manipulation](/posts/path-manipulation): move, distort and subdivide
 6. [Text](/posts/text): letters as paths
-7. [Custom Shaders](/posts/custom-shaders): GLSL for each path
-8. [Gallery](/posts/gallery): seven illustrations with their code
+7. [Images](/posts/images): photos and drawings, and their colors
+8. [Custom Shaders](/posts/custom-shaders): GLSL for each path
+9. [Gallery](/posts/gallery): seven illustrations with their code

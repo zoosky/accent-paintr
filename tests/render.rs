@@ -109,6 +109,17 @@ const PAINTINGS: &[Painting] = &[
         ],
     },
     Painting {
+        example: "docs_image",
+        directory: ".",
+        points: &[
+            // Between the dots, on a dot, and in the circle.
+            ((16, 16), WHITE),
+            ((200, 18), [200, 32, 29]),
+            ((250, 240), [200, 32, 29]),
+            ((380, 400), [28, 71, 156]),
+        ],
+    },
+    Painting {
         example: "docs_lines",
         directory: ".",
         points: &[

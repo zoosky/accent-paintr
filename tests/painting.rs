@@ -164,6 +164,76 @@ void main() {
   frag = vec4(float(matrices), float(numbers), float(others), 1.);
 }";
 
+/// Colors without a pattern, some of them transparent.
+fn noise(x: u32, y: u32) -> image::Rgba<u8> {
+    let number = (x * 7919 + y * 104_729).wrapping_mul(2_654_435_761);
+    let [red, green, blue, alpha] = number.to_le_bytes();
+    image::Rgba([red, green, blue, if y < 32 { 255 } else { alpha | 128 }])
+}
+
+/// Returns an image file.
+fn png(size: u32, pixel: impl Fn(u32, u32) -> image::Rgba<u8>) -> Vec<u8> {
+    let mut file = std::io::Cursor::new(vec![]);
+    let image = image::RgbaImage::from_fn(size, size, pixel);
+    image.write_to(&mut file, image::ImageFormat::Png).unwrap();
+    file.into_inner()
+}
+
+/// Red on the left and blue on the right, from a camera that was turned to the left.
+fn turned_photo() -> Vec<u8> {
+    let image = image::RgbImage::from_fn(64, 32, |x, _| match x < 32 {
+        true => image::Rgb([255, 0, 0]),
+        false => image::Rgb([0, 0, 255]),
+    });
+    let mut file = vec![];
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 100);
+    // A list with one entry: the orientation is 6.
+    let mut exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0".to_vec();
+    exif.extend([0; 4]);
+    image::ImageEncoder::set_exif_metadata(&mut encoder, exif).unwrap();
+    encoder.encode_image(&image).unwrap();
+    file
+}
+
+fn with_image(name: &str, gpu: &Gpu) -> Result<PaintFn> {
+    let image = match name {
+        "image_turned" => Image::from_bytes(gpu, turned_photo())?,
+        // A pattern of single pixels.
+        "image_small" => Image::from_bytes(
+            gpu,
+            png(500, |x, y| {
+                let light = (x + y) as u8 % 2 * 255;
+                image::Rgba([light, light, light, 255])
+            }),
+        )?,
+        "image_missing" => Image::load(gpu, "missing.png")?,
+        _ => Image::from_bytes(gpu, png(SIZE, noise))?,
+    };
+    let name = name.to_string();
+    Ok(Box::new(move |ctx, canvas| {
+        let placed = image.within(ctx.world.rect());
+        if name == "image_colors" {
+            for x in 0..SIZE {
+                for y in 0..SIZE {
+                    let corner = P2::new(x as f32, y as f32);
+                    let color = placed.color_at(corner + V2::new(0.5, 0.5)).unwrap();
+                    canvas.set_color_alpha(color.color, color.alpha);
+                    canvas.paint(Filled(Rect {
+                        bottom_left: corner,
+                        width: 1.,
+                        height: 1.,
+                    }));
+                }
+            }
+            assert!(placed.color_at(P2::new(-0.1, 5.)).is_none());
+            return;
+        }
+        canvas.set_image(&placed);
+        // Larger than the image.
+        canvas.paint(Filled(ctx.world.rect().scale(2.)));
+    }))
+}
+
 /// The file of the shader, in the folder for temporary files.
 const EDITED: &str = "accent-paintr-edited.frag";
 
@@ -586,6 +656,42 @@ fn sharp_edges_in_gradients_are_smooth(output: &Path) {
     );
 }
 
+fn images_keep_their_colors(output: &Path) {
+    let open = |name: &str| image::open(&save(output, name, &[])[0]).unwrap();
+    for name in ["image", "image_colors"] {
+        let image = open(name);
+        for (x, y, pixel) in image.pixels() {
+            let expected = noise(x, y);
+            let limit = if expected.0[3] == 255 { 0 } else { 1 };
+            let same = expected.0.iter().zip(pixel.0);
+            let same = same.clone().all(|(a, b)| a.abs_diff(b) <= limit);
+            assert!(
+                same,
+                "{} at {}, {}: {:?} and {:?}",
+                name, x, y, expected, pixel
+            );
+        }
+    }
+
+    // Half of the light, and not some of the pixels.
+    let small = open("image_small");
+    assert!(small.pixels().all(|(_, _, p)| p.0[0].abs_diff(188) <= 3));
+
+    let turned = open("image_turned");
+    let (top, bottom) = (turned.get_pixel(32, 5).0, turned.get_pixel(32, 58).0);
+    assert!(top[0] > 250 && top[2] < 5, "{:?}", top);
+    assert!(bottom[0] < 5 && bottom[2] > 250, "{:?}", bottom);
+    // It is half as wide as high, and there is nothing next to it.
+    assert_eq!(turned.get_pixel(5, 32).0[3], 0);
+
+    let args = ["--output", output.to_str().unwrap()];
+    fails_with(
+        "image_missing",
+        &args,
+        "could not load the image missing.png",
+    );
+}
+
 fn svg_files_hold_the_paths(output: &Path) {
     let text = |files: &[PathBuf]| fs::read_to_string(files.last().unwrap()).unwrap();
     let paths = |text: &str| text.matches("<path ").count();
@@ -659,6 +765,9 @@ fn main() -> Result<()> {
                 if name == "values" || name == "edited" {
                     return with_shader(&name, &gpu);
                 }
+                if name.starts_with("image") {
+                    return with_image(&name, &gpu);
+                }
                 let name = name.clone();
                 Ok(Box::new(move |ctx, canvas| paint(&name, ctx, canvas)))
             },
@@ -666,7 +775,8 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 22] = [
+    let tests: [(&str, Test); 23] = [
+        ("images_keep_their_colors", images_keep_their_colors),
         (
             "sharp_edges_in_gradients_are_smooth",
             sharp_edges_in_gradients_are_smooth,
