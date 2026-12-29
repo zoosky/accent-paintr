@@ -1,14 +1,15 @@
 //! What a person can do in the preview window.
 
-use glium::glutin::event::{
-    ElementState, KeyboardInput, ModifiersState, VirtualKeyCode, WindowEvent,
-};
 use rand::random;
 use std::{
     collections::HashSet,
     fs::File,
     io::{self, Write},
     path::{Path, PathBuf},
+};
+use winit::{
+    event::{ElementState, WindowEvent},
+    keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey},
 };
 
 /// The keys of the preview, for the terminal.
@@ -74,15 +75,28 @@ pub enum Action {
 }
 
 impl Action {
-    pub fn from_key(key: VirtualKeyCode) -> Option<Self> {
+    /// Returns the action for what is written on a key, or for its place on keyboards without Latin
+    /// letters.
+    fn from_key(key: &Key, place: PhysicalKey) -> Option<Self> {
         match key {
-            VirtualKeyCode::Escape => Some(Self::Quit),
-            VirtualKeyCode::S => Some(Self::Save),
-            VirtualKeyCode::Space => Some(Self::Pause),
-            VirtualKeyCode::Return | VirtualKeyCode::NumpadEnter => Some(Self::Restart),
-            VirtualKeyCode::Left => Some(Self::PreviousSeed),
-            VirtualKeyCode::Right => Some(Self::NextSeed),
-            VirtualKeyCode::R => Some(Self::RandomSeed),
+            Key::Named(NamedKey::Escape) => Some(Self::Quit),
+            Key::Named(NamedKey::Space) => Some(Self::Pause),
+            Key::Named(NamedKey::Enter) => Some(Self::Restart),
+            Key::Named(NamedKey::ArrowLeft) => Some(Self::PreviousSeed),
+            Key::Named(NamedKey::ArrowRight) => Some(Self::NextSeed),
+            Key::Character(letter) if letter.is_ascii() => {
+                match letter.to_ascii_lowercase().as_str() {
+                    "s" => Some(Self::Save),
+                    "r" => Some(Self::RandomSeed),
+                    " " => Some(Self::Pause),
+                    _ => None,
+                }
+            }
+            Key::Character(_) => match place {
+                PhysicalKey::Code(KeyCode::KeyS) => Some(Self::Save),
+                PhysicalKey::Code(KeyCode::KeyR) => Some(Self::RandomSeed),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -91,7 +105,7 @@ impl Action {
 /// The keys that are held down.
 #[derive(Debug, Default)]
 pub struct Keys {
-    held: HashSet<VirtualKeyCode>,
+    held: HashSet<PhysicalKey>,
     modifiers: ModifiersState,
 }
 
@@ -101,7 +115,7 @@ impl Keys {
         match event {
             WindowEvent::CloseRequested => Some(Action::Quit),
             WindowEvent::ModifiersChanged(modifiers) => {
-                self.modifiers = *modifiers;
+                self.modifiers = modifiers.state();
                 None
             }
             WindowEvent::Focused(false) => {
@@ -109,18 +123,15 @@ impl Keys {
                 None
             }
             WindowEvent::KeyboardInput {
-                input:
-                    KeyboardInput {
-                        state,
-                        virtual_keycode: Some(key),
-                        ..
-                    },
+                event,
                 is_synthetic,
                 ..
-            } => match state {
-                ElementState::Pressed => self.press(*key, *is_synthetic),
+            } => match event.state {
+                ElementState::Pressed => {
+                    self.press(&event.logical_key, event.physical_key, *is_synthetic)
+                }
                 ElementState::Released => {
-                    self.held.remove(key);
+                    self.held.remove(&event.physical_key);
                     None
                 }
             },
@@ -131,12 +142,12 @@ impl Keys {
     /// Only the first press counts, because a key that is held down repeats it. Synthetic presses
     /// are of keys that were already down when the window got the focus. Shortcuts with other keys
     /// belong to the desktop.
-    fn press(&mut self, key: VirtualKeyCode, is_synthetic: bool) -> Option<Action> {
-        let shortcut = ModifiersState::CTRL | ModifiersState::ALT | ModifiersState::LOGO;
-        if self.modifiers.intersects(shortcut) || !self.held.insert(key) || is_synthetic {
+    fn press(&mut self, key: &Key, place: PhysicalKey, is_synthetic: bool) -> Option<Action> {
+        let shortcut = ModifiersState::CONTROL | ModifiersState::ALT | ModifiersState::SUPER;
+        if self.modifiers.intersects(shortcut) || !self.held.insert(place) || is_synthetic {
             return None;
         }
-        Action::from_key(key)
+        Action::from_key(key, place)
     }
 }
 
@@ -271,19 +282,36 @@ mod test {
     #[test]
     fn only_deliberate_presses_count() {
         let mut keys = Keys::default();
-        let right = VirtualKeyCode::Right;
-        assert_eq!(keys.press(right, false), Some(Action::NextSeed));
+        let right = PhysicalKey::Code(KeyCode::ArrowRight);
+        let press = |keys: &mut Keys, is_synthetic| {
+            keys.press(&Key::Named(NamedKey::ArrowRight), right, is_synthetic)
+        };
+        assert_eq!(press(&mut keys, false), Some(Action::NextSeed));
         // Held down.
-        assert_eq!(keys.press(right, false), None);
+        assert_eq!(press(&mut keys, false), None);
         keys.held.clear();
         // Already down when the window got the focus, and then repeated.
-        assert_eq!(keys.press(right, true), None);
-        assert_eq!(keys.press(right, false), None);
+        assert_eq!(press(&mut keys, true), None);
+        assert_eq!(press(&mut keys, false), None);
         keys.held.clear();
         // A shortcut of the desktop.
-        keys.modifiers = ModifiersState::CTRL | ModifiersState::ALT;
-        assert_eq!(keys.press(right, false), None);
+        keys.modifiers = ModifiersState::CONTROL | ModifiersState::ALT;
+        assert_eq!(press(&mut keys, false), None);
         keys.modifiers = ModifiersState::SHIFT;
-        assert_eq!(keys.press(right, false), Some(Action::NextSeed));
+        assert_eq!(press(&mut keys, false), Some(Action::NextSeed));
+    }
+
+    #[test]
+    fn letters_work_on_every_keyboard() {
+        let action = |letter: &str, place| {
+            Action::from_key(&Key::Character(letter.into()), PhysicalKey::Code(place))
+        };
+        assert_eq!(action("s", KeyCode::KeyS), Some(Action::Save));
+        assert_eq!(action("S", KeyCode::KeyS), Some(Action::Save));
+        // The Dvorak layout has other letters in these places.
+        assert_eq!(action("o", KeyCode::KeyS), None);
+        assert_eq!(action("r", KeyCode::KeyO), Some(Action::RandomSeed));
+        // A Cyrillic layout.
+        assert_eq!(action("\u{44b}", KeyCode::KeyS), Some(Action::Save));
     }
 }

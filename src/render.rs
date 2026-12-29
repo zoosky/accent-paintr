@@ -4,16 +4,9 @@ use crate::{
     Options, Result, World,
     canvas::*,
     gpu::*,
-    paint::*,
-    preview::{self, Action, Keys},
-    uniforms::*,
+    preview::{self, Action},
+    window::PreviewWindow,
 };
-use glium::{
-    Frame, GlObject, Program, Surface,
-    glutin::event_loop::{ControlFlow, EventLoop},
-    texture::{Dimensions, MipmapsOption, texture2d_multisample::Texture2dMultisample},
-};
-use glutin::platform::run_return::EventLoopExtRunReturn;
 use palette::{
     encoding::{FromLinear, Srgb},
     stimulus::IntoStimulus,
@@ -23,7 +16,6 @@ use rand_chacha::ChaCha20Rng;
 use rayon::prelude::*;
 use std::{
     path::PathBuf,
-    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -51,21 +43,18 @@ pub struct RenderReport {
 
 #[allow(
     clippy::large_enum_variant,
-    reason = "there is one per run, so its size on Linux does not matter"
+    reason = "there is one per run, so its size does not matter"
 )]
-pub enum RenderStrategy<F1, F2> {
+pub enum RenderStrategy<F> {
     Screen {
-        get_frame: F1,
-        events_loop: EventLoop<()>,
-        keys: Keys,
+        window: PreviewWindow,
         frame_time: Duration,
-        texture_program: Rc<Program>,
-        /// Has the size of the window, or of the output with `keep_paint`.
-        buffer: Texture2dMultisample,
+        /// Has the size of the picture in the window, or of the output with `keep_paint`.
+        sheet: Sheet,
     },
     File {
-        output_path: F2,
-        buffer: Texture2dMultisample,
+        output_path: F,
+        sheet: Sheet,
     },
 }
 
@@ -112,8 +101,8 @@ fn wait_for_frame(next_frame: &mut Instant, now: Instant, frame_time: Duration) 
 }
 
 /// A render gate renders frames.
-pub struct Renderer<'a, F1, F2> {
-    pub strategy: &'a mut RenderStrategy<F1, F2>,
+pub struct Renderer<'a, F> {
+    pub strategy: &'a mut RenderStrategy<F>,
     pub gpu: &'a Gpu,
     pub options: Options,
     pub rng: &'a mut ChaCha20Rng,
@@ -121,7 +110,7 @@ pub struct Renderer<'a, F1, F2> {
     pub output_height: u32,
 }
 
-impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1, F2> {
+impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
     /// Render all of the frames for the composition. This will not return until until all frames of
     /// the composition have been rendered.
     pub fn render_frames(
@@ -220,7 +209,9 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
             }
             if pauses.len() % 2 == 1 {
                 paused = !paused;
-                self.gpu.show_seed(self.options.world.seed, paused);
+                if let RenderStrategy::Screen { window, .. } = &*self.strategy {
+                    window.show_seed(self.options.world.seed, paused);
+                }
             }
             if !paused {
                 return Ok(None);
@@ -228,7 +219,7 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
 
             self.wait(next_frame);
             if self.follow_window() {
-                self.paint(canvas)?;
+                self.paint(canvas, true)?;
             }
             // Other windows may have covered this one.
             self.show()?;
@@ -246,117 +237,57 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
     }
 
     /// Shows the last painted frame in the window, if there is one.
-    fn show(&self) -> Result<()> {
-        let RenderStrategy::Screen {
-            get_frame,
-            buffer,
-            texture_program,
-            ..
-        } = &*self.strategy
-        else {
-            return Ok(());
-        };
-
-        #[derive(UniformSet)]
-        struct QuadUniforms {
-            texture_in: Texture2dMultisample,
-            samples: i32,
-            left: i32,
-            top: i32,
-            width: i32,
-            height: i32,
-            window_height: i32,
+    fn show(&mut self) -> Result<()> {
+        match self.strategy {
+            RenderStrategy::Screen { window, sheet, .. } => {
+                window.show(sheet, (self.output_width, self.output_height))
+            }
+            RenderStrategy::File { .. } => Ok(()),
         }
-
-        let mut frame = get_frame();
-        let window = frame.get_dimensions();
-        let (width, height) = preview::fit((self.output_width, self.output_height), window);
-
-        let shader = self.gpu.build_shader(
-            texture_program.clone(),
-            QuadUniforms {
-                samples: buffer.samples() as i32,
-                // The picture is in the middle of the window.
-                left: (window.0.saturating_sub(width) / 2) as i32,
-                top: (window.1.saturating_sub(height) / 2) as i32,
-                width: width as i32,
-                height: height as i32,
-                window_height: window.1 as i32,
-                texture_in: unsafe {
-                    // Create a weak reference to the intermediate buffer, which we will draw
-                    // to the frame buffer with a quad.
-                    Texture2dMultisample::from_id(
-                        self.gpu.ctx.get_context(),
-                        TEXTURE_FORMAT,
-                        buffer.get_id(),
-                        /*owned=*/ false,
-                        MipmapsOption::NoMipmap,
-                        Dimensions::Texture2dMultisample {
-                            width: buffer.dimensions().0,
-                            height: buffer.dimensions().1,
-                            samples: buffer.samples(),
-                        },
-                    )
-                },
-            },
-        );
-        let mut quad_canvas = Canvas::new(shader.clone(), self.options.world.scale);
-        quad_canvas.paint(Filled(self.options.world));
-
-        let rendered = self.gpu.render(
-            self.output_width,
-            self.output_height,
-            quad_canvas.elements(),
-            &mut frame,
-        );
-        // A frame has to be finished, even if painting it failed.
-        frame.finish()?;
-        rendered
     }
 
     /// Saves the frame in the window as it would be exported, and returns the file.
     fn save_preview(&self, frame: usize, canvas: &Canvas) -> Result<PathBuf> {
+        let output = (self.output_width, self.output_height);
         let png = if self.options.keep_paint {
-            // The canvas has only the paint of this frame, but the buffer has the size of the output.
-            let buffer = self.buffer();
-            if buffer.dimensions() != (self.output_width, self.output_height) {
+            // The canvas has only the paint of this frame, but the sheet has the size of the output.
+            let sheet = self.sheet();
+            if sheet.size() != output {
                 anyhow::bail!("the picture is too large for the graphics card");
             }
-            self.encode(buffer)?
+            self.encode(sheet)?
         } else {
-            let buffer = self
+            let sheet = self
                 .gpu
-                .build_texture(self.output_width, self.output_height)?;
-            buffer.as_surface().clear_color(0., 0., 0., 0.);
-            self.gpu.render(
-                self.output_width,
-                self.output_height,
-                canvas.elements(),
-                &mut buffer.as_surface(),
-            )?;
-            self.encode(&buffer)?
+                .build_sheet(output.0, output.1, Passes::FILE, false)?;
+            self.gpu.paint(output, canvas.elements(), &sheet, true)?;
+            self.encode(&sheet)?
         };
         let folder = std::env::current_dir()?;
         let seed = self.options.world.seed;
         Ok(preview::write_new_file(&folder, seed, frame, &png)?)
     }
 
-    /// Returns a painted buffer as a PNG file.
-    fn encode(&self, buffer: &Texture2dMultisample) -> Result<Vec<u8>> {
-        let raw = self.gpu.read_to_ram(buffer)?;
-        let pixels = raw.data.par_chunks(4).map(|p| [p[0], p[1], p[2], p[3]]);
-        let (depth, pixels): (_, Vec<u8>) = if self.options.bits == 16 {
-            // PNG stores the high byte first.
-            let bytes = |p| encode_pixel(p).into_iter().flat_map(u16::to_be_bytes);
-            (BitDepth::Sixteen, pixels.flat_map_iter(bytes).collect())
+    /// Returns a painted sheet as a PNG file.
+    fn encode(&self, sheet: &Sheet) -> Result<Vec<u8>> {
+        let depth = if self.options.bits == 16 {
+            BitDepth::Sixteen
         } else {
-            (
-                BitDepth::Eight,
-                pixels.flat_map_iter(encode_pixel::<u8>).collect(),
-            )
+            BitDepth::Eight
         };
+        let mut pixels: Vec<u8> = vec![];
+        self.gpu.read(sheet, |part| {
+            let part = part.par_iter().copied();
+            if depth == BitDepth::Sixteen {
+                // PNG stores the high byte first.
+                let bytes = |p| encode_pixel(p).into_iter().flat_map(u16::to_be_bytes);
+                pixels.par_extend(part.flat_map_iter(bytes));
+            } else {
+                pixels.par_extend(part.flat_map_iter(encode_pixel::<u8>));
+            }
+        })?;
         let mut png = vec![];
-        let mut encoder = Encoder::new(&mut png, raw.width, raw.height);
+        let mut encoder = Encoder::new(&mut png, sheet.size().0, sheet.size().1);
         encoder.set_color(ColorType::Rgba);
         encoder.set_depth(depth);
         // Some programs take files with 16 bits as linear light if they do not say what they hold.
@@ -370,38 +301,24 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
 
     /// Returns what the person asked for since the last call.
     fn read_actions(&mut self) -> Vec<Action> {
-        let mut actions = vec![];
-        if let RenderStrategy::Screen {
-            events_loop, keys, ..
-        } = self.strategy
-        {
-            events_loop.run_return(|event, _, control_flow| {
-                // macOS sends keys only as window events, not as device events.
-                if let glutin::event::Event::WindowEvent { event, .. } = event {
-                    actions.extend(keys.read(&event));
-                }
-
-                *control_flow = ControlFlow::Exit;
-            });
+        match self.strategy {
+            RenderStrategy::Screen { window, .. } => window.read_actions(),
+            RenderStrategy::File { .. } => vec![],
         }
-        actions
     }
 
-    /// The texture that is painted on.
-    fn buffer(&self) -> &Texture2dMultisample {
+    /// What is painted on.
+    fn sheet(&self) -> &Sheet {
         match &*self.strategy {
-            RenderStrategy::Screen { buffer, .. } | RenderStrategy::File { buffer, .. } => buffer,
+            RenderStrategy::Screen { sheet, .. } | RenderStrategy::File { sheet, .. } => sheet,
         }
     }
 
-    /// Paints on top of what is there.
-    fn paint(&self, canvas: &Canvas) -> Result<()> {
-        self.gpu.render(
-            self.output_width,
-            self.output_height,
-            canvas.elements(),
-            &mut self.buffer().as_surface(),
-        )
+    /// Paints on top of what is there, or on an empty sheet with `clear`.
+    fn paint(&self, canvas: &Canvas, clear: bool) -> Result<()> {
+        let output = (self.output_width, self.output_height);
+        self.gpu
+            .paint(output, canvas.elements(), self.sheet(), clear)
     }
 
     /// Gives the preview the size of the window. Returns whether a person has resized it, so that
@@ -412,14 +329,13 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
             return false;
         }
         let output = (self.output_width, self.output_height);
-        if let RenderStrategy::Screen { buffer, .. } = self.strategy {
-            let (width, height) = preview::fit(output, self.gpu.window_size());
-            // Without a new texture, the old one is scaled.
-            if buffer.dimensions() != (width, height)
-                && let Ok(texture) = self.gpu.build_preview_texture(width, height)
+        if let RenderStrategy::Screen { sheet, window, .. } = self.strategy {
+            let (width, height) = preview::fit(output, window.size());
+            // Without a new sheet, the old one is scaled.
+            if sheet.size() != (width, height)
+                && let Ok(new) = self.gpu.build_sheet(width, height, Passes::PREVIEW, false)
             {
-                texture.as_surface().clear_color(0., 0., 0., 0.);
-                *buffer = texture;
+                *sheet = new;
                 return true;
             }
         }
@@ -436,17 +352,14 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         self.follow_window();
 
         // Every seed starts with frame 0, so its paint never mixes with that of another seed.
-        if frame_number == 0 || !self.options.keep_paint {
-            self.buffer().as_surface().clear_color(0., 0., 0., 0.);
-        }
-        self.paint(canvas)?;
+        self.paint(canvas, frame_number == 0 || !self.options.keep_paint)?;
 
         if let RenderStrategy::File { output_path, .. } = &*self.strategy
             && frame_number > self.options.delay
         {
             std::fs::write(
                 output_path(frame_number, current_seed),
-                self.encode(self.buffer())?,
+                self.encode(self.sheet())?,
             )?;
         }
         self.show()

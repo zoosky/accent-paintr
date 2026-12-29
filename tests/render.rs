@@ -1,11 +1,10 @@
 //! Paints the documented examples and checks the colors at a few points of the picture. Paints the
 //! gallery and compares it with the published pictures.
 //!
-//! It paints with release builds, as the docs recommend, because errors in unsafe OpenGL code can
-//! show up only there.
+//! It paints with release builds, as the docs recommend.
 //!
-//! This needs OpenGL 4.0, and on Linux also a display; `xvfb-run` provides one. It has its own
-//! `main` instead of the test harness, and paints one example at a time.
+//! This needs a graphics card, or on Linux a Vulkan driver that paints without one, but no display.
+//! It has its own `main` instead of the test harness, and paints one example at a time.
 
 use image::{DynamicImage, GenericImageView, imageops::FilterType};
 use std::{env, fs, path::Path, process::Command};

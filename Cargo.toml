@@ -13,8 +13,12 @@ readme = "readme.md"
 members = ["accent-paintr_derive"]
 
 [dependencies]
-glium = "0.32"
-glutin = "0.29"
+wgpu = { version = "31.0", default-features = false, features = ["std", "metal", "vulkan", "dx12", "wgsl", "glsl"] }
+# Without the default features, because `ttf-parser` in them is no longer maintained.
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
+pollster = "1.0"
+bytemuck = { version = "1.25", features = ["derive"] }
+half = "2"
 clap = { version = "4.6", features = ["derive", "wrap_help"] }
 rand = "0.10"
 rand_chacha = "0.10"
@@ -29,8 +33,6 @@ rayon = "1.12"
 arrayvec = "0.7"
 accent-paintr_derive = { version = "0.1.0", path = "accent-paintr_derive" }
 noise = "0.9"
-glslwatch = "0.1.3"
-winit = "0.27"
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }

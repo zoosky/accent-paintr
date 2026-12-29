@@ -2,19 +2,21 @@
 
 use crate::{
     Result,
-    gpu::{Gpu, Shader},
+    glsl::Source,
+    gpu::{Gpu, Program, Shader},
     uniforms::OwnedUniforms,
 };
-use glium::Program;
-use glslwatch::GLSLTree;
 use std::{path::Path, rc::Rc};
 
 /// A dynamically reloaded GLSL program.
 pub struct ShaderProgram {
-    tree: GLSLTree,
+    source: Source,
     gpu: Gpu,
-    last_program: Option<Rc<Program>>,
+    /// The last program that worked.
+    program: Option<Rc<Program>>,
     last_shader: Shader,
+    /// The last error that `bind` has printed.
+    printed: Option<String>,
 }
 
 impl ShaderProgram {
@@ -31,43 +33,53 @@ impl ShaderProgram {
         glsl: impl AsRef<Path>,
         include_directories: &[S],
     ) -> Result<Self> {
+        let folders = include_directories
+            .iter()
+            .map(|folder| folder.as_ref().to_path_buf())
+            .collect();
         Ok(Self {
             gpu: gpu.clone(),
-            tree: GLSLTree::new(glsl, include_directories)?,
+            source: Source::load(glsl.as_ref().to_path_buf(), folders)?,
             last_shader: gpu.default_shader(),
-            last_program: None,
+            program: None,
+            printed: None,
         })
     }
 
     /// Create a usable shader by binding uniform values.
+    ///
+    /// If there is an error, this prints it once and returns the last shader that worked.
     pub fn bind(&mut self, uniforms: impl OwnedUniforms + 'static) -> Shader {
         match self.try_bind(uniforms) {
-            Ok(shader) => shader,
+            Ok(shader) => {
+                self.printed = None;
+                shader
+            }
             Err(e) => {
-                eprintln!("Failed to load custom shader; error: {:?}", e);
+                let error = format!("Failed to load custom shader; error: {:?}", e);
+                if self.printed.as_ref() != Some(&error) {
+                    eprintln!("{}", error);
+                    self.printed = Some(error);
+                }
                 self.last_shader.clone()
             }
         }
     }
 
     pub fn try_bind(&mut self, uniforms: impl OwnedUniforms + 'static) -> Result<Shader> {
-        let program = if self.tree.expired()? {
-            let mut new_tree = self.tree.clone().refresh()?;
-            std::mem::swap(&mut self.tree, &mut new_tree);
-            let src = self.tree.render();
-            let program = self.gpu.compile_glsl(src)?;
-            self.last_program = Some(program.clone());
-            program
-        } else if let Some(program) = self.last_program.as_ref() {
-            program.clone()
-        } else {
-            let src = self.tree.render();
-            let program = self.gpu.compile_glsl(src)?;
-            self.last_program = Some(program.clone());
-            program
+        if self.source.has_changed() {
+            self.source = self.source.reload()?;
+            // After an error, the last program goes on with new values.
+            self.program = Some(self.gpu.compile_glsl(self.source.text())?);
+        }
+        let program = match &self.program {
+            Some(program) => program.clone(),
+            None => {
+                let program = self.gpu.compile_glsl(self.source.text())?;
+                self.program.insert(program).clone()
+            }
         };
-
-        self.last_shader = self.gpu.build_shader(program, uniforms);
+        self.last_shader = self.gpu.build_shader(program, &uniforms)?;
         Ok(self.last_shader.clone())
     }
 }

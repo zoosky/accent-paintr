@@ -21,7 +21,7 @@ accent-paintr is a graphics library and command line tool for print and web. You
 
 ## Getting Started
 
-You need a current stable version of Rust and OpenGL 4.0.
+You need a current stable version of Rust, and a graphics card with Metal, Vulkan or DirectX 12.
 
 ```bash
 cargo new illustrations && cd illustrations

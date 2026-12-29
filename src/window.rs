@@ -1,0 +1,293 @@
+//! The preview window.
+
+use crate::{
+    Result,
+    gpu::{Gpu, Sheet, texture_entry, uniform_entry},
+    preview::{Action, Keys, fit},
+};
+use anyhow::{anyhow, bail};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use wgpu::{
+    BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
+    BindingResource, BufferUsages, Color, CurrentSurfaceTexture, FragmentState, Instance,
+    InstanceDescriptor, LoadOp, Operations, PipelineLayoutDescriptor, RenderPassColorAttachment,
+    RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, ShaderStages, StoreOp, Surface,
+    SurfaceConfiguration, SurfaceTexture, VertexState,
+    util::{BufferInitDescriptor, DeviceExt},
+};
+use winit::{
+    application::ApplicationHandler,
+    dpi::LogicalSize,
+    event::WindowEvent,
+    event_loop::{ActiveEventLoop, EventLoop},
+    monitor::MonitorHandle,
+    platform::pump_events::EventLoopExtPumpEvents,
+    window::{Window, WindowId},
+};
+
+/// Returns the size of a window that shows all of the picture on this monitor, or `None` if it
+/// already fits.
+fn shrink_to_monitor(picture: (u32, u32), monitor: &MonitorHandle) -> Option<(u32, u32)> {
+    let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+    // Without a real monitor, X11 reports one with a single pixel.
+    if size.width < 100. || size.height < 100. {
+        return None;
+    }
+    // Leave space for the title of the window and the bars of the desktop.
+    let space = ((size.width * 0.9) as u32, (size.height * 0.85) as u32);
+    (picture.0 > space.0 || picture.1 > space.1).then(|| fit(picture, space))
+}
+
+/// Opens the window, and collects what the person asks for.
+struct Events {
+    picture: (u32, u32),
+    window: Option<Result<Arc<Window>>>,
+    keys: Keys,
+    actions: Vec<Action>,
+}
+
+impl Events {
+    fn open(&self, event_loop: &ActiveEventLoop) -> Result<Arc<Window>> {
+        let monitor = event_loop
+            .primary_monitor()
+            .or_else(|| event_loop.available_monitors().next());
+        let size = monitor
+            .and_then(|monitor| shrink_to_monitor(self.picture, &monitor))
+            .unwrap_or(self.picture);
+        let window = event_loop.create_window(
+            Window::default_attributes()
+                .with_inner_size(LogicalSize::new(size.0, size.1))
+                .with_title("accent-paintr"),
+        )?;
+        // The desktop may have opened the window on a smaller monitor.
+        if let Some(monitor) = window.current_monitor()
+            && let Some((width, height)) = shrink_to_monitor(size, &monitor)
+        {
+            let _ = window.request_inner_size(LogicalSize::new(width, height));
+        }
+        Ok(Arc::new(window))
+    }
+}
+
+impl ApplicationHandler for Events {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_none() {
+            self.window = Some(self.open(event_loop));
+        }
+    }
+
+    fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        self.actions.extend(self.keys.read(&event));
+    }
+}
+
+/// The window of the preview.
+pub struct PreviewWindow {
+    gpu: Gpu,
+    layout: BindGroupLayout,
+    pipeline: RenderPipeline,
+    config: SurfaceConfiguration,
+    surface: Surface<'static>,
+    window: Arc<Window>,
+    events: Events,
+    event_loop: EventLoop<()>,
+}
+
+impl PreviewWindow {
+    /// Opens a window for a picture of this size.
+    pub fn open(width: u32, height: u32) -> Result<(Gpu, Self)> {
+        let mut event_loop = EventLoop::new()?;
+        let mut events = Events {
+            picture: (width, height),
+            window: None,
+            keys: Keys::default(),
+            actions: vec![],
+        };
+        let start = Instant::now();
+        let window = loop {
+            event_loop.pump_app_events(Some(Duration::from_millis(10)), &mut events);
+            match events.window.take() {
+                Some(window) => break window?,
+                None if start.elapsed() > Duration::from_secs(10) => {
+                    bail!("the system did not open a window")
+                }
+                None => {}
+            }
+        };
+        // Otherwise the next event could open a second one.
+        events.window = Some(Ok(window.clone()));
+
+        let instance = Instance::new(InstanceDescriptor::new_with_display_handle(Box::new(
+            event_loop.owned_display_handle(),
+        )));
+        let surface = instance.create_surface(window.clone())?;
+        let (gpu, adapter) = Gpu::with_instance(&instance, Some(&surface))?;
+        let size = window.inner_size();
+        let mut config = surface
+            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .ok_or_else(|| anyhow!("the graphics card cannot show pictures in this window"))?;
+        let formats = surface.get_capabilities(&adapter).formats;
+        if let Some(format) = formats.iter().find(|format| format.has_srgb_suffix()) {
+            config.format = *format;
+        }
+
+        let device = gpu.device();
+        let shader = device.create_shader_module(wgpu::include_wgsl!("shaders/window.wgsl"));
+        let layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("window"),
+            entries: &[
+                uniform_entry(0, ShaderStages::FRAGMENT),
+                texture_entry(1, false),
+            ],
+        });
+        let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("window"),
+            layout: Some(&device.create_pipeline_layout(&PipelineLayoutDescriptor {
+                label: Some("window"),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            })),
+            vertex: VertexState {
+                module: &shader,
+                entry_point: Some("corner"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(FragmentState {
+                module: &shader,
+                entry_point: Some("show"),
+                compilation_options: Default::default(),
+                targets: &[Some(config.format.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        gpu.check(|| surface.configure(device, &config))?;
+
+        let window = Self {
+            gpu: gpu.clone(),
+            layout,
+            pipeline,
+            config,
+            surface,
+            window,
+            events,
+            event_loop,
+        };
+        Ok((gpu, window))
+    }
+
+    /// Returns the size in pixels.
+    pub fn size(&self) -> (u32, u32) {
+        self.window.inner_size().into()
+    }
+
+    /// Shows the seed in the title.
+    pub fn show_seed(&self, seed: u64, paused: bool) {
+        let paused = if paused { ", paused" } else { "" };
+        self.window
+            .set_title(&format!("accent-paintr, seed {}{}", seed, paused));
+    }
+
+    /// Returns what the person asked for since the last call.
+    pub fn read_actions(&mut self) -> Vec<Action> {
+        self.event_loop
+            .pump_app_events(Some(Duration::ZERO), &mut self.events);
+        std::mem::take(&mut self.events.actions)
+    }
+
+    /// Returns the texture to show next, or nothing if the window cannot be seen.
+    fn next_texture(&mut self) -> Result<Option<SurfaceTexture>> {
+        let (width, height) = self.size();
+        if width == 0 || height == 0 {
+            return Ok(None);
+        }
+        let mut is_new = (self.config.width, self.config.height) == (width, height);
+        for _ in 0..3 {
+            if !is_new {
+                (self.config.width, self.config.height) = (width, height);
+                let device = self.gpu.device();
+                self.gpu
+                    .check(|| self.surface.configure(device, &self.config))?;
+            }
+            match self.gpu.check(|| self.surface.get_current_texture())? {
+                CurrentSurfaceTexture::Success(texture)
+                | CurrentSurfaceTexture::Suboptimal(texture) => return Ok(Some(texture)),
+                CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => {
+                    return Ok(None);
+                }
+                // The window has changed in the meantime.
+                _ => is_new = false,
+            }
+        }
+        Ok(None)
+    }
+
+    /// Shows a sheet in the middle of the window, with the proportions of the output.
+    pub fn show(&mut self, sheet: &Sheet, output: (u32, u32)) -> Result<()> {
+        let Some(texture) = self.next_texture()? else {
+            return Ok(());
+        };
+        let window = (self.config.width, self.config.height);
+        let (width, height) = fit(output, window);
+        let place = [
+            window.0.saturating_sub(width) / 2,
+            window.1.saturating_sub(height) / 2,
+            width,
+            height,
+            u32::from(!self.config.format.has_srgb_suffix()),
+            0,
+            0,
+            0,
+        ];
+        self.gpu.check(|| {
+            let device = self.gpu.device();
+            let place = device.create_buffer_init(&BufferInitDescriptor {
+                label: Some("place"),
+                contents: bytemuck::bytes_of(&place),
+                usage: BufferUsages::UNIFORM,
+            });
+            let group = device.create_bind_group(&BindGroupDescriptor {
+                label: Some("window"),
+                layout: &self.layout,
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: place.as_entire_binding(),
+                    },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: BindingResource::TextureView(&sheet.picture()),
+                    },
+                ],
+            });
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("window"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &texture.texture.create_view(&Default::default()),
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Clear(Color::BLACK),
+                        store: StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+            drop(pass);
+            self.gpu.queue().submit([encoder.finish()]);
+            self.window.pre_present_notify();
+            self.gpu.queue().present(texture);
+        })
+    }
+}

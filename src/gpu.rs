@@ -2,84 +2,55 @@
 
 use crate::{
     Result,
-    multisample::MultisampleFns,
-    preview::fit,
+    glsl::{self, Fragment},
     raster::{Method, raster_path},
     uniforms::*,
+    window::PreviewWindow,
 };
-use glium::{
-    Blend, BlendingFunction, DrawParameters, Frame, IndexBuffer, LinearBlendingFactor, Program,
-    Surface, VertexBuffer,
-    backend::{
-        Context, Facade,
-        glutin::{Display, headless::Headless},
-    },
-    glutin::event_loop::EventLoop,
-    implement_vertex,
-    index::PrimitiveType,
-    texture::{
-        MipmapsOption, RawImage2d, UncompressedFloatFormat, texture2d::Texture2d,
-        texture2d_multisample::Texture2dMultisample,
-    },
-    uniforms::{MagnifySamplerFilter, UniformValue, Uniforms},
-};
-use glutin::dpi::PhysicalSize;
+use anyhow::{anyhow, bail};
+use bytemuck::{Pod, Zeroable};
 use itertools::Itertools;
 use lyon_path::Path;
 use palette::LinSrgba;
 use rand::random;
-use std::rc::Rc;
+use std::{collections::HashMap, rc::Rc};
+use wgpu::{
+    BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
+    BindGroupLayoutEntry, BindingResource, BindingType, BlendComponent, BlendFactor,
+    BlendOperation, BlendState, Buffer, BufferBindingType, BufferDescriptor, BufferUsages, Color,
+    ColorTargetState, ColorWrites, Device, DeviceDescriptor, ErrorFilter, Extent3d, Features,
+    FragmentState, IndexFormat, Instance, InstanceDescriptor, LoadOp, MapMode, MultisampleState,
+    Operations, Origin3d, PipelineLayout, PipelineLayoutDescriptor, PollType, Queue,
+    RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor,
+    RequestAdapterOptions, ShaderModule, ShaderModuleDescriptor, ShaderSource, ShaderStages,
+    StoreOp, Surface, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture,
+    TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureFormatFeatureFlags,
+    TextureSampleType, TextureUsages, TextureView, TextureViewDimension, VertexBufferLayout,
+    VertexState, VertexStepMode,
+    naga::ShaderStage,
+    util::{BufferInitDescriptor, DeviceExt},
+};
 
-#[derive(Debug, Copy, Clone)]
+#[repr(C)]
+#[derive(Debug, Copy, Clone, Pod, Zeroable)]
 pub struct GpuVertex {
     pub vpos: [f32; 2],
     pub vcol: [f32; 4],
 }
 
-implement_vertex!(GpuVertex, vpos, vcol);
-
-pub(crate) const TEXTURE_FORMAT: UncompressedFloatFormat = UncompressedFloatFormat::F32F32F32F32;
-
-pub const VERTEX_SHADER: &str = include_str!("shaders/default.vert");
 const FRAGMENT_SHADER: &str = include_str!("shaders/default.frag");
 
-#[derive(Default, Clone)]
-pub struct UniformBuffer {
-    user_uniforms: Option<Rc<dyn OwnedUniforms>>,
-    uniforms: Vec<(String, UniformValue<'static>)>,
-}
+/// The samples per pixel that the graphics card paints at once. All cards have 4, but not all have
+/// more. `average.wgsl` has the same number.
+const SAMPLES: u32 = 4;
 
-impl UniformBuffer {
-    pub fn push(&mut self, name: String, value: UniformValue<'static>) {
-        self.uniforms.push((name, value));
-    }
-}
+/// Memory for reading a picture. Large ones are read in parts.
+const READ_BYTES: u64 = 1 << 28;
 
-impl Uniforms for UniformBuffer {
-    fn visit_values<'a, F: FnMut(&str, UniformValue<'a>)>(&'a self, mut f: F) {
-        if let Some(user_uniforms) = self.user_uniforms.as_ref().map(Rc::as_ref) {
-            user_uniforms.visit_owned_values(&mut |name, v| {
-                let uniform_value = v.into_uniform_value();
-                let uniform_value: UniformValue<'a> = unsafe { std::mem::transmute(uniform_value) };
-                f(name, uniform_value)
-            });
-        }
-        for (name, value) in &self.uniforms {
-            f(name.as_str(), *value);
-        }
-    }
-}
-
-impl<U> From<U> for UniformBuffer
-where
-    U: OwnedUniforms + 'static,
-{
-    fn from(src: U) -> Self {
-        UniformBuffer {
-            user_uniforms: Some(Rc::new(src)),
-            uniforms: vec![],
-        }
-    }
+/// A compiled fragment shader.
+pub struct Program {
+    pipeline: RenderPipeline,
+    fragment: Fragment,
 }
 
 /// A shader which can be used to shade paths. See `ShaderProgram` for construction.
@@ -87,7 +58,7 @@ where
 pub struct Shader {
     id: u64,
     program: Rc<Program>,
-    uniforms: UniformBuffer,
+    uniforms: Rc<HashMap<String, UniformValue>>,
 }
 
 /// A rasterable element in a composition.
@@ -98,363 +69,616 @@ pub struct Element {
     pub shader: Shader,
 }
 
-pub struct DisplayFacade(Display);
+/// How often a picture is painted, each time shifted by less than a pixel. The mean has smoother
+/// edges than the graphics card can paint at once.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Passes(&'static [[f32; 2]]);
 
-impl Facade for DisplayFacade {
-    fn get_context(&self) -> &Rc<Context> {
-        self.0.get_context()
-    }
+impl Passes {
+    /// 4 samples per pixel.
+    const ONE: Self = Self(&[[0., 0.]]);
+    /// For the preview.
+    pub const PREVIEW: Self = Self::ONE;
+    /// For files.
+    pub const FILE: Self = Self::ONE;
 }
 
-pub trait FacadeExt: Facade {
-    fn get_frame(&self) -> Option<Frame> {
-        None
-    }
-
-    /// Sets the title of the window, if there is one.
-    fn set_title(&self, _title: &str) {}
+/// A texture that is painted on.
+pub struct Sheet {
+    width: u32,
+    height: u32,
+    passes: Passes,
+    /// What the passes are painted on. If the paint is kept, each has its own, or else they share
+    /// one.
+    layers: Vec<Layer>,
+    /// The mean of the passes.
+    picture: Texture,
 }
 
-impl FacadeExt for Headless {}
-
-impl FacadeExt for DisplayFacade {
-    fn get_frame(&self) -> Option<Frame> {
-        Some(self.0.draw())
-    }
-
-    fn set_title(&self, title: &str) {
-        self.0.gl_window().window().set_title(title);
-    }
+struct Layer {
+    view: TextureView,
+    /// For the calculation of the mean.
+    group: BindGroup,
 }
 
-/// The most samples per pixel to paint with. The GPU may support fewer.
-const MAX_SAMPLES: u32 = 16;
+impl Sheet {
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    pub fn picture(&self) -> TextureView {
+        self.picture.create_view(&Default::default())
+    }
+}
 
 /// A handle to the GPU for managing buffers and shaders.
 #[derive(Clone)]
 pub struct Gpu {
-    pub(crate) ctx: Rc<dyn FacadeExt>,
+    device: Device,
+    queue: Queue,
+    format: TextureFormat,
+    /// For a single uniform buffer.
+    uniform_layout: BindGroupLayout,
+    paint_layout: PipelineLayout,
+    vertex_shader: ShaderModule,
+    average_layout: BindGroupLayout,
+    average: RenderPipeline,
+    program: Option<Rc<Program>>,
+}
+
+/// Triangles with the same shader.
+struct Batch {
     program: Rc<Program>,
-    multisample: MultisampleFns,
+    uniforms: BindGroup,
+    vertices: Buffer,
+    indices: Buffer,
+    count: u32,
 }
 
-struct GpuCommand<'a, S> {
-    pub vertices: VertexBuffer<GpuVertex>,
-    pub indices: IndexBuffer<u32>,
-    pub target: &'a mut S,
-    pub program: &'a Program,
-    pub uniforms: &'a UniformBuffer,
+/// Waits for a result. There is no window or network behind it, so it does not take long.
+fn wait<T>(future: impl Future<Output = T>) -> T {
+    pollster::block_on(future)
 }
 
-/// Returns the size of a window that shows all of the picture on this monitor, or `None` if it
-/// already fits.
-fn shrink_to_monitor(
-    picture: (u32, u32),
-    monitor: &winit::monitor::MonitorHandle,
-) -> Option<(u32, u32)> {
-    let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
-    // Without a real monitor, X11 reports one with a single pixel.
-    if size.width < 100. || size.height < 100. {
-        return None;
+pub fn uniform_entry(binding: u32, visibility: ShaderStages) -> BindGroupLayoutEntry {
+    BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: BindingType::Buffer {
+            ty: BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
     }
-    // Leave space for the title of the window and the bars of the desktop.
-    let space = ((size.width * 0.9) as u32, (size.height * 0.85) as u32);
-    (picture.0 > space.0 || picture.1 > space.1).then(|| fit(picture, space))
 }
 
-/// Returns how many samples per pixel the preview uses for this size.
-fn preview_samples(width: u32, height: u32) -> u32 {
-    const BYTES_PER_SAMPLE: u64 = 16;
-    let bytes =
-        |samples: u32| u64::from(width) * u64::from(height) * u64::from(samples) * BYTES_PER_SAMPLE;
-    [8, 4]
-        .into_iter()
-        .find(|n| bytes(*n) <= 1 << 30)
-        .unwrap_or(2)
+pub fn texture_entry(binding: u32, multisampled: bool) -> BindGroupLayoutEntry {
+    BindGroupLayoutEntry {
+        binding,
+        visibility: ShaderStages::FRAGMENT,
+        ty: BindingType::Texture {
+            sample_type: TextureSampleType::Float { filterable: false },
+            view_dimension: TextureViewDimension::D2,
+            multisampled,
+        },
+        count: None,
+    }
+}
+
+/// Replaces what is there with this color, or keeps it.
+fn attachment(view: &TextureView, clear: Option<Color>) -> Option<RenderPassColorAttachment<'_>> {
+    Some(RenderPassColorAttachment {
+        view,
+        depth_slice: None,
+        resolve_target: None,
+        ops: Operations {
+            load: clear.map_or(LoadOp::Load, LoadOp::Clear),
+            store: StoreOp::Store,
+        },
+    })
 }
 
 impl Gpu {
-    pub(crate) fn new() -> Result<(Self, EventLoop<()>)> {
-        let events_loop = EventLoop::new();
-        let ctx = glium::glutin::ContextBuilder::new()
-            // Painting happens in a texture. Newer Mesa versions have no sRGB format to offer here.
-            .with_srgb(false)
-            .with_multisampling(0)
-            .build_headless(
-                &events_loop,
-                PhysicalSize {
-                    width: 0,
-                    height: 0,
-                },
-            )?;
-        let ctx = unsafe { ctx.make_current() }.map_err(|(_, e)| e)?;
-        let multisample = MultisampleFns::load(|name| ctx.get_proc_address(name))?;
-        let ctx = Rc::new(Headless::new(ctx)?);
-
-        let program = Rc::new(Program::from_source(
-            ctx.as_ref(),
-            VERTEX_SHADER,
-            FRAGMENT_SHADER,
-            None,
-        )?);
-
-        Ok((
-            Gpu {
-                program,
-                ctx,
-                multisample,
-            },
-            events_loop,
-        ))
+    /// Without a window. This does not need a screen.
+    pub(crate) fn new() -> Result<Self> {
+        let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
+        Ok(Self::with_instance(&instance, None)?.0)
     }
 
     /// Opens a window for a picture of this size. It is smaller if the picture does not fit on the
     /// screen.
-    pub(crate) fn with_window(width: u32, height: u32) -> Result<(Self, EventLoop<()>)> {
-        let events_loop = EventLoop::new();
-        let monitor = events_loop
-            .primary_monitor()
-            .or_else(|| events_loop.available_monitors().next());
-        let window_size = monitor
-            .and_then(|monitor| shrink_to_monitor((width, height), &monitor))
-            .unwrap_or((width, height));
-        let wb = winit::window::WindowBuilder::new()
-            .with_inner_size(glutin::dpi::LogicalSize {
-                width: window_size.0 as f64,
-                height: window_size.1 as f64,
-            })
-            .with_title("accent-paintr");
-        let cb = glium::glutin::ContextBuilder::new()
-            .with_srgb(false)
-            .with_multisampling(8);
-        let window = cb.build_windowed(wb, &events_loop)?;
-        let window = unsafe { window.make_current() }.map_err(|(_, e)| e)?;
-        // The desktop may have opened the window on a smaller monitor.
-        if let Some(monitor) = window.window().current_monitor()
-            && let Some((width, height)) = shrink_to_monitor(window_size, &monitor)
+    pub(crate) fn with_window(width: u32, height: u32) -> Result<(Self, PreviewWindow)> {
+        PreviewWindow::open(width, height)
+    }
+
+    /// Connects to the graphics card, to the one that can show the surface if there is one.
+    pub(crate) fn with_instance(
+        instance: &Instance,
+        surface: Option<&Surface>,
+    ) -> Result<(Self, wgpu::Adapter)> {
+        let adapter = wait(instance.request_adapter(&RequestAdapterOptions {
+            compatible_surface: surface,
+            ..Default::default()
+        }))
+        .map_err(|e| {
+            anyhow!(
+                "found no graphics card that works. On Linux, the Vulkan driver may be missing: {}",
+                e
+            )
+        })?;
+
+        let optional =
+            Features::FLOAT32_BLENDABLE | Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
+        let features = adapter.features() & optional;
+        let flags = adapter
+            .get_texture_format_features(TextureFormat::Rgba32Float)
+            .flags;
+        let format = if features == optional
+            && flags.contains(TextureFormatFeatureFlags::BLENDABLE)
+            && flags.sample_count_supported(SAMPLES)
         {
-            window
-                .window()
-                .set_inner_size(glutin::dpi::LogicalSize::new(width, height));
-        }
-        let multisample = MultisampleFns::load(|name| window.get_proc_address(name))?;
-        let display = glium::Display::from_gl_window(window)?;
-        let ctx = Rc::new(DisplayFacade(display));
+            TextureFormat::Rgba32Float
+        } else {
+            // All cards can paint on this one.
+            TextureFormat::Rgba16Float
+        };
 
-        let program = Rc::new(Program::from_source(
-            ctx.as_ref(),
-            VERTEX_SHADER,
-            FRAGMENT_SHADER,
-            None,
-        )?);
+        let (device, queue) = wait(adapter.request_device(&DeviceDescriptor {
+            required_features: features,
+            // The defaults allow only small pictures.
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))?;
 
-        Ok((
-            Gpu {
-                program,
-                ctx,
-                multisample,
+        let vertex_shader = device.create_shader_module(wgpu::include_wgsl!("shaders/paint.wgsl"));
+        let average_shader =
+            device.create_shader_module(wgpu::include_wgsl!("shaders/average.wgsl"));
+        let uniform_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("uniforms"),
+            entries: &[uniform_entry(0, ShaderStages::VERTEX_FRAGMENT)],
+        });
+        let average_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("samples"),
+            entries: &[texture_entry(0, true)],
+        });
+        let paint_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: Some("paint"),
+            bind_group_layouts: &[Some(&uniform_layout), Some(&uniform_layout)],
+            immediate_size: 0,
+        });
+        // Adds a part of each pass.
+        let add = BlendComponent {
+            src_factor: BlendFactor::Constant,
+            dst_factor: BlendFactor::One,
+            operation: BlendOperation::Add,
+        };
+        let average = device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("average"),
+            layout: Some(&device.create_pipeline_layout(&PipelineLayoutDescriptor {
+                label: Some("average"),
+                bind_group_layouts: &[Some(&average_layout)],
+                immediate_size: 0,
+            })),
+            vertex: VertexState {
+                module: &average_shader,
+                entry_point: Some("corner"),
+                compilation_options: Default::default(),
+                buffers: &[],
             },
-            events_loop,
-        ))
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(FragmentState {
+                module: &average_shader,
+                entry_point: Some("mean"),
+                compilation_options: Default::default(),
+                targets: &[Some(ColorTargetState {
+                    format,
+                    blend: Some(BlendState {
+                        color: add,
+                        alpha: add,
+                    }),
+                    write_mask: ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let mut gpu = Gpu {
+            device,
+            queue,
+            format,
+            uniform_layout,
+            paint_layout,
+            vertex_shader,
+            average_layout,
+            average,
+            program: None,
+        };
+        gpu.program = Some(gpu.compile_glsl(FRAGMENT_SHADER)?);
+        Ok((gpu, adapter))
     }
 
-    pub(crate) fn get_frame(&self) -> Option<Frame> {
-        self.ctx.get_frame()
+    pub(crate) fn device(&self) -> &Device {
+        &self.device
     }
 
-    /// Returns the size of the window in pixels.
-    pub(crate) fn window_size(&self) -> (u32, u32) {
-        self.ctx.get_context().get_framebuffer_dimensions()
+    pub(crate) fn queue(&self) -> &Queue {
+        &self.queue
     }
 
-    /// Shows the seed in the title of the window, if there is one.
-    pub(crate) fn show_seed(&self, seed: u64, paused: bool) {
-        let paused = if paused { ", paused" } else { "" };
-        self.ctx
-            .set_title(&format!("accent-paintr, seed {}{}", seed, paused));
+    /// Returns the errors of the graphics library, which would end the program otherwise.
+    pub(crate) fn check<T>(&self, f: impl FnOnce() -> T) -> Result<T> {
+        let memory = self.device.push_error_scope(ErrorFilter::OutOfMemory);
+        let internal = self.device.push_error_scope(ErrorFilter::Internal);
+        let validation = self.device.push_error_scope(ErrorFilter::Validation);
+        let result = f();
+        let errors = [
+            wait(validation.pop()),
+            wait(internal.pop()),
+            wait(memory.pop()),
+        ];
+        match errors.into_iter().flatten().next() {
+            Some(wgpu::Error::OutOfMemory { .. }) => {
+                bail!("the graphics card does not have enough memory for this picture")
+            }
+            Some(error) => bail!("{}", error),
+            None => Ok(result),
+        }
+    }
+
+    pub(crate) fn uniform_group(&self, content: &[u8]) -> BindGroup {
+        let buffer = self.device.create_buffer_init(&BufferInitDescriptor {
+            label: Some("uniforms"),
+            contents: content,
+            usage: BufferUsages::UNIFORM,
+        });
+        self.device.create_bind_group(&BindGroupDescriptor {
+            label: Some("uniforms"),
+            layout: &self.uniform_layout,
+            entries: &[BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            }],
+        })
     }
 
     pub(crate) fn default_shader(&self) -> Shader {
         Shader {
             id: random(),
-            program: self.program.clone(),
-            uniforms: UniformBuffer::default(),
+            program: self.program.clone().expect("it is set in the constructor"),
+            uniforms: Default::default(),
         }
     }
 
     pub(crate) fn compile_glsl(&self, source: &str) -> Result<Rc<Program>> {
-        Ok(Rc::new(Program::from_source(
-            self.ctx.as_ref(),
-            VERTEX_SHADER,
-            source,
-            None,
-        )?))
+        let fragment = Fragment::new(source)?;
+        // The graphics library does not say what is wrong with a shader.
+        glsl::check(&fragment.glsl)?;
+        let pipeline = self.check(|| {
+            let shader = self.device.create_shader_module(ShaderModuleDescriptor {
+                label: Some("shader"),
+                source: ShaderSource::Glsl {
+                    shader: fragment.glsl.as_str().into(),
+                    stage: ShaderStage::Fragment,
+                    defines: &[],
+                },
+            });
+            self.device
+                .create_render_pipeline(&RenderPipelineDescriptor {
+                    label: Some("paint"),
+                    layout: Some(&self.paint_layout),
+                    vertex: VertexState {
+                        module: &self.vertex_shader,
+                        entry_point: Some("main"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(VertexBufferLayout {
+                            array_stride: size_of::<GpuVertex>() as u64,
+                            step_mode: VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4],
+                        })],
+                    },
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: MultisampleState {
+                        count: SAMPLES,
+                        ..Default::default()
+                    },
+                    fragment: Some(FragmentState {
+                        module: &shader,
+                        entry_point: Some("main"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(ColorTargetState {
+                            format: self.format,
+                            blend: Some(BlendState::ALPHA_BLENDING),
+                            write_mask: ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        })?;
+        Ok(Rc::new(Program { pipeline, fragment }))
     }
 
     pub(crate) fn build_shader(
         &self,
         program: Rc<Program>,
-        uniforms: impl Into<UniformBuffer>,
-    ) -> Shader {
-        Shader {
+        uniforms: &dyn OwnedUniforms,
+    ) -> Result<Shader> {
+        let mut values = HashMap::new();
+        uniforms.visit_owned_values(&mut |name, value| {
+            values.insert(name.to_string(), value.into_uniform_value());
+        });
+        // Wrong values are errors here, and not only when painting.
+        program.fragment.encode(&values)?;
+        Ok(Shader {
             id: random(),
             program,
-            uniforms: uniforms.into(),
-        }
+            uniforms: Rc::new(values),
+        })
     }
 
-    /// Builds a texture for the preview. The window shows 8 samples of each pixel, and large ones get
-    /// fewer, so that the texture needs about 1 GB at most.
-    pub(crate) fn build_preview_texture(
+    /// Builds an empty texture to paint on. With `keep_paint`, frames can be painted on top of each
+    /// other.
+    pub(crate) fn build_sheet(
         &self,
         width: u32,
         height: u32,
-    ) -> Result<Texture2dMultisample> {
-        self.multisample.build_texture(
-            self.ctx.as_ref(),
-            width,
-            height,
-            preview_samples(width, height),
-        )
-    }
-
-    pub fn build_texture(&self, width: u32, height: u32) -> Result<Texture2dMultisample> {
-        self.multisample
-            .build_texture(self.ctx.as_ref(), width, height, MAX_SAMPLES)
-    }
-
-    fn build_ram_texture(&self, width: u32, height: u32) -> Result<Texture2d> {
-        Ok(Texture2d::empty_with_format(
-            self.ctx.as_ref(),
-            TEXTURE_FORMAT,
-            MipmapsOption::NoMipmap,
-            width,
-            height,
-        )?)
-    }
-
-    /// Copies a texture to main memory, in linear light and without loss.
-    pub fn read_to_ram(&self, texture: &Texture2dMultisample) -> Result<RawImage2d<'_, f32>> {
-        let (width, height) = texture.dimensions();
-        let target = self.build_ram_texture(width, height)?;
-        texture.as_surface().blit_color(
-            &glium::Rect {
-                bottom: 0,
-                left: 0,
+        passes: Passes,
+        keep_paint: bool,
+    ) -> Result<Sheet> {
+        let limit = self.device.limits().max_texture_dimension_2d;
+        if width == 0 || height == 0 {
+            bail!(
+                "the picture has no pixels, because its size is {}x{}",
+                width,
+                height
+            );
+        }
+        if width > limit || height > limit {
+            bail!(
+                "the picture has {}x{} pixels, but this graphics card can only paint {}x{}",
                 width,
                 height,
-            },
-            &target.as_surface(),
-            &glium::BlitTarget {
-                bottom: 0,
-                left: 0,
-                width: width as i32,
-                height: height as i32,
-            },
-            MagnifySamplerFilter::Linear,
-        );
-        // Safe because the type matches `TEXTURE_FORMAT`. `read` would round to 8 bits.
-        Ok(unsafe { target.unchecked_read::<_, (f32, f32, f32, f32)>() })
+                limit,
+                limit
+            );
+        }
+        let texture = |samples, usage| {
+            self.device.create_texture(&TextureDescriptor {
+                label: Some("sheet"),
+                size: Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: TextureDimension::D2,
+                format: self.format,
+                usage: usage | TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        self.check(|| {
+            let layers = (0..if keep_paint { passes.0.len() } else { 1 })
+                .map(|_| {
+                    let view =
+                        texture(SAMPLES, TextureUsages::empty()).create_view(&Default::default());
+                    let group = self.device.create_bind_group(&BindGroupDescriptor {
+                        label: Some("samples"),
+                        layout: &self.average_layout,
+                        entries: &[BindGroupEntry {
+                            binding: 0,
+                            resource: BindingResource::TextureView(&view),
+                        }],
+                    });
+                    Layer { view, group }
+                })
+                .collect();
+            Sheet {
+                width,
+                height,
+                passes,
+                layers,
+                picture: texture(1, TextureUsages::COPY_SRC),
+            }
+        })
     }
 
-    pub fn render(
+    /// Paints on a sheet, on top of what is there, or on an empty one with `clear`. The sheet may
+    /// have another size than the output.
+    pub(crate) fn paint(
         &self,
-        width: u32,
-        height: u32,
+        output: (u32, u32),
         elements: &[Element],
-        target: &mut impl Surface,
+        sheet: &Sheet,
+        clear: bool,
     ) -> Result<()> {
-        for (_id, batch) in &elements.iter().chunk_by(|e| e.shader.id) {
-            let mut batch = batch.peekable();
-            let mut first = if let Some(first) = batch.peek() {
-                first.shader.clone()
-            } else {
-                continue;
-            };
+        let output = [output.0 as f32, output.1 as f32];
+        let batches: Vec<_> = elements
+            .iter()
+            .chunk_by(|e| e.shader.id)
+            .into_iter()
+            .map(|(_, elements)| self.build_batch(output, elements))
+            .collect::<Result<_>>()?;
 
-            // TODO: reconcile conflicts between user uniforms and the defaults
-            first.uniforms.push(
-                String::from("_accent_paintr_width"),
-                UniformValue::Float(width as f32),
-            );
-            first.uniforms.push(
-                String::from("_accent_paintr_height"),
-                UniformValue::Float(height as f32),
-            );
-            first.uniforms.push(
-                String::from("_accent_paintr_height_sign"),
-                // Files start with the top row, and the preview turns the picture around.
-                UniformValue::Float(1.),
-            );
+        let passes = sheet.passes.0;
+        let part = 1. / passes.len() as f64;
+        for (i, [x, y]) in passes.iter().enumerate() {
+            let shift = [2. * x / sheet.width as f32, 2. * y / sheet.height as f32];
+            let layer = sheet.layers.get(i).unwrap_or(&sheet.layers[0]);
+            self.check(|| {
+                let view = self.uniform_group(bytemuck::bytes_of(&[output, shift]));
+                let mut encoder = self.device.create_command_encoder(&Default::default());
 
-            let (_, cpu_vertices, cpu_indices) = batch
-                .try_fold::<_, _, Result<(u32, Vec<GpuVertex>, Vec<u32>)>>(
-                    (0, vec![], vec![]),
-                    |(idx, mut vertices, mut indices), element| {
-                        let (mut new_vertices, new_indices) =
-                            raster_path(&element.path, element.raster_method, element.color)?;
-                        vertices.append(&mut new_vertices);
-                        indices.extend(new_indices.into_iter().map(|i| i + idx));
-                        Ok((vertices.len() as u32, vertices, indices))
-                    },
-                )?;
+                let transparent = clear.then_some(Color::TRANSPARENT);
+                let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                    label: Some("paint"),
+                    color_attachments: &[attachment(&layer.view, transparent)],
+                    ..Default::default()
+                });
+                pass.set_bind_group(0, &view, &[]);
+                for batch in batches.iter().flatten() {
+                    pass.set_pipeline(&batch.program.pipeline);
+                    pass.set_bind_group(1, &batch.uniforms, &[]);
+                    pass.set_vertex_buffer(0, batch.vertices.slice(..));
+                    pass.set_index_buffer(batch.indices.slice(..), IndexFormat::Uint32);
+                    pass.draw_indexed(0..batch.count, 0, 0..1);
+                }
+                drop(pass);
 
-            let vertices = VertexBuffer::new(self.ctx.as_ref(), cpu_vertices.as_slice())?;
-            let indices = IndexBuffer::new(
-                self.ctx.as_ref(),
-                PrimitiveType::TrianglesList,
-                cpu_indices.as_slice(),
-            )?;
+                let first = (i == 0).then_some(Color::TRANSPARENT);
+                let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                    label: Some("average"),
+                    color_attachments: &[attachment(&sheet.picture(), first)],
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.average);
+                pass.set_bind_group(0, &layer.group, &[]);
+                pass.set_blend_constant(Color {
+                    r: part,
+                    g: part,
+                    b: part,
+                    a: part,
+                });
+                pass.draw(0..3, 0..1);
+                drop(pass);
 
-            self.draw_to_texture(GpuCommand {
-                indices,
-                vertices,
-                target,
-                program: first.program.as_ref(),
-                uniforms: &first.uniforms,
+                self.queue.submit([encoder.finish()]);
             })?;
         }
-
         Ok(())
     }
 
-    fn draw_to_texture<S: Surface>(&self, cmd: GpuCommand<S>) -> Result<()> {
-        Ok(cmd.target.draw(
-            &cmd.vertices,
-            &cmd.indices,
-            cmd.program,
-            cmd.uniforms,
-            &DrawParameters {
-                blend: Blend {
-                    color: BlendingFunction::Addition {
-                        source: LinearBlendingFactor::SourceAlpha,
-                        destination: LinearBlendingFactor::OneMinusSourceAlpha,
-                    },
-                    alpha: BlendingFunction::Addition {
-                        source: LinearBlendingFactor::One,
-                        destination: LinearBlendingFactor::OneMinusSourceAlpha,
-                    },
-                    constant_value: (0.0, 0.0, 0.0, 0.0),
-                },
-                line_width: Some(1.0),
-                multisampling: true,
-                dithering: false,
-                smooth: Some(glium::draw_parameters::Smooth::Nicest),
-                ..Default::default()
-            },
-        )?)
+    /// Returns nothing if there is nothing to paint.
+    fn build_batch<'a>(
+        &self,
+        output: [f32; 2],
+        elements: impl Iterator<Item = &'a Element>,
+    ) -> Result<Option<Batch>> {
+        let mut shader = None;
+        let mut vertices: Vec<GpuVertex> = vec![];
+        let mut indices: Vec<u32> = vec![];
+        for element in elements {
+            shader.get_or_insert(&element.shader);
+            let start = vertices.len() as u32;
+            let (new_vertices, new_indices) =
+                raster_path(&element.path, element.raster_method, element.color)?;
+            vertices.extend(new_vertices);
+            indices.extend(new_indices.into_iter().map(|i| i + start));
+        }
+        let Some(shader) = shader.filter(|_| !indices.is_empty()) else {
+            return Ok(None);
+        };
+
+        // TODO: reconcile conflicts between user uniforms and the defaults
+        let mut values = shader.uniforms.as_ref().clone();
+        for (name, value) in [
+            ("width", output[0]),
+            ("height", output[1]),
+            ("height_sign", 1.),
+        ] {
+            values.insert(
+                format!("_accent_paintr_{}", name),
+                value.into_uniform_value(),
+            );
+        }
+        let uniforms = shader.program.fragment.encode(&values)?;
+        self.check(|| {
+            let buffer = |contents, usage| {
+                self.device.create_buffer_init(&BufferInitDescriptor {
+                    label: Some("triangles"),
+                    contents,
+                    usage,
+                })
+            };
+            Some(Batch {
+                program: shader.program.clone(),
+                uniforms: self.uniform_group(&uniforms),
+                vertices: buffer(bytemuck::cast_slice(&vertices), BufferUsages::VERTEX),
+                indices: buffer(bytemuck::cast_slice(&indices), BufferUsages::INDEX),
+                count: indices.len() as u32,
+            })
+        })
     }
-}
 
-#[cfg(test)]
-mod test {
-    use super::*;
-
-    #[test]
-    fn large_previews_use_fewer_samples() {
-        assert_eq!(preview_samples(512, 650), 8);
-        assert_eq!(preview_samples(2560, 1440), 8);
-        assert_eq!(preview_samples(5120, 2880), 4);
-        assert_eq!(preview_samples(7680, 4320), 2);
+    /// Reads a picture in linear light, from the top left, and gives it to the function in parts.
+    pub(crate) fn read(&self, sheet: &Sheet, mut f: impl FnMut(&[[f32; 4]])) -> Result<()> {
+        let texel = self.format.block_copy_size(None).unwrap_or(16);
+        let row = sheet.width * texel;
+        let stride = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let rows = (READ_BYTES / u64::from(stride)).clamp(1, u64::from(sheet.height)) as u32;
+        let buffer = self.check(|| {
+            self.device.create_buffer(&BufferDescriptor {
+                label: Some("read"),
+                size: u64::from(stride) * u64::from(rows),
+                usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        })?;
+        for top in (0..sheet.height).step_by(rows as usize) {
+            let height = rows.min(sheet.height - top);
+            let used = ..u64::from(stride) * u64::from(height);
+            let (sender, receiver) = std::sync::mpsc::channel();
+            self.check(|| {
+                let mut encoder = self.device.create_command_encoder(&Default::default());
+                encoder.copy_texture_to_buffer(
+                    TexelCopyTextureInfo {
+                        texture: &sheet.picture,
+                        mip_level: 0,
+                        origin: Origin3d { x: 0, y: top, z: 0 },
+                        aspect: TextureAspect::All,
+                    },
+                    TexelCopyBufferInfo {
+                        buffer: &buffer,
+                        layout: TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(stride),
+                            rows_per_image: None,
+                        },
+                    },
+                    Extent3d {
+                        width: sheet.width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                self.queue.submit([encoder.finish()]);
+                buffer.map_async(MapMode::Read, used, move |result| {
+                    let _ = sender.send(result);
+                });
+            })?;
+            self.device.poll(PollType::wait_indefinitely())?;
+            receiver.recv()??;
+            {
+                let bytes = buffer.get_mapped_range(used)?;
+                let mut pixels = Vec::with_capacity(sheet.width as usize * height as usize);
+                for bytes in bytes.chunks_exact(stride as usize) {
+                    let bytes = &bytes[..row as usize];
+                    if self.format == TextureFormat::Rgba32Float {
+                        pixels.extend(
+                            bytes
+                                .as_chunks::<16>()
+                                .0
+                                .iter()
+                                .map(|b| bytemuck::pod_read_unaligned::<[f32; 4]>(b)),
+                        );
+                    } else {
+                        pixels.extend(bytes.as_chunks::<8>().0.iter().map(|b| {
+                            bytemuck::pod_read_unaligned::<[u16; 4]>(b)
+                                .map(|half| half::f16::from_bits(half).to_f32())
+                        }));
+                    }
+                }
+                f(&pixels);
+            }
+            buffer.unmap();
+        }
+        Ok(())
     }
 }

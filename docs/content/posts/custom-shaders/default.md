@@ -67,6 +67,8 @@ struct Uniforms {
 - tuples and arrays of two to four of them, for the vector types of GLSL. For example, `(f32, f32)` and `[f32; 2]` are a `vec2`
 - square arrays of `f32` or `f64`, such as `[[f32; 3]; 3]`, for matrices
 
+Shaders calculate with 32 bits, so `f64` becomes a `float` and `u64` a `uint`. A whole number that is too large gives an error. Textures, lists such as `uniform float a[3]` and start values such as `uniform float a = 1.` do not work.
+
 ### Using the Shader
 
 Load the shader in the setup, bind the uniforms to it, and set the result on the canvas:

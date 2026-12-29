@@ -5,13 +5,14 @@
 //! Implement [`Illustrator`], or pass a function to [`run_fn`], to paint. The [`prelude`] has
 //! everything a painting needs. The guide is at <https://zoosky.github.io/accent-paintr/>.
 
+mod glsl;
 mod gpu;
-mod multisample;
 mod noise_traits;
 mod paper;
 mod preview;
 mod raster;
 mod render;
+mod window;
 
 pub mod attributes;
 pub mod canvas;
@@ -94,9 +95,6 @@ pub type S2 = Size2D<f32, UnknownUnit>;
 
 /// An angle.
 pub type Angle = euclid::Angle<f32>;
-
-/// A compiled GLSL program.
-pub type Program = glium::program::Program;
 
 /// A value or an error.
 pub type Result<T> = std::result::Result<T, Error>;
@@ -288,8 +286,13 @@ where
         .count();
 
     let (gpu, mut strategy) = if let Some(base_path) = options.output.clone() {
-        let (gpu, _) = Gpu::new()?;
-        let buffer = gpu.build_texture(output_width, output_height)?;
+        let gpu = Gpu::new()?;
+        let sheet = gpu.build_sheet(
+            output_width,
+            output_height,
+            Passes::FILE,
+            options.keep_paint,
+        )?;
 
         std::fs::create_dir_all(&base_path)
             .map_err(|e| anyhow::anyhow!("could not create {}: {}", base_path.display(), e))?;
@@ -297,7 +300,7 @@ where
         (
             gpu,
             RenderStrategy::File {
-                buffer,
+                sheet,
                 output_path: move |frame_number: usize, seed: u64| {
                     let mut base_path = base_path.clone();
                     base_path.push(format!(
@@ -311,39 +314,27 @@ where
             },
         )
     } else {
-        let (gpu, events_loop) = Gpu::with_window(output_width, output_height)?;
-        let window_buffer = || {
-            let (width, height) = preview::fit((output_width, output_height), gpu.window_size());
-            gpu.build_preview_texture(width, height)
+        let (gpu, window) = Gpu::with_window(output_width, output_height)?;
+        let window_sheet = || {
+            let (width, height) = preview::fit((output_width, output_height), window.size());
+            gpu.build_sheet(width, height, Passes::PREVIEW, options.keep_paint)
         };
-        let buffer = if options.keep_paint {
+        let sheet = if options.keep_paint {
             // Paint from earlier frames cannot be painted again for saving, so it is kept in the
             // size of the output. If that is too large, only saving does not work.
-            gpu.build_texture(output_width, output_height)
-                .or_else(|_| window_buffer())?
+            gpu.build_sheet(output_width, output_height, Passes::FILE, true)
+                .or_else(|_| window_sheet())?
         } else {
-            window_buffer()?
+            window_sheet()?
         };
-
         let frame_time = Duration::from_secs_f64(1. / options.world.framerate as f64);
-        let gpu_clone = gpu.clone();
-
-        let texture_glsl = include_str!("shaders/texture.frag");
-        let texture_program = gpu.compile_glsl(texture_glsl)?;
 
         (
             gpu,
             RenderStrategy::Screen {
-                events_loop,
-                keys: Default::default(),
+                window,
                 frame_time,
-                buffer,
-                texture_program,
-                get_frame: move || {
-                    gpu_clone
-                        .get_frame()
-                        .expect("To get frame from windowed gpu")
-                },
+                sheet,
             },
         )
     };
@@ -356,8 +347,8 @@ where
     let mut render_count = 0;
     loop {
         let current_seed = seeds.current();
-        if options.output.is_none() {
-            gpu.show_seed(current_seed, false);
+        if let RenderStrategy::Screen { window, .. } = &strategy {
+            window.show_seed(current_seed, false);
             if shown_seed.replace(current_seed) != Some(current_seed) {
                 preview::tell(&format!("seed {}", current_seed));
             }

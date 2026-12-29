@@ -1,7 +1,7 @@
 //! Checks what a painting saves and how its command line behaves.
 //!
-//! This has its own main, because on macOS only the main thread may open a graphics context. It
-//! starts itself again as a painting, chosen with the variable `PAINTING`.
+//! This has its own main, because it starts itself again as a painting, chosen with the variable
+//! `PAINTING`.
 
 use accent_paintr::prelude::*;
 use image::{DynamicImage, GenericImageView};
@@ -83,14 +83,102 @@ fn paint(name: &str, ctx: Context, canvas: &mut Canvas) {
     }
 }
 
+/// Values of all kinds. The names of the fields are those in `VALUES`.
+#[derive(UniformSet, Copy, Clone)]
+struct Values {
+    turn: [[f32; 3]; 3],
+    stretch: [[f64; 2]; 2],
+    before: (f32, f32, f32),
+    precise: f64,
+    flags: (bool, bool),
+    count: u64,
+    step: i32,
+}
+
+/// Paints red, green and blue with 1 if the values arrive.
+const VALUES: &str = "#version 400
+uniform mat3 turn; uniform dmat2 stretch;
+uniform vec3 before;
+uniform double precise; // A comment; with a semicolon.
+uniform bvec2 flags;
+uniform uint count;
+uniform int step;
+in vec2 v_position;
+out vec4 frag;
+void main() {
+  vec3 turned = turn * vec3(1., 0., 0.);
+  vec2 stretched = vec2(stretch * dvec2(0., 1.));
+  bool matrices = turned == vec3(1., 2., 3.) && stretched == vec2(3., 4.);
+  bool numbers = before == vec3(5., 6., 7.) && abs(precise - 0.25lf) < 0.001 && count == 8u;
+  bool others = !flags.x && flags.y && step == -9 && v_position.x > 0.;
+  frag = vec4(float(matrices), float(numbers), float(others), 1.);
+}";
+
+/// The file of the shader, in the folder for temporary files.
+const EDITED: &str = "accent-paintr-edited.frag";
+
+#[derive(UniformSet)]
+struct Light {
+    light: f32,
+}
+
+fn light(channel: &str) -> String {
+    format!(
+        "uniform float light; out vec4 frag; void main() {{ frag = vec4(0., 0., 0., 1.); \
+         frag.{} = light; }}",
+        channel
+    )
+}
+
+type PaintFn = Box<dyn FnMut(Context, &mut Canvas)>;
+
+/// Prepares a painting with a shader.
+fn with_shader(name: &str, gpu: &Gpu) -> Result<PaintFn> {
+    if name == "values" {
+        fs::write(EDITED, VALUES)?;
+        let shader = ShaderProgram::new(gpu, EDITED)?.try_bind(Values {
+            turn: [[1., 2., 3.], [0.; 3], [0.; 3]],
+            stretch: [[1., 2.], [3., 4.]],
+            before: (5., 6., 7.),
+            precise: 0.25,
+            flags: (false, true),
+            count: 8,
+            step: -9,
+        })?;
+        return Ok(Box::new(move |ctx, canvas| {
+            canvas.set_shader(shader.clone());
+            canvas.paint(Filled(ctx.world));
+        }));
+    }
+    // A person edits the shader while it runs, and makes a mistake.
+    fs::write(EDITED, light("r"))?;
+    let mut program = ShaderProgram::new(gpu, EDITED)?;
+    Ok(Box::new(move |ctx, canvas| {
+        match ctx.frame {
+            2 => fs::write(EDITED, "out vec4 frag; void main() { frag = mistake; }").unwrap(),
+            4 => fs::write(EDITED, light("g")).unwrap(),
+            _ => {}
+        }
+        let light = if ctx.frame == 3 { 0.5 } else { 1. };
+        canvas.set_shader(program.bind(Light { light }));
+        canvas.paint(Filled(ctx.world));
+    }))
+}
+
 /// A test, with a folder that it can use.
 type Test = fn(&Path);
 
 /// Runs a painting, and stops it if it takes too long.
 fn run(name: &str, args: &[&str]) -> Result<Output> {
+    let size = SIZE.to_string();
+    let mut size_args = vec!["--height", &size];
+    if !args.contains(&"--width") {
+        size_args.extend(["--width", &size]);
+    }
     let mut child = Command::new(env::current_exe()?)
-        .args(["--width", &SIZE.to_string(), "--height", &SIZE.to_string()])
+        .args(size_args)
         .args(args)
+        .current_dir(env::temp_dir())
         .env("PAINTING", name)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -140,6 +228,30 @@ fn fails_with(name: &str, args: &[&str], text: &str) {
     assert!(!result.status.success());
     assert!(!message.contains("panicked"), "{}", message);
     assert!(message.contains(text), "{}", message);
+}
+
+fn shaders_get_values_of_all_kinds(output: &Path) {
+    let pixel = picture(output, "values", &[]).get_pixel(30, 30).0;
+    assert_eq!(pixel, [255; 4]);
+}
+
+fn shaders_can_be_edited(output: &Path) {
+    let _ = fs::remove_dir_all(output);
+    let args = ["--frames", "4", "--output", output.to_str().unwrap()];
+    let result = run("edited", &args).unwrap();
+    let errors = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{}", errors);
+    assert_eq!(errors.matches("Failed to load").count(), 1, "{}", errors);
+    assert!(errors.contains("mistake"), "{}", errors);
+    let color = |frame: u32| {
+        let file = output.join(format!("0_{}.png", frame));
+        image::open(file).unwrap().get_pixel(30, 30).0
+    };
+    assert_eq!(color(1), [255, 0, 0, 255]);
+    // The last shader that worked goes on, and gets new values.
+    assert_eq!(color(2), [255, 0, 0, 255]);
+    assert_eq!(color(3), [188, 0, 0, 255]);
+    assert_eq!(color(4), [0, 255, 0, 255]);
 }
 
 fn dark_tones_are_smooth(output: &Path) {
@@ -284,6 +396,9 @@ fn bad_input_gives_an_error(output: &Path) {
         &["--output", folder.to_str().unwrap()],
         "could not create",
     );
+    let sizes = ["--width", "200000", "--output", output];
+    fails_with("half", &sizes, "this graphics card can only paint");
+    fails_with("half", &["--width", "0", "--output", output], "no pixels");
 }
 
 fn paper_sizes_are_saved(output: &Path) {
@@ -339,14 +454,25 @@ fn seeds_do_not_repeat_at_the_end(output: &Path) {
 
 fn main() -> Result<()> {
     if let Ok(name) = env::var("PAINTING") {
-        return run_fn(Options::from_args(), |_gpu, _world, _rng| {
-            let name = name.clone();
-            Ok(move |ctx: Context, canvas: &mut Canvas| paint(&name, ctx, canvas))
-        });
+        return run_fn(
+            Options::from_args(),
+            |gpu, _world, _rng| -> Result<PaintFn> {
+                if name == "values" || name == "edited" {
+                    return with_shader(&name, &gpu);
+                }
+                let name = name.clone();
+                Ok(Box::new(move |ctx, canvas| paint(&name, ctx, canvas)))
+            },
+        );
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 14] = [
+    let tests: [(&str, Test); 16] = [
+        (
+            "shaders_get_values_of_all_kinds",
+            shaders_get_values_of_all_kinds,
+        ),
+        ("shaders_can_be_edited", shaders_can_be_edited),
         ("dark_tones_are_smooth", dark_tones_are_smooth),
         ("files_can_have_16_bits", files_can_have_16_bits),
         ("transparency_is_saved", transparency_is_saved),
@@ -385,6 +511,7 @@ fn main() -> Result<()> {
         failed |= !ok;
     }
     let _ = fs::remove_dir_all(&output);
+    let _ = fs::remove_file(env::temp_dir().join(EDITED));
     if failed {
         std::process::exit(1);
     }
