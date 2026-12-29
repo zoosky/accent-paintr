@@ -97,6 +97,17 @@ const PAINTINGS: &[Painting] = &[
         ],
     },
     Painting {
+        example: "docs_lines",
+        directory: ".",
+        points: &[
+            // Behind the ends of the lines.
+            ((435, 175), WHITE),
+            ((445, 350), MAGENTA),
+            ((447, 333), WHITE),
+            ((447, 508), MAGENTA),
+        ],
+    },
+    Painting {
         example: "docs_open_path",
         directory: ".",
         points: &[

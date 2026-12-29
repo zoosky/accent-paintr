@@ -2,7 +2,7 @@
 title: "Line ends and corners"
 uid: 01a2bf4e-23c6-70a3-8ccf-1b8e741c571b
 alias: f015
-state: "proposed"
+state: "done"
 priority: "medium"
 complexity: "low"
 epic: "e005"
@@ -11,12 +11,12 @@ lead: "Choose round, square or flat line ends and corners."
 dependencies: []
 acceptance:
   - text: "All ends and corners can be set"
-    done: false
+    done: true
   - text: "Existing paintings do not change"
-    done: false
+    done: true
   - text: "The guide shows the options"
-    done: false
-file_refs: ["src/canvas.rs", "src/raster.rs"]
+    done: true
+file_refs: ["src/canvas.rs", "src/raster.rs", "src/svg.rs"]
 related: []
 ---
 
@@ -43,3 +43,5 @@ Out of scope:
 ## Design
 
 lyon has these settings. Store them in the canvas like the stroke width, and keep the current look as the default.
+
+The names are flat, round and square ends, and pointed, round and cut corners. SVG files have the same settings. Where a line turns back on itself, the corner setting counts, as in SVG.

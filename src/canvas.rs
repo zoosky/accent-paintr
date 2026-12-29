@@ -1,11 +1,35 @@
 //! A painting surface.
 
 use crate::{
-    Angle, Element, Method, P2, Result, V2, gpu::Shader, paint::Paint, transforms::Rotate,
+    Angle, Element, Method, P2, Result, V2, gpu::Shader, paint::Paint, raster::Line,
+    transforms::Rotate,
 };
 use euclid::approxeq::ApproxEq;
 use lyon_path::{Path, builder::WithSvg, path::BuilderImpl};
 use palette::{Alpha, LinSrgb, LinSrgba, convert::IntoColorUnclamped};
+
+/// How the ends of lines look.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
+pub enum LineEnds {
+    /// The line stops exactly at its end.
+    #[default]
+    Flat,
+    /// A half circle around the end.
+    Round,
+    /// Like `Flat`, but longer by half the width of the line.
+    Square,
+}
+
+/// How the corners of lines look.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
+pub enum LineCorners {
+    /// Corners have a point. The points of very sharp corners are cut off.
+    #[default]
+    Pointed,
+    Round,
+    /// All corners are cut off.
+    Cut,
+}
 
 /// A painting surface.
 pub struct Canvas {
@@ -15,6 +39,8 @@ pub struct Canvas {
     shader: Shader,
     color: LinSrgba,
     stroke_width: f32,
+    line_ends: LineEnds,
+    line_corners: LineCorners,
     scale: f32,
     elements: Vec<Element>,
     /// The first number of the current path that is NaN or infinite, and what it belongs to.
@@ -32,6 +58,8 @@ impl Canvas {
             color: Alpha::<LinSrgb, _>::new(1., 1., 1., 1.),
             scale,
             stroke_width: scale,
+            line_ends: LineEnds::default(),
+            line_corners: LineCorners::default(),
             elements: vec![],
             path_problem: None,
             problem: None,
@@ -173,6 +201,17 @@ impl Canvas {
         self.stroke_width = stroke_width * self.scale;
     }
 
+    /// Sets how the ends of lines look that are drawn with `stroke()`. With round or square ends, a
+    /// line without a length is a dot.
+    pub fn set_line_ends(&mut self, ends: LineEnds) {
+        self.line_ends = ends;
+    }
+
+    /// Sets how the corners of lines look that are drawn with `stroke()`.
+    pub fn set_line_corners(&mut self, corners: LineCorners) {
+        self.line_corners = corners;
+    }
+
     /// Paints the current path by filling the region inside the path.
     pub fn fill(&mut self) {
         self.push_element(Method::Fill);
@@ -181,7 +220,11 @@ impl Canvas {
     /// Paints the current path by stroking the path.
     pub fn stroke(&mut self) {
         self.accept("stroke width", &[self.stroke_width]);
-        self.push_element(Method::Stroke(self.stroke_width));
+        self.push_element(Method::Stroke(Line {
+            width: self.stroke_width,
+            ends: self.line_ends,
+            corners: self.line_corners,
+        }));
     }
 
     /// Sets the current shader used to shade rastered paths.

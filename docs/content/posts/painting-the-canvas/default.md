@@ -38,6 +38,31 @@ The origin is the bottom left corner. `x` grows to the right and `y` grows upwar
 
 `fill` paints the area inside the path, and `stroke` paints a line along it. Both use up the path, so build it again if you want to do both. The canvas holds one path at a time: `move_to` discards a path that you have not painted yet.
 
+### Lines
+
+`set_stroke_width` sets the width of lines, `set_line_ends` the look of their ends and `set_line_corners` that of their corners. They apply to every `stroke` after them, also to shapes in `Stroked`:
+
+```rust
+canvas.set_stroke_width(40.);
+canvas.set_line_ends(ends);
+canvas.set_line_corners(corners);
+canvas.move_to(P2::new(80., y));
+canvas.line_to(P2::new(200., y + 100.));
+canvas.line_to(P2::new(300., y));
+canvas.line_to(P2::new(430., y));
+canvas.stroke();
+```
+
+![Three thick lines with different ends and corners.](lines.png)
+
+From top to bottom, the lines have these settings:
+
+- `LineEnds::Flat` and `LineCorners::Pointed`, which you get if you set nothing
+- `LineEnds::Round` and `LineCorners::Round`
+- `LineEnds::Square` and `LineCorners::Cut`
+
+`Square` ends are longer than `Flat` ones by half the width of the line. To paint a dot, use `Round` ends and a `line_to` the point where the line starts.
+
 ### Colors
 
 `set_color` applies to everything you paint after it. It accepts the color types of [palette](https://docs.rs/palette/0.7/palette/), such as `LinSrgb` and `Hsv`. `set_color_alpha` also takes an opacity between 0 and 1.

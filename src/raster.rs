@@ -1,12 +1,17 @@
 //! Path rasterization.
 
-use crate::{P2, Result, V2, gpu::GpuVertex};
-use lyon_path::{Path, PathEvent, path::Builder};
+use crate::{
+    P2, Result, V2,
+    canvas::{LineCorners, LineEnds},
+    gpu::GpuVertex,
+};
+use lyon_path::{Path, PathEvent};
 use lyon_tessellation::{
-    BuffersBuilder, FillOptions, FillTessellator, FillVertex, LineJoin, StrokeOptions,
+    BuffersBuilder, FillOptions, FillTessellator, FillVertex, LineCap, LineJoin, StrokeOptions,
     StrokeTessellator, StrokeVertex, VertexBuffers,
 };
 use palette::LinSrgba;
+use std::mem::replace;
 
 /// The method by which the rasterizer will rasterize the vector path.
 #[derive(Debug, Clone, Copy)]
@@ -18,7 +23,15 @@ pub enum Method {
     /// In stroke method, the rasterizer will treat the area immediately adjacent the path within
     /// the given width as part of the rastered area. In this method, paths are left open
     /// and no edge between the last and first vertex is assumed.
-    Stroke(f32),
+    Stroke(Line),
+}
+
+/// How a path is stroked.
+#[derive(Debug, Clone, Copy)]
+pub struct Line {
+    pub width: f32,
+    pub ends: LineEnds,
+    pub corners: LineCorners,
 }
 
 /// The longest pointed corner of a line, in line widths. Corners under about 29 degrees would be
@@ -62,24 +75,47 @@ pub fn raster_path(
                 buffers.indices,
             ))
         }
-        Method::Stroke(width) => {
-            let split = split_at_reversals(path);
+        Method::Stroke(line) => {
             let ctor = |v: StrokeVertex| -> P2 { v.position() };
             let mut buffers: VertexBuffers<P2, u32> = VertexBuffers::new();
-            let mut buffers_builder = BuffersBuilder::new(&mut buffers, ctor);
-
             let mut tessellator = StrokeTessellator::new();
-            tessellator
-                .tessellate_path(
-                    split.as_ref().unwrap_or(path),
-                    &StrokeOptions::default()
-                        .with_line_join(LineJoin::MiterClip)
-                        .with_miter_limit(MITER_LIMIT)
-                        .with_line_width(width)
-                        .with_tolerance(0.05),
-                    &mut buffers_builder,
-                )
-                .map_err(|e| anyhow::anyhow!("could not stroke a path: {:?}", e))?;
+            let mut stroke = |path: &Path, start: LineCap, end: LineCap| {
+                let options = StrokeOptions::default()
+                    .with_start_cap(start)
+                    .with_end_cap(end)
+                    .with_line_join(match line.corners {
+                        LineCorners::Pointed => LineJoin::MiterClip,
+                        LineCorners::Round => LineJoin::Round,
+                        LineCorners::Cut => LineJoin::Bevel,
+                    })
+                    .with_miter_limit(MITER_LIMIT)
+                    .with_line_width(line.width)
+                    .with_tolerance(0.05);
+                let mut builder = BuffersBuilder::new(&mut buffers, ctor);
+                tessellator
+                    .tessellate_path(path, &options, &mut builder)
+                    .map_err(|e| anyhow::anyhow!("could not stroke a path: {:?}", e))
+            };
+
+            let end = match line.ends {
+                LineEnds::Flat => LineCap::Butt,
+                LineEnds::Round => LineCap::Round,
+                LineEnds::Square => LineCap::Square,
+            };
+            // Where a line turns back is a corner, not an end.
+            let turn = match line.corners {
+                LineCorners::Round => LineCap::Round,
+                LineCorners::Pointed | LineCorners::Cut => LineCap::Butt,
+            };
+            match split_at_reversals(path) {
+                Some(parts) => {
+                    for part in parts {
+                        let cap = |is_turn| if is_turn { turn } else { end };
+                        stroke(&part.path, cap(part.starts_at_turn), cap(part.ends_at_turn))?;
+                    }
+                }
+                None => stroke(path, end, end)?,
+            }
 
             Ok((
                 buffers
@@ -101,12 +137,19 @@ pub fn raster_path(
     }
 }
 
+/// A part of a path that never turns back on itself.
+struct Part {
+    path: Path,
+    starts_at_turn: bool,
+    ends_at_turn: bool,
+}
+
 /// Splits a path where it turns back on itself, or returns nothing if it never does.
 ///
 /// lyon_tessellation 1.0 narrows a line to a point there. Two lines that end at this place keep
 /// their width.
-fn split_at_reversals(path: &Path) -> Option<Path> {
-    let mut builder = Path::builder();
+fn split_at_reversals(path: &Path) -> Option<Vec<Part>> {
+    let mut parts = vec![];
     let mut segments = vec![];
     let mut found = false;
     for event in path {
@@ -119,16 +162,16 @@ fn split_at_reversals(path: &Path) -> Option<Path> {
                         to: first,
                     });
                 }
-                found |= add_split(&mut builder, first, &mut segments, close);
+                found |= add_split(&mut parts, first, &mut segments, close);
             }
             segment => segments.push(segment),
         }
     }
-    found.then(|| builder.build())
+    found.then_some(parts)
 }
 
-/// Adds a part of a path, split where it turns back. Returns whether it does.
-fn add_split(builder: &mut Builder, first: P2, segments: &mut [PathEvent], close: bool) -> bool {
+/// Adds the parts of one line, split where it turns back. Returns whether it does.
+fn add_split(parts: &mut Vec<Part>, first: P2, segments: &mut [PathEvent], close: bool) -> bool {
     let mut turns = vec![false; segments.len()];
     let known: Vec<_> = (0..segments.len())
         .filter_map(|i| directions(&segments[i]).map(|(start, end)| (i, start, end)))
@@ -149,10 +192,19 @@ fn add_split(builder: &mut Builder, first: P2, segments: &mut [PathEvent], close
         segments.rotate_left(turn);
         turns.rotate_left(turn);
     }
+    let is_open = !close || turn.is_some();
+    let mut starts_at_turn = close && turn.is_some();
+    let mut builder = Path::builder();
     builder.begin(segments.first().map_or(first, |segment| segment.from()));
     for (i, segment) in segments.iter().enumerate() {
         if turns[i] && i > 0 {
             builder.end(false);
+            parts.push(Part {
+                path: replace(&mut builder, Path::builder()).build(),
+                starts_at_turn,
+                ends_at_turn: true,
+            });
+            starts_at_turn = true;
             builder.begin(segment.from());
         }
         match *segment {
@@ -164,7 +216,12 @@ fn add_split(builder: &mut Builder, first: P2, segments: &mut [PathEvent], close
             PathEvent::Begin { .. } | PathEvent::End { .. } => continue,
         };
     }
-    builder.end(close && turn.is_none());
+    builder.end(!is_open);
+    parts.push(Part {
+        path: builder.build(),
+        starts_at_turn,
+        ends_at_turn: close && turn.is_some(),
+    });
     turn.is_some()
 }
 
@@ -193,6 +250,15 @@ mod test {
 
     /// Strokes a path with a width of 10, and returns the vertices.
     fn stroke(points: &[(f32, f32)], close: bool) -> Vec<P2> {
+        stroke_with(points, close, LineEnds::default(), LineCorners::default())
+    }
+
+    fn stroke_with(
+        points: &[(f32, f32)],
+        close: bool,
+        ends: LineEnds,
+        corners: LineCorners,
+    ) -> Vec<P2> {
         let mut path = Path::svg_builder();
         path.move_to(points[0].into());
         for point in &points[1..] {
@@ -202,7 +268,12 @@ mod test {
             path.close();
         }
         let color = LinSrgba::new(1., 1., 1., 1.);
-        let (vertices, _) = raster_path(&path.build(), Method::Stroke(10.), color).unwrap();
+        let line = Line {
+            width: 10.,
+            ends,
+            corners,
+        };
+        let (vertices, _) = raster_path(&path.build(), Method::Stroke(line), color).unwrap();
         vertices.iter().map(|v| v.vpos.into()).collect()
     }
 
@@ -218,6 +289,37 @@ mod test {
         let ends = [(-90. * cos, 90. * sin), (0., 0.), (-90. * cos, -90. * sin)];
         let right = stroke(&ends, false).iter().map(|v| v.x).fold(0., f32::max);
         assert!((right - 10.).abs() < 0.01, "reaches {}", right);
+    }
+
+    #[test]
+    fn ends_and_corners_can_be_set() {
+        let right = |points: &[(f32, f32)], ends, corners| {
+            let line = stroke_with(points, false, ends, corners);
+            line.iter().map(|v| v.x).fold(f32::MIN, f32::max)
+        };
+        let is = |a: f32, b: f32| (a - b).abs() < 0.06;
+        let line = [(0., 0.), (100., 0.)];
+        let dot = [(100., 0.), (100., 0.)];
+        // A right angle that points to the right, and a line that turns back.
+        let corner = [(90., 10.), (100., 0.), (90., -10.)];
+        let turn = [(0., 0.), (100., 0.), (50., 0.)];
+        let half = 5. / 2_f32.sqrt();
+        for corners in [LineCorners::Pointed, LineCorners::Round, LineCorners::Cut] {
+            assert!(is(right(&line, LineEnds::Flat, corners), 100.));
+            assert!(is(right(&line, LineEnds::Round, corners), 105.));
+            assert!(is(right(&line, LineEnds::Square, corners), 105.));
+            assert!(is(right(&dot, LineEnds::Round, corners), 105.));
+            assert!(is(right(&dot, LineEnds::Square, corners), 105.));
+        }
+        for ends in [LineEnds::Flat, LineEnds::Round, LineEnds::Square] {
+            let pointed = right(&corner, ends, LineCorners::Pointed);
+            assert!(is(pointed, 100. + 2. * half), "{}", pointed);
+            assert!(is(right(&corner, ends, LineCorners::Round), 105.));
+            assert!(is(right(&corner, ends, LineCorners::Cut), 100. + half));
+            assert!(is(right(&turn, ends, LineCorners::Pointed), 100.));
+            assert!(is(right(&turn, ends, LineCorners::Round), 105.));
+            assert!(is(right(&turn, ends, LineCorners::Cut), 100.));
+        }
     }
 
     #[test]

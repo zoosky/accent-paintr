@@ -1,7 +1,11 @@
 //! Paintings as SVG files.
 
 use crate::{
-    Gpu, P2, PaperSize, Result, World, gpu::Element, raster::Method, render::encode_pixel,
+    Gpu, P2, PaperSize, Result, World,
+    canvas::{LineCorners, LineEnds},
+    gpu::Element,
+    raster::Method,
+    render::encode_pixel,
 };
 use lyon_path::{Path, PathEvent};
 use palette::LinSrgba;
@@ -88,10 +92,20 @@ impl Svg {
         };
         let look = match method {
             Method::Fill => format!("fill=\"{}\"{}", paint, opacity("fill")),
-            Method::Stroke(width) => format!(
-                "fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}",
+            Method::Stroke(line) => format!(
+                "fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}{}{}",
                 paint,
-                round(f64::from(width.abs()) / self.scale, self.digits + 3),
+                round(f64::from(line.width.abs()) / self.scale, self.digits + 3),
+                match line.ends {
+                    LineEnds::Flat => "",
+                    LineEnds::Round => " stroke-linecap=\"round\"",
+                    LineEnds::Square => " stroke-linecap=\"square\"",
+                },
+                match line.corners {
+                    LineCorners::Pointed => "",
+                    LineCorners::Round => " stroke-linejoin=\"round\"",
+                    LineCorners::Cut => " stroke-linejoin=\"bevel\"",
+                },
                 opacity("stroke")
             ),
         };
@@ -167,7 +181,7 @@ fn round(number: f64, digits: usize) -> String {
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::Options;
+    use crate::{Options, raster::Line};
     use clap::Parser;
 
     fn svg(args: &str) -> Svg {
@@ -197,7 +211,15 @@ mod test {
             "M0 50Q10 50 10 30C0.5 49 1.5 48 2.5 47Z"
         );
 
-        svg.add_path(&path, LinSrgba::new(1., 0., 0.5, 0.25), Method::Stroke(3.));
+        svg.add_path(
+            &path,
+            LinSrgba::new(1., 0., 0.5, 0.25),
+            Method::Stroke(Line {
+                width: 3.,
+                ends: LineEnds::Flat,
+                corners: LineCorners::Pointed,
+            }),
+        );
         let look = "fill=\"none\" stroke=\"#ff00bc\" stroke-width=\"1.5\" stroke-opacity=\"0.25\"";
         assert!(svg.paths.contains(look), "{}", svg.paths);
         svg.clear();
