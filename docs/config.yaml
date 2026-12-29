@@ -74,6 +74,10 @@ site:
           url: /posts/gallery
         - name: Search
           url: /search
+          icon: search        # shows an icon instead of the name
+        - name: GitHub
+          url: https://github.com/zoosky/accent-paintr
+          icon: github
       social:
         - name: rss
           url: /feed.xml
