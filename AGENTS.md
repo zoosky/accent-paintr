@@ -104,6 +104,10 @@ accent content move <FROM_URL> <TO_URL>   # move a page (keeps the shape)
 Pushing a change in `docs/` to `main` builds the site with the `accent` version set in
 `.github/workflows/docs.yml` and publishes it to GitHub Pages. `docs/output/` is not committed.
 
+`specs/` is an Accent site too. Make new pages with `accent new`, which gives them the next number and the
+right file name, such as `dNNN-title.md` for decisions. The rules are in `specs/models/`, and
+`.github/workflows/specs.yml` runs `accent validate` for each change.
+
 When moving or renaming a page, use `accent content move` — not `mv` — so the
 move keeps the page's on-disk shape and rewrites references.
 

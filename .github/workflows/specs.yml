@@ -1,0 +1,39 @@
+name: Specs
+
+on:
+  push:
+    branches: [main]
+    paths:
+    - specs/**
+    - .github/workflows/specs.yml
+  pull_request:
+    paths:
+    - specs/**
+    - .github/workflows/specs.yml
+  workflow_dispatch:
+
+env:
+  ACCENT_VERSION: v0.30.0-rc.8
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install accent
+      run: |
+        curl -fsSL "https://raw.githubusercontent.com/AccentCMS/accent/$ACCENT_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
+        sh "$RUNNER_TEMP/install.sh" --require-verify
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+    # Fails if a file name or an alias does not follow the models, for example dNNN-title.md.
+    - name: Validate content
+      run: accent validate
+      working-directory: specs
+    - name: Build site
+      run: accent build --clean
+      working-directory: specs
