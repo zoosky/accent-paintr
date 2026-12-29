@@ -976,6 +976,8 @@ fn gif_files_have_all_frames(output: &Path) {
     let folder = output.to_str().unwrap();
     let args = ["--output", folder, "--format", "gif"];
     fails_with("movie", &args, "--frames 120");
+    let empty = [&args[..], &["--frames", "0"]].concat();
+    fails_with("movie", &empty, "--frames 120");
     let args = [&args[..], &["--frames", "9", "-r", "60"]].concat();
     fails_with("movie", &args, "at most 50 frames per second");
     // An error keeps the older file, and leaves nothing else.

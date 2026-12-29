@@ -331,7 +331,10 @@ where
             (options.world.height * options.world.scale) as u32,
         )
     };
-    if options.output.is_some() && options.format.is_video() && options.world.frames.is_none() {
+    if options.output.is_some()
+        && options.format.is_video()
+        && options.world.frames.unwrap_or(0) == 0
+    {
         anyhow::bail!(
             "a video needs the number of frames, for example --frames {}",
             5 * options.world.framerate
