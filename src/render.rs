@@ -5,6 +5,7 @@ use crate::{
     canvas::*,
     gpu::*,
     preview::{self, Action},
+    settings,
     window::PreviewWindow,
 };
 use palette::{
@@ -257,13 +258,13 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
             if sheet.size() != output {
                 anyhow::bail!("the picture is too large for the graphics card");
             }
-            self.encode(sheet)?
+            self.encode(sheet, frame)?
         } else {
             let sheet = self
                 .gpu
                 .build_sheet(output.0, output.1, Passes::FILE, false)?;
             self.gpu.paint(output, canvas.elements(), &sheet, true)?;
-            self.encode(&sheet)?
+            self.encode(&sheet, frame)?
         };
         let folder = std::env::current_dir()?;
         let seed = self.options.world.seed;
@@ -271,7 +272,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
     }
 
     /// Returns a painted sheet as a PNG file.
-    fn encode(&self, sheet: &Sheet) -> Result<Vec<u8>> {
+    fn encode(&self, sheet: &Sheet, frame: usize) -> Result<Vec<u8>> {
         let depth = if self.options.bits == 16 {
             BitDepth::Sixteen
         } else {
@@ -295,6 +296,9 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         // Some programs take files with 16 bits as linear light if they do not say what they hold.
         encoder.set_source_srgb(SrgbRenderingIntent::Perceptual);
         encoder.set_pixel_dims(self.options.dpi.map(pixel_dimensions));
+        for (name, text) in settings::describe(&self.options, frame, settings::commit()) {
+            encoder.add_text_chunk(name.to_string(), text)?;
+        }
         let mut writer = encoder.write_header()?;
         writer.write_image_data(&pixels)?;
         writer.finish()?;
@@ -361,7 +365,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         {
             std::fs::write(
                 output_path(frame_number, current_seed),
-                self.encode(self.sheet())?,
+                self.encode(self.sheet(), frame_number)?,
             )?;
         }
         self.show()

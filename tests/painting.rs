@@ -178,9 +178,11 @@ type Test = fn(&Path);
 /// Runs a painting, and stops it if it takes too long.
 fn run(name: &str, args: &[&str]) -> Result<Output> {
     let size = SIZE.to_string();
-    let mut size_args = vec!["--height", &size];
-    if !args.contains(&"--width") {
-        size_args.extend(["--width", &size]);
+    let mut size_args = vec![];
+    for side in ["--width", "--height"] {
+        if !args.contains(&side) {
+            size_args.extend([side, &size]);
+        }
     }
     let mut child = Command::new(env::current_exe()?)
         .args(size_args)
@@ -442,6 +444,41 @@ fn paper_sizes_are_saved(output: &Path) {
     assert_eq!(resolution(file), None);
 }
 
+fn settings_paint_the_same_picture(output: &Path) {
+    let texts = |file: &Path| -> Vec<(String, String)> {
+        let file = std::io::BufReader::new(fs::File::open(file).unwrap());
+        let reader = png::Decoder::new(file).read_info().unwrap();
+        let texts = &reader.info().uncompressed_latin1_text;
+        let text = |t: &png::text_metadata::TEXtChunk| (t.keyword.clone(), t.text.clone());
+        texts.iter().map(text).collect()
+    };
+    let args = "--frames 2 --delay 1 --seed 5 --scale 1.7 --keep-paint --bits 16";
+    let files = save(output, "slope", &args.split(' ').collect::<Vec<_>>());
+    let file = files.last().unwrap();
+    let (name, bytes) = (
+        file.file_name().unwrap().to_owned(),
+        fs::read(file).unwrap(),
+    );
+    let texts = texts(file);
+    let get = |name: &str| &texts.iter().find(|(n, _)| n == name).unwrap().1;
+    assert_eq!((get("Seed").as_str(), get("Frame").as_str()), ("5", "3"));
+    assert_eq!(
+        (get("Width").as_str(), get("Scale").as_str()),
+        ("64", "1.7")
+    );
+    assert!(get("Software").starts_with("accent-paintr 0."));
+
+    let folder = env::temp_dir();
+    for private in [folder.to_str().unwrap(), env!("CARGO_MANIFEST_DIR")] {
+        assert!(!texts.iter().any(|(_, text)| text.contains(private)));
+    }
+
+    let settings: Vec<_> = get("Settings").split(' ').collect();
+    let again = save(output, "slope", &settings);
+    let again = again.iter().find(|f| f.file_name() == Some(&name)).unwrap();
+    assert!(fs::read(again).unwrap() == bytes, "another picture");
+}
+
 fn wrong_paper_sizes_give_an_error(output: &Path) {
     let output = output.to_str().unwrap();
     let fails = |args: &[&str], text| {
@@ -483,7 +520,11 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 17] = [
+    let tests: [(&str, Test); 18] = [
+        (
+            "settings_paint_the_same_picture",
+            settings_paint_the_same_picture,
+        ),
         ("edges_are_smooth", edges_are_smooth),
         (
             "shaders_get_values_of_all_kinds",

@@ -100,6 +100,23 @@ The painting needs the proportions of the paper, because `--size` never changes 
 
 PNG files have 8 bits per color channel. If you want to edit the picture further, add `--bits 16`, so that gradients stay smooth. These files are larger, and not every program reads them.
 
+### Painting a Picture Again
+
+Every PNG file holds the settings it was painted with, so you can rename it without losing the seed. Many image viewers show them, and so does [ExifTool](https://exiftool.org):
+
+```bash
+exiftool -Seed -Settings -Commit picture.png
+```
+
+Add the text of `Settings` and a folder to your command, and you get the same picture again, with the same frame number:
+
+```bash
+cargo run --release -- --seed 7 --width 512 --height 650 --scale 1 --bits 8 \
+  --frames_per_second 24 --delay 29 --output again
+```
+
+The file also has the version of accent-paintr. If you run the painting with `cargo` in a git repository, `Commit` is the version of your code. It ends with `-dirty` if there were changes that you had not committed. No names of people or folders are stored.
+
 ### Making a Video
 
 Save the frames, then join them with [ffmpeg](https://ffmpeg.org). At the default rate of 24 frames per second, 120 frames make a video of five seconds:

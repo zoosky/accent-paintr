@@ -12,6 +12,7 @@ mod paper;
 mod preview;
 mod raster;
 mod render;
+mod settings;
 mod window;
 
 pub mod attributes;

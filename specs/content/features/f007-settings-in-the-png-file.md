@@ -2,7 +2,7 @@
 title: "Settings in the PNG file"
 uid: 01a2bf4e-2378-718d-9334-864203660097
 alias: f007
-state: "proposed"
+state: "done"
 priority: "medium"
 complexity: "low"
 epic: "e003"
@@ -11,12 +11,12 @@ lead: "A picture knows how it was made."
 dependencies: []
 acceptance:
   - text: "A PNG reader shows seed, frame, size, scale and version"
-    done: false
+    done: true
   - text: "The file contains no personal data"
-    done: false
+    done: true
   - text: "Painting with these settings gives the same picture"
-    done: false
-file_refs: ["src/render.rs"]
+    done: true
+file_refs: ["src/settings.rs", "src/render.rs"]
 related: ["f005", "f010"]
 ---
 
@@ -44,6 +44,6 @@ Out of scope:
 
 Write PNG text chunks. Do not store folder or user names, because people publish these files.
 
-## Open Questions
+The text `Settings` has all options for the command line that paint the same picture again. A frame that was saved from the preview gets a `--delay`, so that it is painted with the same number. Only frame 0 cannot be painted again, because exports start with frame 1.
 
-- Should the commit be stored by default?
+The commit is stored by default, because it says nothing about a person. It is only there if the painting was started with cargo, which says where its project is. The current folder can belong to another project.
