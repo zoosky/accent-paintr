@@ -133,6 +133,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
                 Some(last + 1)
             }
         }) {
+            let start = Instant::now();
             let mut canvas = Canvas::new(default_shader.clone(), self.options.world.scale);
             f(
                 Context {
@@ -147,9 +148,11 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
             );
 
             // Until the new frame is drawn, the window shows the one before, and keys are meant for
-            // that one.
-            if let Some((frame, canvas)) = &shown {
-                let actions = self.read_actions();
+            // that one. If there was hardly any time to press one, this can wait.
+            if let Some((frame, canvas)) = &shown
+                && start.elapsed() > Duration::from_millis(20)
+            {
+                let actions = self.read_actions(Duration::ZERO);
                 if let Some(report) = self.react(actions, *frame, canvas, &mut next_frame)? {
                     return Ok(report);
                 }
@@ -157,10 +160,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
 
             self.render_frame(self.options.world.seed, frame, &canvas)?;
 
-            // The first call also lets the system draw the window.
-            let mut actions = self.read_actions();
-            self.wait(&mut next_frame);
-            actions.extend(self.read_actions());
+            let actions = self.wait(&mut next_frame);
             if let Some(report) = self.react(actions, frame, &canvas, &mut next_frame)? {
                 return Ok(report);
             }
@@ -217,23 +217,25 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
                 return Ok(None);
             }
 
-            self.wait(next_frame);
+            actions = self.wait(next_frame);
             if self.follow_window() {
                 self.paint(canvas, true)?;
             }
             // Other windows may have covered this one.
             self.show()?;
-            actions = self.read_actions();
         }
     }
 
-    /// Waits until it is time for the next frame of the preview.
-    fn wait(&self, next_frame: &mut Option<Instant>) {
-        if let RenderStrategy::Screen { frame_time, .. } = &*self.strategy {
-            let now = Instant::now();
-            let next_frame = next_frame.get_or_insert(now + *frame_time);
-            std::thread::sleep(wait_for_frame(next_frame, now, *frame_time));
-        }
+    /// Waits until it is time for the next frame of the preview. Returns what the person asked for in
+    /// this time.
+    fn wait(&mut self, next_frame: &mut Option<Instant>) -> Vec<Action> {
+        let RenderStrategy::Screen { frame_time, .. } = &*self.strategy else {
+            return vec![];
+        };
+        let now = Instant::now();
+        let next_frame = next_frame.get_or_insert(now + *frame_time);
+        let wait = wait_for_frame(next_frame, now, *frame_time);
+        self.read_actions(wait)
     }
 
     /// Shows the last painted frame in the window, if there is one.
@@ -299,10 +301,10 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         Ok(png)
     }
 
-    /// Returns what the person asked for since the last call.
-    fn read_actions(&mut self) -> Vec<Action> {
+    /// Returns what the person asked for since the last call, and in the time to wait.
+    fn read_actions(&mut self, wait: Duration) -> Vec<Action> {
         match self.strategy {
-            RenderStrategy::Screen { window, .. } => window.read_actions(),
+            RenderStrategy::Screen { window, .. } => window.read_actions(wait),
             RenderStrategy::File { .. } => vec![],
         }
     }

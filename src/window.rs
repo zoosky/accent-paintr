@@ -195,11 +195,21 @@ impl PreviewWindow {
             .set_title(&format!("accent-paintr, seed {}{}", seed, paused));
     }
 
-    /// Returns what the person asked for since the last call.
-    pub fn read_actions(&mut self) -> Vec<Action> {
-        self.event_loop
-            .pump_app_events(Some(Duration::ZERO), &mut self.events);
-        std::mem::take(&mut self.events.actions)
+    /// Returns what the person asked for since the last call, and in the time to wait.
+    ///
+    /// This also lets the system draw the window. macOS can take a 30th of a second for it, even
+    /// without any time to wait, so more than one call for a frame makes the preview slow.
+    pub fn read_actions(&mut self, wait: Duration) -> Vec<Action> {
+        let end = Instant::now() + wait;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            self.event_loop
+                .pump_app_events(Some(left), &mut self.events);
+            // It returns early if something happens.
+            if Instant::now() >= end {
+                return std::mem::take(&mut self.events.actions);
+            }
+        }
     }
 
     /// Returns the texture to show next, or nothing if the window cannot be seen.
