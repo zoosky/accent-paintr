@@ -23,6 +23,7 @@ pub mod forms;
 pub mod paint;
 pub mod path;
 pub mod shaders;
+pub mod text;
 pub mod transforms;
 pub mod uniforms;
 
@@ -43,7 +44,7 @@ mod colors {
 /// Everything needed for painting.
 pub mod prelude {
     pub use self::{
-        attributes::*, canvas::*, forms::*, paint::*, path::*, transforms::*, uniforms::*,
+        attributes::*, canvas::*, forms::*, paint::*, path::*, text::*, transforms::*, uniforms::*,
     };
     pub use super::colors::{Hsl, Hsla, Hsv, Hsva, Hwb, Hwba};
     pub use super::*;

@@ -117,6 +117,18 @@ const PAINTINGS: &[Painting] = &[
         ],
     },
     Painting {
+        example: "docs_text",
+        directory: ".",
+        points: &[
+            ((10, 10), WHITE),
+            // Two parts of the V overlap here.
+            ((78, 322), MAGENTA),
+            // The o has a hole.
+            ((128, 290), MAGENTA),
+            ((155, 290), WHITE),
+        ],
+    },
+    Painting {
         example: "docs_transforms",
         directory: ".",
         points: &[((10, 10), WHITE), ((256, 205), RED), ((256, 325), WHITE)],

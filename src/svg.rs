@@ -8,6 +8,7 @@ use crate::{
     render::encode_pixel,
 };
 use lyon_path::{Path, PathEvent};
+use lyon_tessellation::FillRule;
 use palette::LinSrgba;
 use std::fmt::Write;
 
@@ -91,7 +92,15 @@ impl Svg {
             _ => format!(" {}-opacity=\"{}\"", name, round(alpha.into(), 5)),
         };
         let look = match method {
-            Method::Fill => format!("fill=\"{}\"{}", paint, opacity("fill")),
+            Method::Fill(rule) => format!(
+                "fill=\"{}\"{}{}",
+                paint,
+                match rule {
+                    FillRule::EvenOdd => "",
+                    FillRule::NonZero => " fill-rule=\"nonzero\"",
+                },
+                opacity("fill")
+            ),
             Method::Stroke(line) => format!(
                 "fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}{}{}",
                 paint,
@@ -223,7 +232,11 @@ mod test {
         let look = "fill=\"none\" stroke=\"#ff00bc\" stroke-width=\"1.5\" stroke-opacity=\"0.25\"";
         assert!(svg.paths.contains(look), "{}", svg.paths);
         svg.clear();
-        svg.add_path(&path, LinSrgba::new(f32::NAN, 9., -1., 2.), Method::Fill);
+        svg.add_path(
+            &path,
+            LinSrgba::new(f32::NAN, 9., -1., 2.),
+            Method::Fill(FillRule::EvenOdd),
+        );
         assert!(
             svg.paths.starts_with("<path fill=\"#00ff00\" d="),
             "{}",
@@ -240,10 +253,10 @@ mod test {
         let mut svg = svg("--width 10");
         svg.limit = 100;
         let white = LinSrgba::new(1., 1., 1., 1.);
-        svg.add_path(&path, white, Method::Fill);
+        svg.add_path(&path, white, Method::Fill(FillRule::EvenOdd));
         assert!(svg.file(&[]).is_ok());
         for _ in 0..5 {
-            svg.add_path(&path, white, Method::Fill);
+            svg.add_path(&path, white, Method::Fill(FillRule::EvenOdd));
         }
         assert!(svg.file(&[]).is_err());
         assert!(svg.paths.is_empty());

@@ -7,8 +7,8 @@ use crate::{
 };
 use lyon_path::{Path, PathEvent};
 use lyon_tessellation::{
-    BuffersBuilder, FillOptions, FillTessellator, FillVertex, LineCap, LineJoin, StrokeOptions,
-    StrokeTessellator, StrokeVertex, VertexBuffers,
+    BuffersBuilder, FillOptions, FillRule, FillTessellator, FillVertex, LineCap, LineJoin,
+    StrokeOptions, StrokeTessellator, StrokeVertex, VertexBuffers,
 };
 use palette::LinSrgba;
 use std::mem::replace;
@@ -19,7 +19,7 @@ pub enum Method {
     /// In fill method, the rasterizer will treat all the area inside the path as part of the
     /// raster area. In this method, paths are automatically closed by assuming an edge from the
     /// last to the first vertex.
-    Fill,
+    Fill(FillRule),
     /// In stroke method, the rasterizer will treat the area immediately adjacent the path within
     /// the given width as part of the rastered area. In this method, paths are left open
     /// and no edge between the last and first vertex is assumed.
@@ -44,7 +44,7 @@ pub fn raster_path(
     color: LinSrgba,
 ) -> Result<(Vec<GpuVertex>, Vec<u32>)> {
     match method {
-        Method::Fill => {
+        Method::Fill(rule) => {
             let ctor = |v: FillVertex| -> P2 { v.position() };
             let mut buffers: VertexBuffers<P2, u32> = VertexBuffers::new();
             let mut buffers_builder = BuffersBuilder::new(&mut buffers, ctor);
@@ -53,7 +53,9 @@ pub fn raster_path(
             tessellator
                 .tessellate_path(
                     path,
-                    &FillOptions::default().with_tolerance(0.05),
+                    &FillOptions::default()
+                        .with_fill_rule(rule)
+                        .with_tolerance(0.05),
                     &mut buffers_builder,
                 )
                 .map_err(|e| anyhow::anyhow!("could not fill a path: {:?}", e))?;
@@ -436,7 +438,7 @@ mod test {
         let (done, result) = mpsc::channel();
         thread::spawn(move || {
             let color = LinSrgba::new(1., 1., 1., 1.);
-            done.send(raster_path(&path, Method::Fill, color).unwrap())
+            done.send(raster_path(&path, Method::Fill(FillRule::EvenOdd), color).unwrap())
         });
         let (vertices, indices) = result
             .recv_timeout(Duration::from_secs(10))

@@ -23,6 +23,7 @@ src/                    library source
   attributes/           center
   paint.rs              Paint trait — how shapes get drawn
   path.rs               Path — held, mutable paths
+  text.rs               Font, Text, Letter — text from font files as paths
   raster.rs             Path rasterizer — turns vector paths into GPU vertices
   svg.rs                saves the paths as SVG files
   gpu.rs                GPU handle (wgpu), painting and reading pictures

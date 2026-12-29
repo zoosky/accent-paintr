@@ -6,6 +6,7 @@ use crate::{
 };
 use euclid::approxeq::ApproxEq;
 use lyon_path::{Path, builder::WithSvg, path::BuilderImpl};
+use lyon_tessellation::FillRule;
 use palette::{Alpha, LinSrgb, LinSrgba, convert::IntoColorUnclamped};
 
 /// How the ends of lines look.
@@ -41,6 +42,9 @@ pub struct Canvas {
     stroke_width: f32,
     line_ends: LineEnds,
     line_corners: LineCorners,
+    /// Whether parts of the current path that lie on top of each other are filled, instead of being
+    /// holes.
+    joins_overlaps: bool,
     scale: f32,
     elements: Vec<Element>,
     /// The first number of the current path that is NaN or infinite, and what it belongs to.
@@ -60,6 +64,7 @@ impl Canvas {
             stroke_width: scale,
             line_ends: LineEnds::default(),
             line_corners: LineCorners::default(),
+            joins_overlaps: false,
             elements: vec![],
             path_problem: None,
             problem: None,
@@ -112,14 +117,33 @@ impl Canvas {
     /// Starts a new path at the given point. An unfinished path is dropped. A path without `move_to`
     /// starts at the origin.
     pub fn move_to(&mut self, dest: P2) {
-        self.path = Path::svg_builder();
-        self.started = false;
-        self.path_problem = None;
+        self.clear_path();
         if !self.accept("point", &[dest.x, dest.y]) {
             return;
         }
         self.path.move_to(dest * self.scale);
         self.started = true;
+    }
+
+    /// Drops an unfinished path.
+    pub(crate) fn clear_path(&mut self) {
+        self.path = Path::svg_builder();
+        self.started = false;
+        self.path_problem = None;
+        self.joins_overlaps = false;
+    }
+
+    /// Goes on with the current path at another place, for example to add a hole.
+    pub(crate) fn start_part(&mut self, dest: P2) {
+        if self.accept("point", &[dest.x, dest.y]) {
+            self.path.move_to(dest * self.scale);
+            self.started = true;
+        }
+    }
+
+    /// Fills parts of the current path that lie on top of each other.
+    pub(crate) fn join_overlaps(&mut self) {
+        self.joins_overlaps = true;
     }
 
     /// Starts the path at the origin if there was no `move_to`. The path builder would start it at
@@ -214,7 +238,10 @@ impl Canvas {
 
     /// Paints the current path by filling the region inside the path.
     pub fn fill(&mut self) {
-        self.push_element(Method::Fill);
+        self.push_element(Method::Fill(match self.joins_overlaps {
+            true => FillRule::NonZero,
+            false => FillRule::EvenOdd,
+        }));
     }
 
     /// Paints the current path by stroking the path.
@@ -240,6 +267,7 @@ impl Canvas {
         let mut path = Path::svg_builder();
         std::mem::swap(&mut self.path, &mut path);
         self.started = false;
+        self.joins_overlaps = false;
         if let Some(problem) = self.path_problem.take() {
             self.problem.get_or_insert(problem);
             return;
