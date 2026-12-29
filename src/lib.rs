@@ -29,16 +29,15 @@ pub mod prelude {
     };
     pub use super::*;
     pub use ::euclid;
-    pub use noise::{self, *};
+    // palette has these two names as well.
+    pub use noise::{self, Clamp, math, *};
     pub use noise_traits::*;
+    pub use rand_chacha::ChaCha20Rng;
     pub use rayon::{self, prelude::*};
 
     pub use clap::Parser;
-    pub use palette::{
-        self, Alpha, Blend, ComponentWise, Hue, IntoColor, LinSrgb, LinSrgba, Saturate,
-        encoding::Srgb, *,
-    };
-    pub use rand::{self, Rng, SeedableRng, rngs::StdRng};
+    pub use palette::{self, *};
+    pub use rand::{self, Rng, RngExt, SeedableRng};
 
     pub use std::f32::consts::PI;
 }
@@ -224,7 +223,7 @@ pub trait Illustrator: Sized {
     ///
     /// This would be a place to compile any GLSL or construct any expensive
     /// resources needed across the whole composition.
-    fn setup(gpu: Gpu, world: World, rng: &mut StdRng) -> Result<Self>;
+    fn setup(gpu: Gpu, world: World, rng: &mut ChaCha20Rng) -> Result<Self>;
 
     /// Paints a single frame.
     fn paint(&mut self, ctx: Context, canvas: &mut Canvas);
@@ -233,7 +232,10 @@ pub trait Illustrator: Sized {
 /// Run an illustrator defined by raw functions.
 ///
 /// Takes a function that produces the function that should paint each frame.
-pub fn run_fn<F>(options: Options, f: impl Fn(Gpu, World, &mut StdRng) -> Result<F>) -> Result<()>
+pub fn run_fn<F>(
+    options: Options,
+    f: impl Fn(Gpu, World, &mut ChaCha20Rng) -> Result<F>,
+) -> Result<()>
 where
     F: FnMut(Context, &mut Canvas),
 {
@@ -346,7 +348,7 @@ where
             }
         }
 
-        let mut rng = StdRng::seed_from_u64(current_seed);
+        let mut rng = ChaCha20Rng::seed_from_u64(current_seed);
         let world = World {
             seed: current_seed,
             ..options.world
@@ -404,4 +406,23 @@ pub fn run<I: Illustrator>(options: Options) -> Result<()> {
         let mut illustrator = I::setup(gpu, world, rng)?;
         Ok(move |ctx: Context, canvas: &mut Canvas| illustrator.paint(ctx, canvas))
     })
+}
+
+#[cfg(test)]
+mod test {
+    use super::prelude::*;
+
+    /// If this fails after an update, seeds give other pictures than before.
+    #[test]
+    fn seeds_stay_valid() {
+        let mut rng = ChaCha20Rng::seed_from_u64(7);
+        assert_eq!(rng.random::<u32>(), 659178777);
+        assert_eq!(rng.random_range(0.0..1_f32), 0.023335576);
+        assert_eq!(rng.random_range(0..1000_usize), 836);
+        assert_eq!(rng.random_range(0..1000_i32), 534);
+        let coins: Vec<_> = (0..8).map(|_| rng.random_bool(0.5)).collect();
+        assert_eq!(coins, [false, true, true, true, true, false, false, false]);
+        let noise = Fbm::<Perlin>::new(7).noise(P2::new(0.31, 1.7));
+        assert!((noise + 0.14372535).abs() < 1e-5, "{}", noise);
+    }
 }

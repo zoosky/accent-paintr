@@ -19,7 +19,7 @@ fn divide(
     field: Rect,
     depth: usize,
     unit: f32,
-    rng: &mut StdRng,
+    rng: &mut ChaCha20Rng,
     fields: &mut Vec<Rect>,
     lines: &mut Vec<Rect>,
 ) {
@@ -27,19 +27,19 @@ fn divide(
     let (width, height) = (field.width, field.height);
     let longest = width.max(height);
     // Stopping early now and then leaves the large, calm fields.
-    let stop = depth > 2 && rng.gen_bool(0.07 * depth as f64);
+    let stop = depth > 2 && rng.random_bool(0.07 * depth as f64);
     if longest < smallest * 2.2 || stop {
         fields.push(field);
         return;
     }
 
     // Stay away from the middle, because even divisions look like a table.
-    let mut ratio = rng.gen_range(0.2, 0.4);
-    if rng.r#gen() {
+    let mut ratio = rng.random_range(0.2..0.4);
+    if rng.random() {
         ratio = 1. - ratio;
     }
     let at = (longest * ratio).max(smallest).min(longest - smallest);
-    let line = unit * [0.009, 0.014, 0.02][rng.gen_range(0, 3)];
+    let line = unit * [0.009, 0.014, 0.02][rng.random_range(0..3)];
     let P2 { x, y, .. } = field.bottom_left;
     let rect = |x, y, width, height| Rect {
         bottom_left: P2::new(x, y),
@@ -70,12 +70,12 @@ fn main() -> Result<()> {
         let mut accents = vec![black, blue, yellow, red, yellow, blue, yellow, blue];
         let mut colors: Vec<u32> = fields
             .iter()
-            .map(|_| [0xf3efe4, 0xebe7dc, 0xf7f4ec, 0xe2e1da][rng.gen_range(0, 4)])
+            .map(|_| [0xf3efe4, 0xebe7dc, 0xf7f4ec, 0xe2e1da][rng.random_range(0..4)])
             .collect();
-        colors[rng.gen_range(0, 3)] = red;
+        colors[rng.random_range(0..3)] = red;
         while let Some(accent) = accents.pop() {
             if fields.len() > 4 {
-                colors[rng.gen_range(3, fields.len())] = accent;
+                colors[rng.random_range(3..fields.len())] = accent;
             }
         }
 

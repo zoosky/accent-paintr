@@ -28,7 +28,7 @@ fn square(world: World, canvas: &mut Canvas) {
 }
 
 fn noise(world: World, ctx: &Context, canvas: &mut Canvas) {
-    let fbm = Fbm::new().set_seed(world.seed as u32);
+    let fbm = Fbm::<Perlin>::new(world.seed as u32);
     let shift_by_timed_noise = |v: P2| {
         let sample_point = P3::new(v.x, v.y, ctx.time.as_secs_f32().sin() / 5.);
         let t = fbm.noise(sample_point) * 60.;
@@ -42,7 +42,7 @@ fn noise(world: World, ctx: &Context, canvas: &mut Canvas) {
 }
 
 fn cloth(world: World, ctx: &Context, canvas: &mut Canvas) {
-    let fbm = Fbm::new().set_seed(world.seed as u32);
+    let fbm = Fbm::<Perlin>::new(world.seed as u32);
     let shift_by_timed_noise = |(v, strength): (P2, f32)| {
         let sample_point = P3::new(v.x / 100., v.y / 100., ctx.time.as_secs_f32().sin() / 2.);
         let t = fbm.noise(sample_point) * strength;

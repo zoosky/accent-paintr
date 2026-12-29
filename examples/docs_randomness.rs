@@ -10,9 +10,9 @@ fn main() -> Result<()> {
     run_fn(Options::from_args(), |_gpu, world, rng| {
         let dots: Vec<Ellipse> = (0..300)
             .map(|_| {
-                let x = rng.gen_range(0., world.width);
-                let y = rng.gen_range(0., world.height);
-                Ellipse::circle(P2::new(x, y), rng.gen_range(2., 12.))
+                let x = rng.random_range(0.0..world.width);
+                let y = rng.random_range(0.0..world.height);
+                Ellipse::circle(P2::new(x, y), rng.random_range(2.0..12.))
             })
             .collect();
 

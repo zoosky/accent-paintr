@@ -84,7 +84,7 @@ fn shape(whole: Polygon, color: u32, contrast: f32, outline: f32, cracks: &Crack
             let tone: f32 = [0.1, -0.75, 0.6, -0.25, 0.9]
                 [(sides.wrapping_mul(2_654_435_761) >> 16) as usize % 5];
             let target = if tone > 0. { 0xfff3d6 } else { 0x1b2140 };
-            (facet, rgb(color).mix(&rgb(target), tone.abs() * contrast))
+            (facet, rgb(color).mix(rgb(target), tone.abs() * contrast))
         })
         .collect();
     Shape {
@@ -129,11 +129,11 @@ fn eye(center: (f32, f32), size: f32, tilt: f32, iris: u32, cracks: &Cracks) -> 
     ]
 }
 
-fn portrait(rng: &mut StdRng) -> Vec<Shape> {
+fn portrait(rng: &mut ChaCha20Rng) -> Vec<Shape> {
     let cracks: Cracks = (0..6)
         .map(|i| {
-            let angle = i as f32 / 6. * PI + rng.gen_range(-0.25, 0.25);
-            let offset = rng.gen_range(-0.45, 0.45);
+            let angle = i as f32 / 6. * PI + rng.random_range(-0.25..0.25);
+            let offset = rng.random_range(-0.45..0.45);
             let normal = V2::new(angle.cos(), angle.sin());
             ((normal * offset).to_point(), normal)
         })
@@ -144,7 +144,7 @@ fn portrait(rng: &mut StdRng) -> Vec<Shape> {
         [0x8c4a3c, 0x3f6f73, 0xf0c27b, 0x6f8fc0, 0x2f7a5b, 0x6b2f4a],
         [0x6b7f9e, 0xc77f4f, 0xf2b8a2, 0xe2c35a, 0x3a3f7a, 0x8f2f35],
     ];
-    let [left, right, front, side, hat, coat] = palettes[rng.gen_range(0, palettes.len())];
+    let [left, right, front, side, hat, coat] = palettes[rng.random_range(0..palettes.len())];
 
     let mut shapes = vec![
         shape(

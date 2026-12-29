@@ -15,11 +15,11 @@ use glium::{
 };
 use glutin::platform::run_return::EventLoopExtRunReturn;
 use palette::{
-    Component,
-    encoding::{TransferFn, srgb::Srgb},
+    encoding::{FromLinear, Srgb},
+    stimulus::IntoStimulus,
 };
 use png::{BitDepth, ColorType, Encoder, PixelDimensions, SrgbRenderingIntent, Unit};
-use rand::rngs::StdRng;
+use rand_chacha::ChaCha20Rng;
 use rayon::prelude::*;
 use std::{
     path::PathBuf,
@@ -33,7 +33,7 @@ pub struct Context<'a> {
     /// A random number generator. This is shared between frames.
     ///
     /// To branch the rng, keep a clone.
-    pub rng: &'a mut StdRng,
+    pub rng: &'a mut ChaCha20Rng,
     /// The world in which painting takes place.
     pub world: World,
     /// The current frame in the composition.
@@ -73,14 +73,23 @@ pub enum RenderStrategy<F1, F2> {
 ///
 /// Blending leaves colors multiplied by their opacity, while PNG stores them without it. Opacity is
 /// not a color, so it stays linear. Shaders can produce NaN, which becomes 0.
-fn encode_pixel<T: Component>([red, green, blue, alpha]: [f32; 4]) -> [T; 4] {
+fn encode_pixel<T>([red, green, blue, alpha]: [f32; 4]) -> [T; 4]
+where
+    f32: IntoStimulus<T>,
+{
     let limit = |v: f32| if v.is_nan() { 0. } else { v.clamp(0., 1.) };
     let alpha = limit(alpha);
     let encode = |channel: f32| -> T {
         let color = if alpha == 0. { 0. } else { channel / alpha };
-        <Srgb as TransferFn>::from_linear(limit(color)).convert()
+        let encoded: f32 = Srgb::from_linear(limit(color));
+        encoded.into_stimulus()
     };
-    [encode(red), encode(green), encode(blue), alpha.convert()]
+    [
+        encode(red),
+        encode(green),
+        encode(blue),
+        alpha.into_stimulus(),
+    ]
 }
 
 /// PNG files store pixels per meter.
@@ -107,7 +116,7 @@ pub struct Renderer<'a, F1, F2> {
     pub strategy: &'a mut RenderStrategy<F1, F2>,
     pub gpu: &'a Gpu,
     pub options: Options,
-    pub rng: &'a mut StdRng,
+    pub rng: &'a mut ChaCha20Rng,
     pub output_width: u32,
     pub output_height: u32,
 }

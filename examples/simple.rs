@@ -16,7 +16,7 @@ fn main() -> Result<()> {
     run_fn(Options::from_args(), |gpu, world, _rng| {
         let mut program = ShaderProgram::new(&gpu, "examples/pattern.frag")?;
         let mut uniforms = Uniforms {
-            color: Hsv::new(0., 0.7, 0.7).into_rgb::<Srgb>().into_components(),
+            color: LinSrgb::from_color(Hsv::new(0., 0.7, 0.7)).into_components(),
             scale: world.scale,
             width: world.width,
             height: world.height,
@@ -27,7 +27,7 @@ fn main() -> Result<()> {
             canvas.paint(Filled(ctx.world));
 
             let hue = ctx.time.as_secs_f32().sin().abs() * 40.;
-            uniforms.color = Hsv::new(hue, 0.7, 0.7).into_rgb::<Srgb>().into_components();
+            uniforms.color = LinSrgb::from_color(Hsv::new(hue, 0.7, 0.7)).into_components();
             canvas.set_shader(program.bind(uniforms));
             let square = Ngon::square(world.center(), 200.);
 

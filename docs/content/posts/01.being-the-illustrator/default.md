@@ -20,7 +20,7 @@ pub trait Illustrator: Sized {
     ///
     /// This would be a place to compile any GLSL or construct any expensive
     /// resources needed across the whole composition.
-    fn setup(gpu: Gpu, world: World, rng: &mut StdRng) -> Result<Self>;
+    fn setup(gpu: Gpu, world: World, rng: &mut ChaCha20Rng) -> Result<Self>;
 
     /// Paints a single frame.
     fn paint(&mut self, ctx: Context, canvas: &mut Canvas);
@@ -71,9 +71,9 @@ Where you take the numbers matters. In the setup, you compose the picture once a
 ```rust
 let dots: Vec<Ellipse> = (0..300)
     .map(|_| {
-        let x = rng.gen_range(0., world.width);
-        let y = rng.gen_range(0., world.height);
-        Ellipse::circle(P2::new(x, y), rng.gen_range(2., 12.))
+        let x = rng.random_range(0.0..world.width);
+        let y = rng.random_range(0.0..world.height);
+        Ellipse::circle(P2::new(x, y), rng.random_range(2.0..12.))
     })
     .collect();
 

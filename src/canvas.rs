@@ -69,14 +69,14 @@ impl Canvas {
     }
 
     /// Sets the current color.
-    pub fn set_color(&mut self, color: impl IntoColor) {
-        self.color = Alpha::from(color.into_rgb());
+    pub fn set_color(&mut self, color: impl IntoColor<LinSrgb>) {
+        self.color = Alpha::from(color.into_color());
     }
 
     /// Sets the current color and its opacity, from 0 (invisible) to 1.
-    pub fn set_color_alpha(&mut self, color: impl IntoColor, alpha: f32) {
+    pub fn set_color_alpha(&mut self, color: impl IntoColor<LinSrgb>, alpha: f32) {
         self.color = Alpha {
-            color: color.into_rgb(),
+            color: color.into_color(),
             alpha,
         };
     }

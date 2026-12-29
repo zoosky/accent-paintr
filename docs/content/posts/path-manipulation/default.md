@@ -46,10 +46,10 @@ for i in 0..12 {
 
 `vertices` returns the corners of a polygon. You can change them and build a new polygon from the result.
 
-This code moves each corner with [Fbm](https://docs.rs/noise/0.6.0/noise/struct.Fbm.html) noise. Unlike random numbers, noise changes smoothly, so points that are close together get similar values. The third coordinate changes with time, which animates the shape:
+This code moves each corner with [Fbm](https://docs.rs/noise/0.9/noise/struct.Fbm.html) noise. Unlike random numbers, noise changes smoothly, so points that are close together get similar values. The third coordinate changes with time, which animates the shape:
 
 ```rust
-let fbm = Fbm::new().set_seed(world.seed as u32);
+let fbm = Fbm::<Perlin>::new(world.seed as u32);
 let shift_by_timed_noise = |v: P2| {
     let sample_point = P3::new(v.x, v.y, ctx.time.as_secs_f32().sin() / 5.);
     let t = fbm.noise(sample_point) * 60.;
@@ -71,7 +71,7 @@ The noise uses `world.seed`, so it changes with the seed like the rest of the pa
 A square has only four corners to move. `subdivide` adds a point in the middle of each edge, which doubles their number and keeps the shape. If you subdivide and distort in turns, with less strength each time, you get more interesting shapes:
 
 ```rust
-let fbm = Fbm::new().set_seed(world.seed as u32);
+let fbm = Fbm::<Perlin>::new(world.seed as u32);
 let shift_by_timed_noise = |(v, strength): (P2, f32)| {
     let sample_point = P3::new(v.x / 100., v.y / 100., ctx.time.as_secs_f32().sin() / 2.);
     let t = fbm.noise(sample_point) * strength;

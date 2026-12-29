@@ -52,7 +52,7 @@ A canvas divided again and again by black lines, in the style of Piet Mondrian. 
 
 ```bash
 cargo run --release --example gallery_boulevard -- \
-  --width 800 --height 1000 --seed 0 --frames 1 --output out
+  --width 800 --height 1000 --seed 2 --frames 1 --output out
 ```
 
 ### Two Faces

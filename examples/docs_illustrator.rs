@@ -11,7 +11,7 @@ struct MyIllustrator {
 }
 
 impl Illustrator for MyIllustrator {
-    fn setup(_gpu: Gpu, world: World, _rng: &mut StdRng) -> Result<Self> {
+    fn setup(_gpu: Gpu, world: World, _rng: &mut ChaCha20Rng) -> Result<Self> {
         Ok(Self { world })
     }
 

@@ -126,7 +126,7 @@ const GALLERY: &[(&str, u64)] = &[
     ("estuary", 0),
     ("anemone", 0),
     ("strata", 0),
-    ("boulevard", 0),
+    ("boulevard", 2),
     ("two_faces", 0),
     ("squall", 2),
     ("downpour", 0),

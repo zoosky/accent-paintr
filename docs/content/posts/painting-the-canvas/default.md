@@ -40,7 +40,7 @@ The origin is the bottom left corner. `x` grows to the right and `y` grows upwar
 
 ### Colors
 
-`set_color` applies to everything you paint after it. It accepts the color types of [palette](https://docs.rs/palette/0.5.0/palette/), such as `LinSrgb` and `Hsv`. `set_color_alpha` also takes an opacity between 0 and 1.
+`set_color` applies to everything you paint after it. It accepts the color types of [palette](https://docs.rs/palette/0.7/palette/), such as `LinSrgb` and `Hsv`. `set_color_alpha` also takes an opacity between 0 and 1.
 
 `LinSrgb` holds linear light, which is what accent-paintr calculates with. Color pickers and hex codes use sRGB instead. If you pass their numbers to `LinSrgb` unchanged, the colors come out too light, so convert them with `palette::Srgb::new(0.8, 0.4, 0.2).into_linear()`. Saved files are always in sRGB.
 

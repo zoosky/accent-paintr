@@ -18,7 +18,7 @@ fn rgb(hex: u32) -> LinSrgb {
 
 /// A shape around `center` whose radius follows the noise. A larger `spread` gives a smoother,
 /// wider shape.
-fn coast(center: P2, radius: f32, spread: f32, fbm: &Fbm) -> Polygon {
+fn coast(center: P2, radius: f32, spread: f32, fbm: &Fbm<Perlin>) -> Polygon {
     (0..VERTICES)
         .map(|i| {
             let angle = i as f32 / VERTICES as f32 * 2. * PI;
@@ -51,7 +51,7 @@ fn cut(polygon: &Polygon, origin: P2, normal: V2) -> Polygon {
     kept.into_iter().collect()
 }
 
-fn island(center: P2, radius: f32, fbm: &Fbm, rng: &mut StdRng) -> Island {
+fn island(center: P2, radius: f32, fbm: &Fbm<Perlin>, rng: &mut ChaCha20Rng) -> Island {
     let colors = [
         rgb(0x1f3a4d),
         rgb(0x2f6f73),
@@ -64,14 +64,14 @@ fn island(center: P2, radius: f32, fbm: &Fbm, rng: &mut StdRng) -> Island {
     ];
     let shape = coast(center, radius, 0., fbm);
 
-    let tilt = rng.gen_range(-0.35f32, 0.35);
+    let tilt = rng.random_range(-0.35f32..0.35);
     let up = V2::new(tilt.sin(), tilt.cos());
     let mut layers = vec![];
     let mut height = -radius * 2.;
     let mut previous = colors.len();
     while height < radius * 2. {
-        let thickness = radius * rng.gen_range(0.07, 0.3);
-        let mut color = rng.gen_range(0, colors.len());
+        let thickness = radius * rng.random_range(0.07..0.3);
+        let mut color = rng.random_range(0..colors.len());
         if color == previous {
             color = (color + 1) % colors.len();
         }
@@ -94,18 +94,18 @@ fn island(center: P2, radius: f32, fbm: &Fbm, rng: &mut StdRng) -> Island {
 
 fn main() -> Result<()> {
     run_fn(Options::from_args(), |_gpu, world, rng| {
-        let fbm = Fbm::new().set_seed(rng.r#gen());
+        let fbm = Fbm::<Perlin>::new(rng.random());
         let unit = world.width.min(world.height);
 
         // Place large islands first, then fill the gaps with smaller ones.
         let mut places: Vec<(P2, f32)> = vec![];
         for attempt in 0..4000 {
             let shrink = 1. - attempt as f32 / 4000.;
-            let radius = unit * (0.022 + 0.15 * shrink * shrink * rng.gen_range(0.6, 1.));
+            let radius = unit * (0.022 + 0.15 * shrink * shrink * rng.random_range(0.6..1.));
             let margin = unit * 0.06 + radius * 1.35;
             let center = P2::new(
-                rng.gen_range(margin, world.width - margin),
-                rng.gen_range(margin, world.height - margin),
+                rng.random_range(margin..world.width - margin),
+                rng.random_range(margin..world.height - margin),
             );
             let free = places
                 .iter()

@@ -364,7 +364,7 @@ impl Gpu {
         elements: &[Element],
         target: &mut impl Surface,
     ) -> Result<()> {
-        for (_id, batch) in &elements.iter().group_by(|e| e.shader.id) {
+        for (_id, batch) in &elements.iter().chunk_by(|e| e.shader.id) {
             let mut batch = batch.peekable();
             let mut first = if let Some(first) = batch.peek() {
                 first.shader.clone()

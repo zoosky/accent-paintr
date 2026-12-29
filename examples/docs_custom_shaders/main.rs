@@ -22,7 +22,7 @@ fn main() -> Result<()> {
     run_fn(Options::from_args(), |gpu, world, _rng| {
         let mut program = ShaderProgram::new(&gpu, "pattern.frag")?;
         let uniforms = Uniforms {
-            color: Hsv::new(0., 0.7, 0.7).into_rgb::<Srgb>().into_components(),
+            color: LinSrgb::from_color(Hsv::new(0., 0.7, 0.7)).into_components(),
             scale: world.scale,
             width: world.width,
             height: world.height,

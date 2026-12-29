@@ -2,7 +2,7 @@
 title: "Update rand, noise, palette and image"
 uid: 01a2bf4e-2395-727b-b20d-7692ceef0c1e
 alias: f010
-state: "proposed"
+state: "done"
 priority: "high"
 complexity: "high"
 epic: "e004"
@@ -11,13 +11,13 @@ lead: "Current versions, with a plan for pictures that change."
 dependencies: []
 acceptance:
   - text: "cargo audit reports no vulnerability"
-    done: false
+    done: true
   - text: "The random number generator is fixed by name"
-    done: false
+    done: true
   - text: "The release notes say that seeds give other pictures, if they do"
-    done: false
+    done: true
   - text: "The gallery images match their examples"
-    done: false
+    done: true
 file_refs: ["Cargo.toml", "src/lib.rs"]
 related: ["f006", "f007"]
 ---
@@ -45,6 +45,13 @@ Out of scope:
 
 `StdRng` does not promise the same numbers across versions, so the same seed may give another picture. Consider a generator with a fixed algorithm, such as ChaCha, so that seeds stay valid from then on. Update one library at a time and compare the gallery.
 
-## Open Questions
+The generator is now `ChaCha20Rng` from `rand_chacha`. The old `StdRng` used the same algorithm, so numbers with decimals stay the same for every seed. Whole numbers and noise differ, so existing seeds change once for paintings that use them. A test keeps the numbers from changing unnoticed.
 
-- Is it acceptable that existing seeds change once?
+Four gallery pictures changed: Anemone, Strata, Boulevard and Downpour. `cargo audit` reports no vulnerability. Its three warnings come from the window libraries, see f011.
+
+Paintings have to be adapted:
+
+- `StdRng` is now `ChaCha20Rng`
+- `rng.gen_range(a, b)` is now `rng.random_range(a..b)`, `gen_bool` is `random_bool`, and `gen` is `random`
+- `Fbm::new().set_seed(n)` is now `Fbm::<Perlin>::new(n)`
+- `Srgb` in the prelude is now the color, and `hsv.into_rgb()` is `LinSrgb::from_color(hsv)`

@@ -1,7 +1,7 @@
 //! Ellipses
 
 use crate::{Angle, Canvas, P2, PI, Paint, Rotate, Translate, V2, transforms::Scale};
-use rand::{Rng, distributions::Distribution};
+use rand::{Rng, RngExt, distr::Distribution};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ellipse {
@@ -97,8 +97,8 @@ pub struct UniformCircleSampler(Ellipse);
 impl Distribution<P2> for UniformCircleSampler {
     fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> P2 {
         // The area grows with the square of the distance from the center.
-        let s = rng.gen_range(0_f32, 1.).sqrt();
-        let theta = rng.gen_range(0., PI * 2.);
+        let s = rng.random_range(0_f32..1.).sqrt();
+        let theta = rng.random_range(0.0..PI * 2.);
         self.0.scale(s).circumpoint(Angle::radians(theta))
     }
 }
@@ -106,13 +106,14 @@ impl Distribution<P2> for UniformCircleSampler {
 #[cfg(test)]
 mod test {
     use super::*;
-    use rand::{SeedableRng, rngs::StdRng};
+    use rand::SeedableRng;
+    use rand_chacha::ChaCha20Rng;
 
     #[test]
     fn samples_cover_the_area_evenly() {
         let circle = Ellipse::circle(P2::new(0., 0.), 1.);
         let sampler = circle.uniform_circle_sampler();
-        let mut rng = StdRng::seed_from_u64(1);
+        let mut rng = ChaCha20Rng::seed_from_u64(1);
         let inside = (0..10_000)
             .filter(|_| sampler.sample(&mut rng).to_vector().length() < 0.5)
             .count();

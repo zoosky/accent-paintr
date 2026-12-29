@@ -11,7 +11,7 @@ pub trait NoiseSrc<P> {
 
 impl<N> NoiseSrc<P2> for N
 where
-    N: NoiseFn<[f64; 2]>,
+    N: NoiseFn<f64, 2>,
 {
     fn noise(&self, p: P2) -> f32 {
         self.get([p.x as f64, p.y as f64]) as f32
@@ -20,7 +20,7 @@ where
 
 impl<N> NoiseSrc<P3> for N
 where
-    N: NoiseFn<[f64; 3]>,
+    N: NoiseFn<f64, 3>,
 {
     fn noise(&self, p: P3) -> f32 {
         self.get([p.x as f64, p.y as f64, p.z as f64]) as f32
