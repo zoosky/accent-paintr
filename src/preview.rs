@@ -1,12 +1,20 @@
 //! What a person can do in the preview window.
 
-use glium::glutin::event::VirtualKeyCode;
+use glium::glutin::event::{
+    ElementState, KeyboardInput, ModifiersState, VirtualKeyCode, WindowEvent,
+};
 use rand::random;
+use std::{collections::HashSet, io::Write};
 
 /// The keys of the preview, for the terminal.
 pub const KEYS: &str = "\
 Keys: Left and Right for the previous and next seed, R for a random seed,
       Space to pause, Enter to start again, Escape to close";
+
+/// Prints a line in the terminal. It does not matter if nobody reads it.
+pub fn tell(line: &str) {
+    let _ = writeln!(std::io::stdout(), "{}", line);
+}
 
 /// Something that a person asks for with a key.
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -33,6 +41,58 @@ impl Action {
     }
 }
 
+/// The keys that are held down.
+#[derive(Debug, Default)]
+pub struct Keys {
+    held: HashSet<VirtualKeyCode>,
+    modifiers: ModifiersState,
+}
+
+impl Keys {
+    /// Returns what the person asks for with this event.
+    pub fn read(&mut self, event: &WindowEvent) -> Option<Action> {
+        match event {
+            WindowEvent::CloseRequested => Some(Action::Quit),
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.modifiers = *modifiers;
+                None
+            }
+            WindowEvent::Focused(false) => {
+                *self = Self::default();
+                None
+            }
+            WindowEvent::KeyboardInput {
+                input:
+                    KeyboardInput {
+                        state,
+                        virtual_keycode: Some(key),
+                        ..
+                    },
+                is_synthetic,
+                ..
+            } => match state {
+                ElementState::Pressed => self.press(*key, *is_synthetic),
+                ElementState::Released => {
+                    self.held.remove(key);
+                    None
+                }
+            },
+            _ => None,
+        }
+    }
+
+    /// Only the first press counts, because a key that is held down repeats it. Synthetic presses
+    /// are of keys that were already down when the window got the focus. Shortcuts with other keys
+    /// belong to the desktop.
+    fn press(&mut self, key: VirtualKeyCode, is_synthetic: bool) -> Option<Action> {
+        let shortcut = ModifiersState::CTRL | ModifiersState::ALT | ModifiersState::LOGO;
+        if self.modifiers.intersects(shortcut) || !self.held.insert(key) || is_synthetic {
+            return None;
+        }
+        Action::from_key(key)
+    }
+}
+
 /// The current seed, and the ones before and after it.
 #[derive(Debug)]
 pub struct Seeds {
@@ -52,20 +112,26 @@ impl Seeds {
         self.seeds[self.position]
     }
 
-    /// Goes to the seed that was shown after this one, or else to the next number.
-    pub fn next(&mut self) {
+    /// Goes to the seed that was shown after this one, or else to the next number. Returns whether
+    /// there is one.
+    pub fn next(&mut self) -> bool {
         if self.position + 1 == self.seeds.len() {
-            self.seeds.push(self.current().saturating_add(1));
+            match self.current().checked_add(1) {
+                Some(seed) => self.seeds.push(seed),
+                None => return false,
+            }
         }
         self.position += 1;
+        true
     }
 
-    /// Goes to the seed that was shown before this one, or else to the previous number.
-    pub fn previous(&mut self) {
-        if self.position == 0 {
-            self.seeds.insert(0, self.current().saturating_sub(1));
-        } else {
+    /// Goes to the seed that was shown before this one, or else to the previous number, if there is
+    /// one.
+    fn previous(&mut self) {
+        if self.position > 0 {
             self.position -= 1;
+        } else if let Some(seed) = self.current().checked_sub(1) {
+            self.seeds.insert(0, seed);
         }
     }
 
@@ -80,7 +146,9 @@ impl Seeds {
     pub fn apply(&mut self, action: Action) {
         match action {
             Action::PreviousSeed => self.previous(),
-            Action::NextSeed => self.next(),
+            Action::NextSeed => {
+                self.next();
+            }
             // Half the possible length keeps the number easy to type.
             Action::RandomSeed => self.jump(random::<u32>().into()),
             Action::Quit | Action::Pause | Action::Restart => {}
@@ -111,14 +179,36 @@ mod test {
     }
 
     #[test]
-    fn seeds_count_up_and_down_to_zero() {
+    fn seeds_stop_at_the_ends() {
         let mut seeds = Seeds::new(1);
-        seeds.previous();
+        for _ in 0..3 {
+            seeds.previous();
+        }
         assert_eq!(seeds.current(), 0);
-        seeds.previous();
-        assert_eq!(seeds.current(), 0);
+        assert!(seeds.next());
+        assert_eq!(seeds.current(), 1);
+
         let mut seeds = Seeds::new(u64::MAX);
-        seeds.next();
+        assert!(!seeds.next());
         assert_eq!(seeds.current(), u64::MAX);
+    }
+
+    #[test]
+    fn only_deliberate_presses_count() {
+        let mut keys = Keys::default();
+        let right = VirtualKeyCode::Right;
+        assert_eq!(keys.press(right, false), Some(Action::NextSeed));
+        // Held down.
+        assert_eq!(keys.press(right, false), None);
+        keys.held.clear();
+        // Already down when the window got the focus, and then repeated.
+        assert_eq!(keys.press(right, true), None);
+        assert_eq!(keys.press(right, false), None);
+        keys.held.clear();
+        // A shortcut of the desktop.
+        keys.modifiers = ModifiersState::CTRL | ModifiersState::ALT;
+        assert_eq!(keys.press(right, false), None);
+        keys.modifiers = ModifiersState::SHIFT;
+        assert_eq!(keys.press(right, false), Some(Action::NextSeed));
     }
 }

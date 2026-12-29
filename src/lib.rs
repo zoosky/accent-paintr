@@ -262,6 +262,7 @@ where
             gpu,
             RenderStrategy::Screen {
                 events_loop,
+                keys: Default::default(),
                 frame_time,
                 buffer,
                 texture_program,
@@ -277,7 +278,7 @@ where
     let mut seeds = Seeds::new(options.world.seed);
     let mut shown_seed = None;
     if options.output.is_none() {
-        println!("{}", preview::KEYS);
+        preview::tell(preview::KEYS);
     }
     let mut render_count = 0;
     loop {
@@ -285,7 +286,7 @@ where
         if options.output.is_none() {
             gpu.show_seed(current_seed, false);
             if shown_seed.replace(current_seed) != Some(current_seed) {
-                println!("seed {}", current_seed);
+                preview::tell(&format!("seed {}", current_seed));
             }
         }
 
@@ -316,13 +317,17 @@ where
 
         let report = renderer.render_frames(|ctx, canvas| paint_fn(ctx, canvas))?;
 
-        if let Some(action) = report.rebuild {
-            seeds.apply(action);
+        if !report.rebuild.is_empty() {
+            for action in report.rebuild {
+                seeds.apply(action);
+            }
         } else if options.brainstorm
             && options.output.is_some()
             && render_count + 1 < options.world.frames.unwrap_or(usize::MAX)
         {
-            seeds.next();
+            if !seeds.next() {
+                failure::bail!("there is no seed after {}", current_seed);
+            }
         } else if report.explicit_quit || !options.brainstorm || options.output.is_some() {
             break;
         }

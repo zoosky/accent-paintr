@@ -221,6 +221,21 @@ fn bad_input_gives_an_error(output: &Path) {
     );
 }
 
+fn seeds_do_not_repeat_at_the_end(output: &Path) {
+    let output = output.to_str().unwrap();
+    let last = u64::MAX.to_string();
+    let args = [
+        "--brainstorm",
+        "--frames",
+        "2",
+        "--seed",
+        &last,
+        "--output",
+        output,
+    ];
+    fails_with("half", &args, "there is no seed after");
+}
+
 fn main() -> Result<()> {
     if let Ok(name) = env::var("PAINTING") {
         return run_fn(Options::from_args(), |_gpu, _world, _rng| {
@@ -230,7 +245,7 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 8] = [
+    let tests: [(&str, Test); 9] = [
         ("dark_tones_are_smooth", dark_tones_are_smooth),
         ("transparency_is_saved", transparency_is_saved),
         ("default_lines_scale", default_lines_scale),
@@ -242,6 +257,10 @@ fn main() -> Result<()> {
             one_frame_is_saved_by_default,
         ),
         ("bad_input_gives_an_error", bad_input_gives_an_error),
+        (
+            "seeds_do_not_repeat_at_the_end",
+            seeds_do_not_repeat_at_the_end,
+        ),
     ];
     let mut failed = false;
     for (name, test) in tests {

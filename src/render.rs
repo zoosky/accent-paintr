@@ -1,6 +1,13 @@
 //! Canvas rendering.
 
-use crate::{Options, Result, World, canvas::*, gpu::*, paint::*, preview::Action, uniforms::*};
+use crate::{
+    Options, Result, World,
+    canvas::*,
+    gpu::*,
+    paint::*,
+    preview::{Action, Keys},
+    uniforms::*,
+};
 use glium::{
     Frame, GlObject, Program, Surface,
     glutin::event_loop::{ControlFlow, EventLoop},
@@ -38,8 +45,8 @@ pub struct Context<'a> {
 pub struct RenderReport {
     /// Whether the user explicitly quit.
     pub explicit_quit: bool,
-    /// Why the painting has to be set up again.
-    pub rebuild: Option<Action>,
+    /// Why the painting has to be set up again. Empty if it does not.
+    pub rebuild: Vec<Action>,
 }
 
 #[derive(Debug)]
@@ -56,6 +63,7 @@ pub enum RenderStrategy<F1, F2> {
     Screen {
         get_frame: F1,
         events_loop: EventLoop<()>,
+        keys: Keys,
         frame_time: Duration,
         texture_program: Rc<Program>,
         buffer: Texture2dMultisample,
@@ -139,25 +147,25 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
             let mut updates = self.render_frame(self.options.world.seed, frame, canvas)?;
             let mut paused = false;
             loop {
-                for action in updates.actions {
-                    match action {
-                        Action::Quit => {
-                            return Ok(RenderReport {
-                                explicit_quit: true,
-                                rebuild: None,
-                            });
-                        }
-                        Action::Pause => {
-                            paused = !paused;
-                            self.gpu.show_seed(self.options.world.seed, paused);
-                        }
-                        action => {
-                            return Ok(RenderReport {
-                                explicit_quit: false,
-                                rebuild: Some(action),
-                            });
-                        }
-                    }
+                if updates.actions.contains(&Action::Quit) {
+                    return Ok(RenderReport {
+                        explicit_quit: true,
+                        rebuild: vec![],
+                    });
+                }
+                let (pauses, rebuild): (Vec<_>, Vec<_>) = updates
+                    .actions
+                    .into_iter()
+                    .partition(|action| *action == Action::Pause);
+                if !rebuild.is_empty() {
+                    return Ok(RenderReport {
+                        explicit_quit: false,
+                        rebuild,
+                    });
+                }
+                if pauses.len() % 2 == 1 {
+                    paused = !paused;
+                    self.gpu.show_seed(self.options.world.seed, paused);
                 }
 
                 if let Some(frame_time) = updates.frame_time {
@@ -169,39 +177,84 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
                 if !paused {
                     break;
                 }
+                // Other windows may have covered this one.
+                self.show()?;
                 updates.actions = self.read_actions();
             }
         }
 
         Ok(RenderReport {
             explicit_quit: false,
-            rebuild: None,
+            rebuild: vec![],
         })
+    }
+
+    /// Shows the last painted frame in the window, if there is one.
+    fn show(&self) -> Result<()> {
+        let RenderStrategy::Screen {
+            get_frame,
+            buffer,
+            texture_program,
+            ..
+        } = &*self.strategy
+        else {
+            return Ok(());
+        };
+
+        #[derive(UniformSet)]
+        struct QuadUniforms {
+            texture_in: Texture2dMultisample,
+            samples: i32,
+        }
+
+        let shader = self.gpu.build_shader(
+            texture_program.clone(),
+            QuadUniforms {
+                samples: buffer.samples() as i32,
+                texture_in: unsafe {
+                    // Create a weak reference to the intermediate buffer, which we will draw
+                    // to the frame buffer with a quad.
+                    Texture2dMultisample::from_id(
+                        self.gpu.ctx.get_context(),
+                        TEXTURE_FORMAT,
+                        buffer.get_id(),
+                        /*owned=*/ false,
+                        MipmapsOption::NoMipmap,
+                        Dimensions::Texture2dMultisample {
+                            width: buffer.dimensions().0,
+                            height: buffer.dimensions().1,
+                            samples: buffer.samples(),
+                        },
+                    )
+                },
+            },
+        );
+        let mut quad_canvas = Canvas::new(shader.clone(), self.options.world.scale);
+        quad_canvas.paint(Filled(self.options.world));
+
+        let mut frame = get_frame();
+        let rendered = self.gpu.render(
+            self.output_width,
+            self.output_height,
+            quad_canvas,
+            &mut frame,
+        );
+        // A frame has to be finished, even if painting it failed.
+        frame.finish()?;
+        rendered
     }
 
     /// Returns what the person asked for since the last call.
     fn read_actions(&mut self) -> Vec<Action> {
-        use glutin::event::{ElementState, Event, KeyboardInput, WindowEvent};
-
         let mut actions = vec![];
-        if let RenderStrategy::Screen { events_loop, .. } = self.strategy {
+        if let RenderStrategy::Screen {
+            events_loop, keys, ..
+        } = self.strategy
+        {
             events_loop.run_return(|event, _, control_flow| {
                 // macOS sends keys only as window events, not as device events.
-                if let Event::WindowEvent { event, .. } = event {
-                    match event {
-                        WindowEvent::CloseRequested => actions.push(Action::Quit),
-                        // A key that is held down repeats only the press.
-                        WindowEvent::KeyboardInput {
-                            input:
-                                KeyboardInput {
-                                    state: ElementState::Released,
-                                    virtual_keycode: Some(key),
-                                    ..
-                                },
-                            ..
-                        } => actions.extend(Action::from_key(key)),
-                        _ => {}
-                    }
+                if let glutin::event::Event::WindowEvent { event, .. } = event {
+                    actions.extend(keys.read(&event));
                 }
 
                 *control_flow = ControlFlow::Exit;
@@ -227,11 +280,7 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
 
         match self.strategy {
             RenderStrategy::Screen {
-                get_frame,
-                buffer,
-                texture_program,
-                frame_time,
-                ..
+                buffer, frame_time, ..
             } => {
                 self.gpu.render(
                     self.output_width,
@@ -239,49 +288,9 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
                     canvas,
                     &mut buffer.as_surface(),
                 )?;
-
-                #[derive(UniformSet)]
-                struct QuadUniforms {
-                    texture_in: Texture2dMultisample,
-                    samples: i32,
-                }
-
-                let shader = self.gpu.build_shader(
-                    texture_program.clone(),
-                    QuadUniforms {
-                        samples: buffer.samples() as i32,
-                        texture_in: unsafe {
-                            // Create a weak reference to the intermediate buffer, which we will draw
-                            // to the frame buffer with a quad.
-                            Texture2dMultisample::from_id(
-                                self.gpu.ctx.get_context(),
-                                TEXTURE_FORMAT,
-                                buffer.get_id(),
-                                /*owned=*/ false,
-                                MipmapsOption::NoMipmap,
-                                Dimensions::Texture2dMultisample {
-                                    width: buffer.dimensions().0,
-                                    height: buffer.dimensions().1,
-                                    samples: buffer.samples(),
-                                },
-                            )
-                        },
-                    },
-                );
-                let mut quad_canvas = Canvas::new(shader.clone(), self.options.world.scale);
-                quad_canvas.paint(Filled(self.options.world));
-
-                let mut frame = get_frame();
-                frame.set_finish()?;
-
-                self.gpu.render(
-                    self.output_width,
-                    self.output_height,
-                    quad_canvas,
-                    &mut frame,
-                )?;
-
                 let frame_time = *frame_time;
+                self.show()?;
+
                 Ok(FrameUpdates {
                     actions: self.read_actions(),
                     frame_time: Some(frame_time),
