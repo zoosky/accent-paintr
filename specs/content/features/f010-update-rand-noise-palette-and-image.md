@@ -55,3 +55,5 @@ Paintings have to be adapted:
 - `rng.gen_range(a, b)` is now `rng.random_range(a..b)`, `gen_bool` is `random_bool`, and `gen` is `random`
 - `Fbm::new().set_seed(n)` is now `Fbm::<Perlin>::new(n)`
 - `Srgb` in the prelude is now the color, and `hsv.into_rgb()` is `LinSrgb::from_color(hsv)`
+
+`Hsv`, `Hsl` and `Hwb` in the prelude hold linear light, as before. The types of the same name in `palette` use sRGB, and `set_color` does not take them.

@@ -5,7 +5,7 @@ use crate::{
 };
 use euclid::approxeq::ApproxEq;
 use lyon_path::{Path, builder::WithSvg, path::BuilderImpl};
-use palette::{Alpha, IntoColor, LinSrgb, LinSrgba};
+use palette::{Alpha, LinSrgb, LinSrgba, convert::IntoColorUnclamped};
 
 /// A painting surface.
 pub struct Canvas {
@@ -68,15 +68,15 @@ impl Canvas {
         element.paint(self);
     }
 
-    /// Sets the current color.
-    pub fn set_color(&mut self, color: impl IntoColor<LinSrgb>) {
-        self.color = Alpha::from(color.into_color());
+    /// Sets the current color. Shaders also get values outside of 0 to 1.
+    pub fn set_color(&mut self, color: impl IntoColorUnclamped<LinSrgb>) {
+        self.color = Alpha::from(color.into_color_unclamped());
     }
 
     /// Sets the current color and its opacity, from 0 (invisible) to 1.
-    pub fn set_color_alpha(&mut self, color: impl IntoColor<LinSrgb>, alpha: f32) {
+    pub fn set_color_alpha(&mut self, color: impl IntoColorUnclamped<LinSrgb>, alpha: f32) {
         self.color = Alpha {
-            color: color.into_color(),
+            color: color.into_color_unclamped(),
             alpha,
         };
     }
@@ -208,5 +208,28 @@ impl Canvas {
             shader: self.shader.clone(),
             raster_method,
         });
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::prelude::{Hsl, Hsv};
+
+    fn convert(color: impl IntoColorUnclamped<LinSrgb>) -> LinSrgb {
+        color.into_color_unclamped()
+    }
+
+    #[test]
+    fn colors_keep_their_values() {
+        assert_eq!(
+            convert(LinSrgb::new(4., 2., -1.)),
+            LinSrgb::new(4., 2., -1.)
+        );
+        // Written as a type, like in a field of a struct.
+        let hsv: Hsv = Hsv::new(0., 1., 0.5);
+        let hsl: Hsl = Hsl::new(0., 1., 0.25);
+        assert_eq!(convert(hsv), LinSrgb::new(0.5, 0., 0.));
+        assert_eq!(convert(hsl), LinSrgb::new(0.5, 0., 0.));
     }
 }

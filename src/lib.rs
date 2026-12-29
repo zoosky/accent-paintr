@@ -22,11 +22,26 @@ pub mod shaders;
 pub mod transforms;
 pub mod uniforms;
 
+/// Colors with hue, saturation and value, in linear light like everything that is painted.
+///
+/// The types of palette use sRGB if nothing else is given, and cannot be painted directly.
+mod colors {
+    use palette::encoding::{Linear, Srgb};
+
+    pub type Hsv<S = Linear<Srgb>, T = f32> = palette::Hsv<S, T>;
+    pub type Hsva<S = Linear<Srgb>, T = f32> = palette::Hsva<S, T>;
+    pub type Hsl<S = Linear<Srgb>, T = f32> = palette::Hsl<S, T>;
+    pub type Hsla<S = Linear<Srgb>, T = f32> = palette::Hsla<S, T>;
+    pub type Hwb<S = Linear<Srgb>, T = f32> = palette::Hwb<S, T>;
+    pub type Hwba<S = Linear<Srgb>, T = f32> = palette::Hwba<S, T>;
+}
+
 /// Everything needed for painting.
 pub mod prelude {
     pub use self::{
         attributes::*, canvas::*, forms::*, paint::*, path::*, transforms::*, uniforms::*,
     };
+    pub use super::colors::{Hsl, Hsla, Hsv, Hsva, Hwb, Hwba};
     pub use super::*;
     pub use ::euclid;
     // palette has these two names as well.
