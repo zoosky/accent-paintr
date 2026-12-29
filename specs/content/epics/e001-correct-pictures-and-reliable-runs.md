@@ -2,10 +2,10 @@
 title: "Correct pictures and reliable runs"
 uid: 01a2bf4e-228f-7794-b255-ebabaaa4787d
 alias: e001
-state: "in_progress"
+state: "done"
 date: 2026-12-29
 lead: "Fix the 12 bugs from the code review of December 2026."
-related: ["b001", "b002", "b003", "b004", "b005", "b006", "b007", "b008", "b009", "b010", "b011", "b012", "0002"]
+related: ["b001", "b002", "b003", "b004", "b005", "b006", "b007", "b008", "b009", "b010", "b011", "b012", "b013", "0002"]
 ---
 
 ## Overview
@@ -18,6 +18,7 @@ The review found pictures that are saved wrong, shapes that are calculated wrong
 - Some geometry helpers return wrong results.
 - `-h` starts a painting, and an export without `--frames` never ends.
 - Bad input ends the program with a panic.
+- Some paintings never finish at print size (b013, found while working on f004).
 
 ## Target
 

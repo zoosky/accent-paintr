@@ -3,8 +3,8 @@
 use crate::{P2, Result, gpu::GpuVertex};
 use lyon_path::Path;
 use lyon_tessellation::{
-    BuffersBuilder, FillAttributes, FillOptions, FillTessellator, LineJoin, StrokeAttributes,
-    StrokeOptions, StrokeTessellator, VertexBuffers,
+    BuffersBuilder, FillOptions, FillTessellator, FillVertex, LineJoin, StrokeOptions,
+    StrokeTessellator, StrokeVertex, VertexBuffers,
 };
 use palette::LinSrgba;
 
@@ -28,7 +28,7 @@ pub fn raster_path(
 ) -> Result<(Vec<GpuVertex>, Vec<u32>)> {
     match method {
         Method::Fill => {
-            let ctor = |v: P2, _: FillAttributes| -> P2 { v };
+            let ctor = |v: FillVertex| -> P2 { v.position() };
             let mut buffers: VertexBuffers<P2, u32> = VertexBuffers::new();
             let mut buffers_builder = BuffersBuilder::new(&mut buffers, ctor);
 
@@ -59,7 +59,7 @@ pub fn raster_path(
             ))
         }
         Method::Stroke(width) => {
-            let ctor = |v: P2, _: StrokeAttributes| -> P2 { v };
+            let ctor = |v: StrokeVertex| -> P2 { v.position() };
             let mut buffers: VertexBuffers<P2, u32> = VertexBuffers::new();
             let mut buffers_builder = BuffersBuilder::new(&mut buffers, ctor);
 
@@ -92,5 +92,35 @@ pub fn raster_path(
                 buffers.indices,
             ))
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use std::{sync::mpsc, thread, time::Duration};
+
+    #[test]
+    fn thin_shapes_at_print_size_are_filled() {
+        // lyon_tessellation 0.15 never returned from this shape. It is a part of an island in
+        // gallery_strata with 4000 by 5000 pixels.
+        let mut path = Path::svg_builder();
+        path.move_to(P2::new(3362.063, 2160.0168));
+        path.line_to(P2::new(3358.9663, 2159.7163));
+        path.line_to(P2::new(3356.3518, 2160.0352));
+        path.line_to(P2::new(3340.7378, 2157.9482));
+        path.close();
+        let path = path.build();
+
+        let (done, result) = mpsc::channel();
+        thread::spawn(move || {
+            let color = LinSrgba::new(1., 1., 1., 1.);
+            done.send(raster_path(&path, Method::Fill, color).unwrap())
+        });
+        let (vertices, indices) = result
+            .recv_timeout(Duration::from_secs(10))
+            .expect("filling the shape ends");
+        assert!(vertices.len() >= 4);
+        assert!(!indices.is_empty());
     }
 }

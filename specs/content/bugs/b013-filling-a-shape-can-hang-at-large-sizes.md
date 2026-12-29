@@ -2,7 +2,7 @@
 title: "Filling a shape can hang at large sizes"
 uid: 01a2bf6e-e9ba-71a1-8c4d-f16a4e63ecac
 alias: b013
-state: "open"
+state: "done"
 priority: "critical"
 affects: "Files and preview"
 epic: "e001"
@@ -31,8 +31,8 @@ Filling a path never returns from `EventQueue::insert_sorted` in lyon_tessellati
 
 ## Fix
 
-Update lyon_path and lyon_tessellation to the current version, if it fills these shapes. This does not depend on the decision in 0003, because lyon does not use the graphics library.
+lyon_path and lyon_tessellation are updated from 0.15 to 1.0, and euclid, which they share with the crate, from 0.20 to 0.22. This does not depend on the decision in 0003, because lyon does not use the graphics library.
 
 ## Verification
 
-Export the painting above in a test with a time limit.
+The shape was reduced to four points that still hang in the old version. A unit test in `src/raster.rs` fills them with a time limit. The painting above takes about a second.

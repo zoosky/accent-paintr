@@ -1,12 +1,12 @@
 //! A painting surface.
 
 use crate::{Angle, Element, Method, P2, Result, V2, gpu::Shader, paint::Paint};
-use lyon_path::Builder;
+use lyon_path::{Path, builder::WithSvg, path::BuilderImpl};
 use palette::{Alpha, IntoColor, LinSrgb, LinSrgba};
 
 /// A painting surface.
 pub struct Canvas {
-    path: Builder,
+    path: WithSvg<BuilderImpl>,
     shader: Shader,
     color: LinSrgba,
     stroke_width: f32,
@@ -21,7 +21,7 @@ pub struct Canvas {
 impl Canvas {
     pub(crate) fn new(default_shader: Shader, scale: f32) -> Self {
         Self {
-            path: Builder::new(),
+            path: Path::svg_builder(),
             shader: default_shader,
             color: Alpha::<LinSrgb, _>::new(1., 1., 1., 1.),
             scale,
@@ -77,7 +77,7 @@ impl Canvas {
 
     /// Starts a new path at the given point. An unfinished path is dropped.
     pub fn move_to(&mut self, dest: P2) {
-        self.path = Builder::new();
+        self.path = Path::svg_builder();
         self.path_problem = None;
         if !self.accept("point", &[dest.x, dest.y]) {
             return;
@@ -166,7 +166,7 @@ impl Canvas {
     }
 
     fn push_element(&mut self, raster_method: Method) {
-        let mut path = Builder::new();
+        let mut path = Path::svg_builder();
         std::mem::swap(&mut self.path, &mut path);
         if let Some(problem) = self.path_problem.take() {
             self.problem.get_or_insert(problem);
