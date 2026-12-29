@@ -1,5 +1,6 @@
 ---
 title: accent-paintr
+description: A brush for generative art. Write a composition in Rust, and accent-paintr paints it in a window or saves it as images.
 template: home
 menu:
   visible: false
