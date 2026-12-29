@@ -198,6 +198,7 @@ fn turned_photo() -> Vec<u8> {
 fn with_image(name: &str, gpu: &Gpu) -> Result<PaintFn> {
     let image = match name {
         "image_turned" => Image::from_bytes(gpu, turned_photo())?,
+        "image_edges" => Image::from_bytes(gpu, png(8, |_, _| image::Rgba([9, 9, 9, 255])))?,
         // A pattern of single pixels.
         "image_small" => Image::from_bytes(
             gpu,
@@ -226,6 +227,23 @@ fn with_image(name: &str, gpu: &Gpu) -> Result<PaintFn> {
                 }
             }
             assert!(placed.color_at(P2::new(-0.1, 5.)).is_none());
+            return;
+        }
+        if name == "image_edges" {
+            canvas.set_image(&image.stretched(Rect {
+                bottom_left: P2::new(10.25, 10.75),
+                width: 40.,
+                height: 40.,
+            }));
+            // The left and top edges are those of the image, the others those of the path. The second
+            // path is outside of the picture.
+            for x in [0., 100.] {
+                canvas.paint(Filled(Rect {
+                    bottom_left: P2::new(x, 20.75),
+                    width: 40.25,
+                    height: 60.,
+                }));
+            }
             return;
         }
         canvas.set_image(&placed);
@@ -683,6 +701,32 @@ fn images_keep_their_colors(output: &Path) {
     assert!(bottom[0] < 5 && bottom[2] > 250, "{:?}", bottom);
     // It is half as wide as high, and there is nothing next to it.
     assert_eq!(turned.get_pixel(5, 32).0[3], 0);
+
+    // Edges between two pixels are smooth, no matter if they are those of the image or the path.
+    let edges = open("image_edges");
+    let alpha = |x, y| i32::from(edges.get_pixel(x, y).0[3]);
+    // Files start at the top.
+    for (x, y, part) in [
+        (10, 30, 0.75),
+        (40, 30, 0.25),
+        (25, 13, 0.75),
+        (25, 43, 0.25),
+        (25, 30, 1.),
+        (9, 30, 0.),
+        (25, 12, 0.),
+    ] {
+        let expected = (part * 255.) as i32;
+        assert!(
+            (alpha(x, y) - expected).abs() < 20,
+            "{}, {}: {}",
+            x,
+            y,
+            alpha(x, y)
+        );
+    }
+    let svg = &save(output, "image_edges", &["--format", "svg"])[0];
+    let svg = fs::read_to_string(svg).unwrap();
+    assert_eq!(svg.matches("<pattern ").count(), 1);
 
     let args = ["--output", output.to_str().unwrap()];
     fails_with(

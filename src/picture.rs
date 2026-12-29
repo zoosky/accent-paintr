@@ -29,8 +29,8 @@ struct Content {
     /// From the top left.
     pixels: Vec<Pixel>,
     shader: Shader,
-    /// The file, if it shows the same as the pixels.
-    file: Option<(&'static str, Vec<u8>)>,
+    /// The JPEG file without its metadata, if it shows the same as the pixels.
+    jpeg: Option<Vec<u8>>,
 }
 
 impl Image {
@@ -52,10 +52,7 @@ impl Image {
         // Cameras save how they were held.
         let orientation = decoder.orientation()?;
         let has_profile = decoder.icc_profile()?.is_some();
-        let mut image = DynamicImage::from_decoder(decoder)?;
-        image.apply_orientation(orientation);
-
-        let size = (image.width(), image.height());
+        let size = decoder.dimensions();
         let limit = gpu.largest_side();
         if size.0.max(size.1) > limit {
             anyhow::bail!(
@@ -66,20 +63,21 @@ impl Image {
                 limit
             );
         }
+        let mut image = DynamicImage::from_decoder(decoder)?;
+        image.apply_orientation(orientation);
+        let size = (image.width(), image.height());
         let pixels = decode(image);
         let shader = gpu.build_image(size, &smaller_versions(size, &pixels))?;
-        let kind = match format {
-            Some(ImageFormat::Png) => Some("image/png"),
-            Some(ImageFormat::Jpeg) => Some("image/jpeg"),
+        let is_same = orientation == Orientation::NoTransforms && !has_profile;
+        let jpeg = match format {
+            Some(ImageFormat::Jpeg) if is_same => without_metadata(&content),
             _ => None,
         };
-        let is_same = orientation == Orientation::NoTransforms && !has_profile;
-        let file = kind.filter(|_| is_same).map(|kind| (kind, content));
         Ok(Self(Rc::new(Content {
             size,
             pixels,
             shader,
-            file,
+            jpeg,
         })))
     }
 
@@ -122,10 +120,11 @@ impl Image {
         Rc::ptr_eq(&self.0, &other.0)
     }
 
-    /// Returns the image as a file for SVG, with its type.
+    /// Returns the image as a file for SVG, with its type. It has no metadata, because people publish
+    /// these files, and photos can tell where they were taken.
     pub(crate) fn file(&self) -> Result<(&'static str, Vec<u8>)> {
-        if let Some(file) = &self.0.file {
-            return Ok(file.clone());
+        if let Some(jpeg) = &self.0.jpeg {
+            return Ok(("image/jpeg", jpeg.clone()));
         }
         let pixels = self.0.pixels.par_iter();
         let bytes: Vec<u8> = pixels
@@ -195,6 +194,48 @@ impl PlacedImage {
     }
 }
 
+/// Returns a JPEG file with only what is needed to show it. Returns nothing if the file is unusual.
+fn without_metadata(jpeg: &[u8]) -> Option<Vec<u8>> {
+    let mut clean = jpeg
+        .get(..2)
+        .filter(|start| *start == [0xff, 0xd8])?
+        .to_vec();
+    let mut place = 2;
+    loop {
+        let marker = *jpeg.get(place + 1)?;
+        if jpeg[place] != 0xff {
+            return None;
+        }
+        // The end. Some cameras add more images behind it.
+        if marker == 0xd9 {
+            clean.extend([0xff, 0xd9]);
+            return Some(clean);
+        }
+        // Bytes to fill space.
+        if marker == 0xff {
+            place += 1;
+            continue;
+        }
+        let length = u16::from_be_bytes([*jpeg.get(place + 2)?, *jpeg.get(place + 3)?]);
+        let mut end = place + 2 + usize::from(length);
+        // The pixels follow after this part, up to the next marker.
+        if marker == 0xda {
+            while !matches!(jpeg.get(end..end + 2)?, [0xff, next] if !matches!(next, 0 | 0xd0..=0xd7))
+            {
+                end += 1;
+            }
+        }
+        let part = jpeg.get(place..end)?;
+        // Programs and cameras have the markers from e0 to ef, and comments fe. The one of Adobe
+        // says how the colors are stored.
+        let is_color = marker == 0xee && part.get(4..9) == Some(b"Adobe");
+        if is_color || !matches!(marker, 0xe0..=0xef | 0xfe) {
+            clean.extend(part);
+        }
+        place = end;
+    }
+}
+
 fn decode(image: DynamicImage) -> Vec<Pixel> {
     let encoded = image.into_rgba16().into_raw();
     encoded
@@ -250,6 +291,27 @@ fn smaller_versions(size: (u32, u32), pixels: &[Pixel]) -> Vec<Vec<Pixel>> {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn jpeg_files_lose_their_metadata() {
+        let image = image::RgbImage::from_fn(40, 30, |x, y| image::Rgb([x as u8 * 6, y as u8, 90]));
+        let mut file = vec![];
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new(&mut file);
+        let secret = b"Exif: 47.37 N, 8.54 E";
+        image::ImageEncoder::set_exif_metadata(&mut encoder, secret.to_vec()).unwrap();
+        encoder.encode_image(&image).unwrap();
+        file.extend(b"another image");
+        let has = |file: &[u8], text: &[u8]| file.windows(text.len()).any(|part| part == text);
+        assert!(has(&file, secret));
+
+        let clean = without_metadata(&file).unwrap();
+        assert!(!has(&clean, secret) && !has(&clean, b"another"));
+        let open = |file: &[u8]| image::load_from_memory(file).unwrap();
+        assert_eq!(open(&clean), open(&file));
+        // A file that was cut off.
+        assert_eq!(without_metadata(&file[..file.len() / 2]), None);
+        assert_eq!(without_metadata(b""), None);
+    }
 
     #[test]
     fn smaller_versions_have_the_mean_color() {

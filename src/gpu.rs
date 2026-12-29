@@ -326,6 +326,10 @@ impl Gpu {
                     ty: BindingType::Sampler(SamplerBindingType::Filtering),
                     ..texture_entry(1, false)
                 },
+                BindGroupLayoutEntry {
+                    ty: BindingType::Sampler(SamplerBindingType::Filtering),
+                    ..texture_entry(2, false)
+                },
             ],
         });
         let paint_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
@@ -593,13 +597,16 @@ impl Gpu {
                     size,
                 );
             }
-            let sampler = self.device.create_sampler(&SamplerDescriptor {
-                label: Some("image"),
-                mag_filter: FilterMode::Linear,
-                min_filter: FilterMode::Linear,
-                mipmap_filter: MipmapFilterMode::Linear,
-                ..Default::default()
-            });
+            let sampler = |anisotropy_clamp| {
+                self.device.create_sampler(&SamplerDescriptor {
+                    label: Some("image"),
+                    mag_filter: FilterMode::Linear,
+                    min_filter: FilterMode::Linear,
+                    mipmap_filter: MipmapFilterMode::Linear,
+                    anisotropy_clamp,
+                    ..Default::default()
+                })
+            };
             self.device.create_bind_group(&BindGroupDescriptor {
                 label: Some("image"),
                 layout: &self.image_layout,
@@ -612,7 +619,12 @@ impl Gpu {
                     },
                     BindGroupEntry {
                         binding: 1,
-                        resource: BindingResource::Sampler(&sampler),
+                        resource: BindingResource::Sampler(&sampler(1)),
+                    },
+                    // For images that shrink more in one direction than in the other.
+                    BindGroupEntry {
+                        binding: 2,
+                        resource: BindingResource::Sampler(&sampler(16)),
                     },
                 ],
             })

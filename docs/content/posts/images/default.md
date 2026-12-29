@@ -57,4 +57,4 @@ At its own size, an image keeps the exact color of each pixel. For printing, cho
 
 The colors are read as sRGB. Photos with another color profile, such as Display P3, look a bit pale. Convert them to sRGB first.
 
-SVG files contain the image, so they can become large.
+SVG files contain the whole image, so they can become large. Where a photo was taken and other data from the camera are left out.

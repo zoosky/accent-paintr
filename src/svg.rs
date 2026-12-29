@@ -34,6 +34,8 @@ pub struct Svg {
     /// The images that the file has already, and how often they were placed.
     images: Vec<Image>,
     places: usize,
+    /// The last image and its place.
+    place: Option<PlacedImage>,
     /// The most bytes of paths. With `--keep-paint`, a preview could collect them for hours.
     limit: usize,
     /// Whether there were more paths than that.
@@ -67,6 +69,7 @@ impl Svg {
             gradients: 0,
             images: vec![],
             places: 0,
+            place: None,
             limit: 1_000_000_000,
             is_full: false,
             warned: false,
@@ -79,6 +82,7 @@ impl Svg {
         self.gradients = 0;
         self.images.clear();
         self.places = 0;
+        self.place = None;
         self.is_full = false;
     }
 
@@ -115,9 +119,12 @@ impl Svg {
 
     /// Adds an image at its place. Each image is stored once.
     fn add_image(&mut self, placed: &PlacedImage) -> Result<()> {
-        if self.is_full {
+        let is_same =
+            |last: &PlacedImage| last.image.is_same(&placed.image) && last.rect == placed.rect;
+        if self.is_full || self.place.as_ref().is_some_and(is_same) {
             return Ok(());
         }
+        self.place = Some(placed.clone());
         let known = self.images.iter().position(|i| i.is_same(&placed.image));
         let (width, height) = placed.image.size();
         let index = match known {
