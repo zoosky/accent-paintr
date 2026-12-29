@@ -2,7 +2,7 @@
 title: "Paper sizes and DPI"
 uid: 01a2bf4e-2364-73d7-b678-c5420ad2f542
 alias: f005
-state: "proposed"
+state: "done"
 priority: "high"
 complexity: "medium"
 epic: "e003"
@@ -11,12 +11,12 @@ lead: "Export for a print size without calculating the scale."
 dependencies: []
 acceptance:
   - text: "--size A3 --dpi 300 gives 3508 by 4961 pixels for a world with matching proportions"
-    done: false
+    done: true
   - text: "A world with other proportions gives a clear message"
-    done: false
+    done: true
   - text: "Image programs show the right size in cm"
-    done: false
-file_refs: ["src/lib.rs"]
+    done: true
+file_refs: ["src/paper.rs", "src/lib.rs", "src/render.rs"]
 related: ["f007"]
 ---
 
@@ -43,6 +43,6 @@ Out of scope:
 
 Work out the scale from the paper size and the size of the world. If the proportions differ, stop with a message that names both.
 
-## Open Questions
+A paper size does not set the width and height of the world, because that would change the composition. The message names a height that fits.
 
-- Should a paper size also set the width and height of the world?
+The paper turns with the painting, and differences of up to 0.2 percent are accepted, so that whole numbers such as 512 by 724 work for A3.

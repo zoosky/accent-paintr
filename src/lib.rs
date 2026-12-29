@@ -8,6 +8,7 @@
 mod gpu;
 mod multisample;
 mod noise_traits;
+mod paper;
 mod preview;
 mod raster;
 mod render;
@@ -44,6 +45,7 @@ pub mod prelude {
 
 pub use self::{
     gpu::{Gpu, Shader},
+    paper::PaperSize,
     render::Context,
     shaders::ShaderProgram,
 };
@@ -115,6 +117,18 @@ pub struct Options {
     /// Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png
     #[structopt(short = "o", long = "output", parse(from_os_str))]
     pub output: Option<PathBuf>,
+
+    /// The size for printing, instead of a scale: A0 to A6, letter, legal, tabloid, or a size such as
+    /// 300x400mm, 30x40cm or 12x16in.
+    ///
+    /// The paper is turned to match the painting. If its proportions are different, there is an error.
+    #[structopt(long = "size", conflicts_with = "scale")]
+    pub size: Option<PaperSize>,
+
+    /// The dots per inch for printing. PNG files store it, so that other programs show the size on
+    /// paper. With a paper size, it is 300 if it is not set, and also sets the number of pixels.
+    #[structopt(long = "dpi")]
+    pub dpi: Option<f64>,
 }
 
 /// The world in which the painting takes place.
@@ -214,12 +228,23 @@ where
     if options.output.is_some() {
         options.world.frames.get_or_insert(1);
     }
+    if let Some(dpi) = options.dpi
+        && !(dpi.is_finite() && dpi > 0.)
+    {
+        failure::bail!("--dpi must be above 0, but it is {}", dpi);
+    }
+    let (output_width, output_height) = if let Some(size) = options.size {
+        let dpi = *options.dpi.get_or_insert(paper::DEFAULT_DPI);
+        let (output, scale) = size.output(&options.world, dpi)?;
+        options.world.scale = scale;
+        output
+    } else {
+        (
+            (options.world.width * options.world.scale) as u32,
+            (options.world.height * options.world.scale) as u32,
+        )
+    };
     let options = options;
-
-    let (output_width, output_height) = (
-        (options.world.width * options.world.scale) as u32,
-        (options.world.height * options.world.scale) as u32,
-    );
 
     let number_width = options
         .world

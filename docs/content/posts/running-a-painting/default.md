@@ -80,9 +80,23 @@ Pick one, and paint it again with its `--seed`.
 cargo run --release -- --scale 8 --frames 1 --output print
 ```
 
-For print, divide the pixels by the resolution of the printer: at 300 dots per inch, this image is about 13.6 by 17.3 inches (35 by 44 cm). How far you can go depends on the largest texture and the memory of your graphics card.
+How far you can go depends on the largest texture and the memory of your graphics card.
 
 Change the scale, not the width and height, to get a larger version of the same picture. If you use [custom shaders](/posts/custom-shaders), they have to take the scale into account.
+
+### Printing
+
+`--size` works out the scale for a paper size. This saves an A3 picture with 3508 by 4961 pixels:
+
+```bash
+cargo run --release -- --height 724 --size A3 --dpi 300 --output print
+```
+
+The sizes A0 to A6, `letter`, `legal` and `tabloid` have names. For others, give the width and height in mm, cm or inches, such as `30x40cm`. The paper is turned to match a painting that is wider than high.
+
+The painting needs the proportions of the paper, because `--size` never changes the composition. The default world of 512 by 650 does not fit on A3, so the command above sets the height. If the proportions are wrong, the error message tells you a height that fits.
+
+`--dpi` is the number of dots per inch, and 300 if you leave it out. The PNG file stores it, so that other programs show the size on paper. You can also use it with `--scale` or alone, where it does not change the number of pixels.
 
 ### Making a Video
 
@@ -129,6 +143,9 @@ OPTIONS:
     -d, --delay <delay>                    
             The number of frames to delay saving to file. For example, if delay=100, 100 frames will be rendered
             silently and then the 101st and those after it will be saved to file [default: 0]
+        --dpi <dpi>                        
+            The dots per inch for printing. PNG files store it, so that other programs show the size on paper. With a
+            paper size, it is 300 if it is not set, and also sets the number of pixels
     -r, --frames_per_second <framerate>    
             The number of frames (to try) to render per second [default: 24]
 
@@ -155,6 +172,11 @@ OPTIONS:
     -e, --seed <seed>                      
             The RNG seed for this painting [default: 0]
 
+        --size <size>                      
+            The size for printing, instead of a scale: A0 to A6, letter, legal, tabloid, or a size such as 300x400mm,
+            30x40cm or 12x16in.
+            
+            The paper is turned to match the painting. If its proportions are different, there is an error.
     -w, --width <width>                    
             The width in coordinate space of the painting.
             

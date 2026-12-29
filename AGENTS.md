@@ -27,6 +27,7 @@ src/                    library source
   gpu.rs                GPU handle, headless + windowed contexts, rendering
   multisample.rs        multisampled textures, without the glium call macOS lacks
   render.rs             Renderer — frames, file/screen strategies
+  paper.rs              paper sizes and dots per inch for printing
   preview.rs            keys and seeds of the preview window
   shaders.rs            ShaderProgram — live-reloading GLSL
   uniforms.rs           OwnedUniforms — derive-based GLSL uniform interface

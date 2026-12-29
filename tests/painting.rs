@@ -253,6 +253,42 @@ fn bad_input_gives_an_error(output: &Path) {
     );
 }
 
+fn paper_sizes_are_saved(output: &Path) {
+    // 64 by 64 dots of a 32nd of an inch.
+    let file = &save(output, "half", &["--size", "2x2in", "--dpi", "32"])[0];
+    assert_eq!(image::open(file).unwrap().dimensions(), (64, 64));
+    let file = &save(output, "half", &["--size", "50.8x50.8mm"])[0];
+    assert_eq!(image::open(file).unwrap().dimensions(), (600, 600));
+    let resolution = |file: &Path| {
+        let png = fs::read(file).unwrap();
+        let start = png.windows(4).position(|name| name == b"pHYs")? + 4;
+        Some(png[start..start + 9].to_vec())
+    };
+    // 300 dpi are 11811 dots per meter, in both directions.
+    assert_eq!(resolution(file).unwrap(), [0, 0, 46, 35, 0, 0, 46, 35, 1]);
+    // The painting fills the picture up to its edges.
+    let image = image::open(file).unwrap();
+    assert!(image.pixels().all(|(_, _, pixel)| pixel.0[3] == 128));
+
+    // A resolution alone does not change the pixels.
+    let file = &save(output, "half", &["--dpi", "300", "--scale", "2"])[0];
+    assert_eq!(image::open(file).unwrap().dimensions(), (128, 128));
+    assert!(resolution(file).is_some());
+    let file = &save(output, "half", &[])[0];
+    assert_eq!(resolution(file), None);
+}
+
+fn wrong_paper_sizes_give_an_error(output: &Path) {
+    let output = output.to_str().unwrap();
+    let fails = |args: &[&str], text| {
+        fails_with("half", &[&["--output", output], args].concat(), text);
+    };
+    fails(&["--size", "A4"], "210 by 297 mm");
+    fails(&["--size", "A33"], "30x40cm");
+    fails(&["--size", "2x2in", "--scale", "2"], "cannot be used with");
+    fails(&["--dpi", "0"], "--dpi must be above 0");
+}
+
 fn seeds_do_not_repeat_at_the_end(output: &Path) {
     let output = output.to_str().unwrap();
     let last = u64::MAX.to_string();
@@ -277,7 +313,7 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 11] = [
+    let tests: [(&str, Test); 13] = [
         ("dark_tones_are_smooth", dark_tones_are_smooth),
         ("transparency_is_saved", transparency_is_saved),
         ("default_lines_scale", default_lines_scale),
@@ -297,6 +333,11 @@ fn main() -> Result<()> {
             one_frame_is_saved_by_default,
         ),
         ("bad_input_gives_an_error", bad_input_gives_an_error),
+        ("paper_sizes_are_saved", paper_sizes_are_saved),
+        (
+            "wrong_paper_sizes_give_an_error",
+            wrong_paper_sizes_give_an_error,
+        ),
         (
             "seeds_do_not_repeat_at_the_end",
             seeds_do_not_repeat_at_the_end,

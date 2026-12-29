@@ -14,11 +14,11 @@ use glium::{
     texture::{Dimensions, MipmapsOption, texture2d_multisample::Texture2dMultisample},
 };
 use glutin::platform::run_return::EventLoopExtRunReturn;
-use image::{ColorType, png::PNGEncoder};
 use palette::{
     Component,
     encoding::{TransferFn, srgb::Srgb},
 };
+use png::{BitDepth, ColorType, Encoder, PixelDimensions, Unit};
 use rand::rngs::StdRng;
 use rayon::prelude::*;
 use std::{
@@ -83,6 +83,16 @@ fn encode_pixel([red, green, blue, alpha]: [f32; 4]) -> [u8; 4] {
         <Srgb as TransferFn>::from_linear(limit(channel / alpha)).convert()
     };
     [encode(red), encode(green), encode(blue), alpha.convert()]
+}
+
+/// PNG files store pixels per meter.
+fn pixel_dimensions(dpi: f64) -> PixelDimensions {
+    let pixels = (dpi / 0.0254).round() as u32;
+    PixelDimensions {
+        xppu: pixels,
+        yppu: pixels,
+        unit: Unit::Meter,
+    }
 }
 
 /// Returns how long to wait before the next frame, and moves `next_frame` on by one frame.
@@ -324,8 +334,7 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         Ok(preview::write_new_file(&folder, seed, frame, &png)?)
     }
 
-    /// Returns a painted buffer as a PNG file. It is not written to disk directly, because the
-    /// encoder ignores errors at the end of the file.
+    /// Returns a painted buffer as a PNG file.
     fn encode(&self, buffer: &Texture2dMultisample) -> Result<Vec<u8>> {
         let raw = self.gpu.read_to_ram(buffer)?;
         let pixels: Vec<u8> = raw
@@ -334,7 +343,13 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
             .flat_map_iter(|p| encode_pixel([p[0], p[1], p[2], p[3]]))
             .collect();
         let mut png = vec![];
-        PNGEncoder::new(&mut png).encode(&pixels, raw.width, raw.height, ColorType::RGBA(8))?;
+        let mut encoder = Encoder::new(&mut png, raw.width, raw.height);
+        encoder.set_color(ColorType::Rgba);
+        encoder.set_depth(BitDepth::Eight);
+        encoder.set_pixel_dims(self.options.dpi.map(pixel_dimensions));
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&pixels)?;
+        writer.finish()?;
         Ok(png)
     }
 
