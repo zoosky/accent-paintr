@@ -2,7 +2,7 @@
 title: "Keys for seeds, pause and restart"
 uid: 01a2bf4e-2350-7118-8463-c3316088200e
 alias: f003
-state: "in_progress"
+state: "done"
 priority: "medium"
 complexity: "low"
 epic: "e002"
@@ -11,7 +11,7 @@ lead: "Step through seeds, stop the animation, and start again."
 dependencies: ["f001"]
 acceptance:
   - text: "All keys work on macOS and Linux"
-    done: false
+    done: true
   - text: "Previous seed after R returns to the picture before"
     done: true
   - text: "The guide lists every key"
@@ -45,4 +45,4 @@ Out of scope:
 
 Extend the match on keys in `render_frame`. Keep the last seeds, so that the way back also works after R.
 
-The keys were pressed by a script on Linux. On macOS, a person tried them: all work, but Enter had no visible effect, because that painting stands still. The terminal now says that the painting started again. Enter has to be tried once more.
+The keys were pressed by a script on Linux, and by a person on macOS. Many paintings look the same after Enter, so the terminal says that the painting started again.

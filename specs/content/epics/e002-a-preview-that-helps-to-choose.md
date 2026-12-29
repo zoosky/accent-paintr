@@ -2,7 +2,7 @@
 title: "A preview that helps to choose"
 uid: 01a2bf4e-2299-7653-a620-3776c439f537
 alias: e002
-state: "in_progress"
+state: "done"
 date: 2026-12-29
 lead: "Find a picture you like in the window, and keep it."
 related: ["f001", "f002", "f003", "f004"]
