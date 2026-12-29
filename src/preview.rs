@@ -6,7 +6,8 @@ use glium::glutin::event::{
 use rand::random;
 use std::{
     collections::HashSet,
-    io::Write,
+    fs::File,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
@@ -17,16 +18,35 @@ Keys: Left and Right for the previous and next seed, R for a random seed,
 
 /// Prints a line in the terminal. It does not matter if nobody reads it.
 pub fn tell(line: &str) {
-    let _ = writeln!(std::io::stdout(), "{}", line);
+    let _ = writeln!(io::stdout(), "{}", line);
 }
 
-/// Returns a file in the folder that does not exist yet, named after the seed and the frame.
-pub fn free_file(folder: &Path, seed: u64, frame: usize) -> PathBuf {
-    let name = format!("{}_{}", seed, frame);
-    std::iter::once(folder.join(format!("{}.png", name)))
-        .chain((2..).map(|n| folder.join(format!("{}_{}.png", name, n))))
-        .find(|file| !file.exists())
-        .expect("the numbers do not end")
+/// Writes a file named after the seed and the frame, and returns its path. It never replaces a file,
+/// but adds a number to the name instead.
+pub fn write_new_file(
+    folder: &Path,
+    seed: u64,
+    frame: usize,
+    content: &[u8],
+) -> io::Result<PathBuf> {
+    let mut path = folder.join(format!("{}_{}.png", seed, frame));
+    for number in 2.. {
+        match File::options().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                if let Err(e) = file.write_all(content) {
+                    // Part of a picture is of no use.
+                    let _ = std::fs::remove_file(&path);
+                    return Err(e);
+                }
+                break;
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                path = folder.join(format!("{}_{}_{}.png", seed, frame, number));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(path)
 }
 
 /// Something that a person asks for with a key.
@@ -214,11 +234,13 @@ mod test {
             std::env::temp_dir().join(format!("accent-paintr-free-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         for name in ["7_12.png", "7_12_2.png", "7_12_3.png"] {
-            let file = free_file(&folder, 7, 12);
+            let file = write_new_file(&folder, 7, 12, name.as_bytes()).unwrap();
             assert_eq!(file, folder.join(name));
-            std::fs::write(file, "").unwrap();
         }
+        let first = std::fs::read_to_string(folder.join("7_12.png")).unwrap();
+        assert_eq!(first, "7_12.png");
         std::fs::remove_dir_all(&folder).unwrap();
+        assert!(write_new_file(&folder, 7, 12, b"").is_err());
     }
 
     #[test]

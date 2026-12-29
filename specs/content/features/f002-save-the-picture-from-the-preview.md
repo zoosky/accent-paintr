@@ -44,7 +44,7 @@ Out of scope:
 
 ## Design
 
-Draw the shapes of the frame again into a texture of export size, because the preview texture has the size of the window. The painting function does not run again, so random numbers and the painting's own state do not matter. With `--keep-paint`, the preview keeps a second texture in export size. The preview reads its colors differently, so share the conversion from b001.
+Draw the shapes of the frame again into a texture of export size, because the preview texture has the size of the window. The painting function does not run again, so random numbers and the painting's own state do not matter. With `--keep-paint`, the preview paints in export size and scales the picture for the window, because older paint cannot be drawn again. The preview reads its colors differently, so share the conversion from b001.
 
 ## Answered Questions
 

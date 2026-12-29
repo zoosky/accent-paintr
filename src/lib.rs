@@ -250,11 +250,14 @@ where
     } else {
         let (gpu, events_loop, (screen_width, screen_height)) =
             Gpu::with_window(output_width, output_height)?;
-        let buffer = gpu.build_texture(screen_width, screen_height)?;
-        let output_buffer = if options.keep_paint {
-            Some(gpu.build_texture(output_width, output_height)?)
+        let window_buffer = || gpu.build_texture(screen_width, screen_height);
+        let buffer = if options.keep_paint {
+            // Paint from earlier frames cannot be painted again for saving, so it is kept in the
+            // size of the output. If that is too large, only saving does not work.
+            gpu.build_texture(output_width, output_height)
+                .or_else(|_| window_buffer())?
         } else {
-            None
+            window_buffer()?
         };
 
         let frame_time = Duration::from_secs_f64(1. / options.world.framerate as f64);
@@ -268,7 +271,6 @@ where
             RenderStrategy::Screen {
                 events_loop,
                 keys: Default::default(),
-                output_buffer,
                 frame_time,
                 buffer,
                 texture_program,

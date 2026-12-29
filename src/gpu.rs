@@ -135,7 +135,6 @@ pub struct Gpu {
     pub(crate) ctx: Rc<dyn FacadeExt>,
     program: Rc<Program>,
     multisample: MultisampleFns,
-    height_sign: f32,
 }
 
 struct GpuCommand<'a, S> {
@@ -176,7 +175,6 @@ impl Gpu {
                 program,
                 ctx,
                 multisample,
-                height_sign: 1.,
             },
             events_loop,
         ))
@@ -216,7 +214,6 @@ impl Gpu {
                 program,
                 ctx,
                 multisample,
-                height_sign: -1.,
             },
             events_loop,
             dimensions,
@@ -225,15 +222,6 @@ impl Gpu {
 
     pub(crate) fn get_frame(&self) -> Option<Frame> {
         self.ctx.get_frame()
-    }
-
-    /// Returns a handle that paints for a file, where the first row is the top one. In a window it is
-    /// the bottom one.
-    pub(crate) fn for_files(&self) -> Self {
-        Self {
-            height_sign: 1.,
-            ..self.clone()
-        }
     }
 
     /// Shows the seed in the title of the window, if there is one.
@@ -337,7 +325,8 @@ impl Gpu {
             );
             first.uniforms.push(
                 String::from("_accent_paintr_height_sign"),
-                UniformValue::Float(self.height_sign),
+                // Files start with the top row, and the preview turns the picture around.
+                UniformValue::Float(1.),
             );
 
             let (_, cpu_vertices, cpu_indices) = batch

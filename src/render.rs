@@ -14,7 +14,7 @@ use glium::{
     texture::{Dimensions, MipmapsOption, texture2d_multisample::Texture2dMultisample},
 };
 use glutin::platform::run_return::EventLoopExtRunReturn;
-use image::{ImageBuffer, Rgba};
+use image::{ColorType, png::PNGEncoder};
 use palette::{
     Component,
     encoding::{TransferFn, srgb::Srgb},
@@ -22,7 +22,7 @@ use palette::{
 use rand::rngs::StdRng;
 use rayon::prelude::*;
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -49,12 +49,6 @@ pub struct RenderReport {
     pub rebuild: Vec<Action>,
 }
 
-#[derive(Debug)]
-struct FrameUpdates {
-    actions: Vec<Action>,
-    frame_time: Option<Duration>,
-}
-
 #[allow(
     clippy::large_enum_variant,
     reason = "there is one per run, so its size on Linux does not matter"
@@ -66,9 +60,8 @@ pub enum RenderStrategy<F1, F2> {
         keys: Keys,
         frame_time: Duration,
         texture_program: Rc<Program>,
+        /// Has the size of the window, or of the output with `keep_paint`.
         buffer: Texture2dMultisample,
-        /// With `keep_paint`, the same paint in the size of the output, for saving.
-        output_buffer: Option<Texture2dMultisample>,
     },
     File {
         output_path: F2,
@@ -121,6 +114,7 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         let default_shader = self.gpu.default_shader();
 
         let mut next_frame = None;
+        let mut shown: Option<(usize, Canvas)> = None;
         let end_frame = self.options.world.frames.map(|f| f + self.options.delay);
         for frame in std::iter::successors(Some(0), move |last| {
             if let Some(end_frame) = end_frame {
@@ -146,57 +140,89 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
                 &mut canvas,
             );
 
-            let mut updates = self.render_frame(self.options.world.seed, frame, &canvas)?;
-            let mut paused = false;
-            loop {
-                if updates.actions.contains(&Action::Save) {
-                    // The preview goes on if the folder is read-only or the picture is too large.
-                    match self.save_preview(frame, &canvas) {
-                        Ok(file) => preview::tell(&format!("saved {}", file.display())),
-                        Err(e) => eprintln!("could not save the picture: {}", e),
-                    }
+            // Until the new frame is drawn, the window shows the one before, and keys are meant for
+            // that one.
+            if let Some((frame, canvas)) = &shown {
+                let actions = self.read_actions();
+                if let Some(report) = self.react(actions, *frame, canvas, &mut next_frame)? {
+                    return Ok(report);
                 }
-                if updates.actions.contains(&Action::Quit) {
-                    return Ok(RenderReport {
-                        explicit_quit: true,
-                        rebuild: vec![],
-                    });
-                }
-                let (pauses, rebuild): (Vec<_>, Vec<_>) = updates
-                    .actions
-                    .into_iter()
-                    .filter(|action| *action != Action::Save)
-                    .partition(|action| *action == Action::Pause);
-                if !rebuild.is_empty() {
-                    return Ok(RenderReport {
-                        explicit_quit: false,
-                        rebuild,
-                    });
-                }
-                if pauses.len() % 2 == 1 {
-                    paused = !paused;
-                    self.gpu.show_seed(self.options.world.seed, paused);
-                }
-
-                if let Some(frame_time) = updates.frame_time {
-                    let now = Instant::now();
-                    let next_frame = next_frame.get_or_insert(now + frame_time);
-                    std::thread::sleep(wait_for_frame(next_frame, now, frame_time));
-                }
-
-                if !paused {
-                    break;
-                }
-                // Other windows may have covered this one.
-                self.show()?;
-                updates.actions = self.read_actions();
             }
+
+            self.render_frame(self.options.world.seed, frame, &canvas)?;
+
+            // The first call also lets the system draw the window.
+            let mut actions = self.read_actions();
+            self.wait(&mut next_frame);
+            actions.extend(self.read_actions());
+            if let Some(report) = self.react(actions, frame, &canvas, &mut next_frame)? {
+                return Ok(report);
+            }
+            shown = Some((frame, canvas));
         }
 
         Ok(RenderReport {
             explicit_quit: false,
             rebuild: vec![],
         })
+    }
+
+    /// Does what the person asked for while this frame was in the window. Returns a report if the
+    /// painting has to end or to be set up again.
+    fn react(
+        &mut self,
+        mut actions: Vec<Action>,
+        frame: usize,
+        canvas: &Canvas,
+        next_frame: &mut Option<Instant>,
+    ) -> Result<Option<RenderReport>> {
+        let mut paused = false;
+        loop {
+            if actions.contains(&Action::Save) {
+                // The preview goes on if the folder is read-only or the picture is too large.
+                match self.save_preview(frame, canvas) {
+                    Ok(file) => preview::tell(&format!("saved {}", file.display())),
+                    Err(e) => eprintln!("could not save the picture: {}", e),
+                }
+            }
+            if actions.contains(&Action::Quit) {
+                return Ok(Some(RenderReport {
+                    explicit_quit: true,
+                    rebuild: vec![],
+                }));
+            }
+            let (pauses, rebuild): (Vec<_>, Vec<_>) = actions
+                .into_iter()
+                .filter(|action| *action != Action::Save)
+                .partition(|action| *action == Action::Pause);
+            if !rebuild.is_empty() {
+                return Ok(Some(RenderReport {
+                    explicit_quit: false,
+                    rebuild,
+                }));
+            }
+            if pauses.len() % 2 == 1 {
+                paused = !paused;
+                self.gpu.show_seed(self.options.world.seed, paused);
+            }
+            if !paused {
+                return Ok(None);
+            }
+
+            self.wait(next_frame);
+            // Other windows may have covered this one.
+            self.show()?;
+            actions = self.read_actions();
+        }
+    }
+
+    /// Waits until it is time for the next frame of the preview.
+    fn wait(&self, next_frame: &mut Option<Instant>) {
+        if let RenderStrategy::Screen { frame_time, .. } = &*self.strategy {
+            let now = Instant::now();
+            let next_frame = next_frame.get_or_insert(now + *frame_time);
+            std::thread::sleep(wait_for_frame(next_frame, now, *frame_time));
+        }
     }
 
     /// Shows the last painted frame in the window, if there is one.
@@ -215,12 +241,19 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         struct QuadUniforms {
             texture_in: Texture2dMultisample,
             samples: i32,
+            window_width: f32,
+            window_height: f32,
         }
+
+        let mut frame = get_frame();
+        let (window_width, window_height) = frame.get_dimensions();
 
         let shader = self.gpu.build_shader(
             texture_program.clone(),
             QuadUniforms {
                 samples: buffer.samples() as i32,
+                window_width: window_width as f32,
+                window_height: window_height as f32,
                 texture_in: unsafe {
                     // Create a weak reference to the intermediate buffer, which we will draw
                     // to the frame buffer with a quad.
@@ -242,7 +275,6 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         let mut quad_canvas = Canvas::new(shader.clone(), self.options.world.scale);
         quad_canvas.paint(Filled(self.options.world));
 
-        let mut frame = get_frame();
         let rendered = self.gpu.render(
             self.output_width,
             self.output_height,
@@ -256,43 +288,43 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
 
     /// Saves the frame in the window as it would be exported, and returns the file.
     fn save_preview(&self, frame: usize, canvas: &Canvas) -> Result<PathBuf> {
-        let folder = std::env::current_dir()?;
-        let file = preview::free_file(&folder, self.options.world.seed, frame);
-        if let RenderStrategy::Screen {
-            output_buffer: Some(buffer),
-            ..
-        } = &*self.strategy
-        {
-            self.save(buffer, &file)?;
+        let (RenderStrategy::Screen { buffer, .. } | RenderStrategy::File { buffer, .. }) =
+            &*self.strategy;
+        let png = if buffer.dimensions() == (self.output_width, self.output_height) {
+            self.encode(buffer)?
+        } else if self.options.keep_paint {
+            // The canvas has only the paint of this frame.
+            failure::bail!("the picture is too large for the graphics card");
         } else {
             let buffer = self
                 .gpu
                 .build_texture(self.output_width, self.output_height)?;
             buffer.as_surface().clear_color(0., 0., 0., 0.);
-            self.gpu.for_files().render(
+            self.gpu.render(
                 self.output_width,
                 self.output_height,
                 canvas.elements(),
                 &mut buffer.as_surface(),
             )?;
-            self.save(&buffer, &file)?;
-        }
-        Ok(file)
+            self.encode(&buffer)?
+        };
+        let folder = std::env::current_dir()?;
+        let seed = self.options.world.seed;
+        Ok(preview::write_new_file(&folder, seed, frame, &png)?)
     }
 
-    /// Saves a painted buffer as a PNG file.
-    fn save(&self, buffer: &Texture2dMultisample, file: &Path) -> Result<()> {
+    /// Returns a painted buffer as a PNG file. It is not written to disk directly, because the
+    /// encoder ignores errors at the end of the file.
+    fn encode(&self, buffer: &Texture2dMultisample) -> Result<Vec<u8>> {
         let raw = self.gpu.read_to_ram(buffer)?;
-        let image: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_raw(
-            self.output_width,
-            self.output_height,
-            raw.data
-                .par_chunks(4)
-                .flat_map_iter(|p| encode_pixel([p[0], p[1], p[2], p[3]]))
-                .collect(),
-        )
-        .expect("four channels for each pixel");
-        Ok(image.save(file)?)
+        let pixels: Vec<u8> = raw
+            .data
+            .par_chunks(4)
+            .flat_map_iter(|p| encode_pixel([p[0], p[1], p[2], p[3]]))
+            .collect();
+        let mut png = vec![];
+        PNGEncoder::new(&mut png).encode(&pixels, raw.width, raw.height, ColorType::RGBA(8))?;
+        Ok(png)
     }
 
     /// Returns what the person asked for since the last call.
@@ -319,74 +351,31 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         current_seed: u64,
         frame_number: usize,
         canvas: &Canvas,
-    ) -> Result<FrameUpdates> {
+    ) -> Result<()> {
         canvas.check()?;
 
+        let (RenderStrategy::Screen { buffer, .. } | RenderStrategy::File { buffer, .. }) =
+            &*self.strategy;
         // Every seed starts with frame 0, so its paint never mixes with that of another seed.
         if frame_number == 0 || !self.options.keep_paint {
-            let (buffer, output_buffer) = match &*self.strategy {
-                RenderStrategy::Screen {
-                    buffer,
-                    output_buffer,
-                    ..
-                } => (buffer, output_buffer.as_ref()),
-                RenderStrategy::File { buffer, .. } => (buffer, None),
-            };
-            for buffer in std::iter::once(buffer).chain(output_buffer) {
-                buffer.as_surface().clear_color(0., 0., 0., 0.);
-            }
+            buffer.as_surface().clear_color(0., 0., 0., 0.);
         }
+        self.gpu.render(
+            self.output_width,
+            self.output_height,
+            canvas.elements(),
+            &mut buffer.as_surface(),
+        )?;
 
-        match &*self.strategy {
-            RenderStrategy::Screen {
-                buffer,
-                output_buffer,
-                frame_time,
-                ..
-            } => {
-                self.gpu.render(
-                    self.output_width,
-                    self.output_height,
-                    canvas.elements(),
-                    &mut buffer.as_surface(),
-                )?;
-                if let Some(output_buffer) = output_buffer {
-                    self.gpu.for_files().render(
-                        self.output_width,
-                        self.output_height,
-                        canvas.elements(),
-                        &mut output_buffer.as_surface(),
-                    )?;
-                }
-                let frame_time = *frame_time;
-                self.show()?;
-
-                Ok(FrameUpdates {
-                    actions: self.read_actions(),
-                    frame_time: Some(frame_time),
-                })
-            }
-            RenderStrategy::File {
-                output_path,
-                buffer,
-            } => {
-                self.gpu.render(
-                    self.output_width,
-                    self.output_height,
-                    canvas.elements(),
-                    &mut buffer.as_surface(),
-                )?;
-
-                if frame_number > self.options.delay {
-                    self.save(buffer, &output_path(frame_number, current_seed))?;
-                }
-
-                Ok(FrameUpdates {
-                    actions: vec![],
-                    frame_time: None,
-                })
-            }
+        if let RenderStrategy::File { output_path, .. } = &*self.strategy
+            && frame_number > self.options.delay
+        {
+            std::fs::write(
+                output_path(frame_number, current_seed),
+                self.encode(buffer)?,
+            )?;
         }
+        self.show()
     }
 }
 
