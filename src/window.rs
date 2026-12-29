@@ -21,7 +21,7 @@ use wgpu::{
 };
 use winit::{
     application::ApplicationHandler,
-    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
+    dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Position, Size},
     event::WindowEvent,
     event_loop::{ActiveEventLoop, EventLoop},
     monitor::MonitorHandle,
@@ -42,11 +42,28 @@ fn shrink_to_monitor(picture: (u32, u32), monitor: &MonitorHandle) -> Option<(u3
     (picture.0 > space.0 || picture.1 > space.1).then(|| fit(picture, space))
 }
 
+/// Whether windows are placed in units that do not depend on the resolution of a monitor. Only X11
+/// uses pixels. Wayland does not tell the position.
+fn uses_logical_units(has_position: bool) -> bool {
+    cfg!(target_os = "macos") || !has_position
+}
+
+fn to_position((x, y): (f64, f64), old: &WindowState) -> Position {
+    match uses_logical_units(old.position.is_some()) {
+        true => LogicalPosition::new(x, y).into(),
+        false => PhysicalPosition::new(x as i32, y as i32).into(),
+    }
+}
+
 /// Opens the window, and collects what the person asks for.
 struct Events {
     picture: (u32, u32),
     /// The window that this one replaces.
     old: Option<WindowState>,
+    /// When the window was opened, and whether it got the focus although the old one had none. Then a
+    /// person is writing in another program, and does not mean the keys for this one.
+    opened: Instant,
+    is_unasked: bool,
     window: Option<Result<Arc<Window>>>,
     keys: Keys,
     actions: Vec<Action>,
@@ -60,12 +77,16 @@ impl Events {
         };
         // Writing in another program has to go on.
         let mut attributes = attributes.with_active(old.has_focus);
-        let position = old.position.map(|(x, y)| PhysicalPosition::new(x, y));
+        let position = old.position.map(|position| to_position(position, old));
         if let Some(position) = position {
             attributes = attributes.with_position(position);
         }
         let window = if old.picture == self.picture {
-            let size = PhysicalSize::new(old.size.0, old.size.1);
+            let (width, height) = old.size;
+            let size: Size = match uses_logical_units(old.position.is_some()) {
+                true => LogicalSize::new(width, height).into(),
+                false => PhysicalSize::new(width as u32, height as u32).into(),
+            };
             Arc::new(event_loop.create_window(attributes.with_inner_size(size))?)
         } else {
             self.open_new(event_loop, attributes)?
@@ -110,7 +131,18 @@ impl ApplicationHandler for Events {
     }
 
     fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        self.actions.extend(self.keys.read(&event));
+        match event {
+            WindowEvent::Focused(true) => {
+                self.is_unasked = self.old.is_some_and(|old| !old.has_focus)
+                    && self.opened.elapsed() < Duration::from_secs(1);
+            }
+            WindowEvent::Focused(false) | WindowEvent::MouseInput { .. } => self.is_unasked = false,
+            _ => {}
+        }
+        let action = self.keys.read(&event);
+        let is_key = matches!(event, WindowEvent::KeyboardInput { .. });
+        self.actions
+            .extend(action.filter(|_| !(is_key && self.is_unasked)));
     }
 }
 
@@ -139,6 +171,8 @@ impl PreviewWindow {
         let mut events = Events {
             picture: (width, height),
             old,
+            opened: Instant::now(),
+            is_unasked: false,
             window: None,
             keys: Keys::default(),
             actions: vec![],
@@ -154,6 +188,7 @@ impl PreviewWindow {
                 None => {}
             }
         };
+        events.opened = Instant::now();
         // Otherwise the next event could open a second one.
         events.window = Some(Ok(window.clone()));
 
@@ -227,10 +262,19 @@ impl PreviewWindow {
 
     /// Returns what a new window needs to replace this one.
     pub fn state(&self, picture: (u32, u32)) -> WindowState {
+        let position = self.window.outer_position().ok();
+        let scale = match uses_logical_units(position.is_some()) {
+            true => self.window.scale_factor(),
+            false => 1.,
+        };
+        let size = self.window.inner_size();
         WindowState {
             picture,
-            size: self.size(),
-            position: self.window.outer_position().ok().map(Into::into),
+            size: (
+                f64::from(size.width) / scale,
+                f64::from(size.height) / scale,
+            ),
+            position: position.map(|p| (f64::from(p.x) / scale, f64::from(p.y) / scale)),
             has_focus: self.window.has_focus(),
         }
     }

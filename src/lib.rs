@@ -87,7 +87,11 @@ use lyon_path::math::Point;
 use progress::Progress;
 use render::*;
 use settings::Commit;
-use std::{path::PathBuf, time::Duration};
+use std::{
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::PathBuf,
+    time::Duration,
+};
 use svg::Svg;
 use video::Video;
 use watch::{State, Watcher};
@@ -354,11 +358,11 @@ where
         Some(_) => options.world.frames.or(Some(1)),
         None => options.world.frames,
     };
-    let watcher = match options.watch && options.output.is_none() {
-        true => Some(Watcher::start()?),
-        false => None,
-    };
-    let resumed = watcher.as_ref().and_then(|_| State::resume());
+    let is_watched = options.watch && options.output.is_none();
+    let resumed = State::resume().filter(|_| is_watched);
+    let watcher = is_watched
+        .then(|| Watcher::start(resumed.is_some()))
+        .transpose()?;
     let commit = Commit::find();
     let number_width = frames.unwrap_or(0).to_string().chars().count();
 
@@ -470,37 +474,58 @@ where
             seed: current_seed,
             ..options.world
         };
-        let mut paint_fn = f(gpu.clone(), world, &mut rng)?;
+        let mut run = || -> Result<RenderReport> {
+            let mut paint_fn = f(gpu.clone(), world, &mut rng)?;
 
-        let mut renderer = Renderer {
-            strategy: &mut strategy,
-            gpu: &gpu,
-            options: Options {
-                world,
-                ..options.clone()
-            },
-            frames: match (options.brainstorm, options.output.as_ref()) {
-                (true, Some(_)) => Some(1),
-                _ => frames,
-            },
-            commit: commit.as_ref(),
-            progress: &mut progress,
-            svg: &mut svg,
-            video: &mut video,
-            watcher: watcher.as_ref(),
-            rng: &mut rng,
-            output_width,
-            output_height,
+            let mut renderer = Renderer {
+                strategy: &mut strategy,
+                gpu: &gpu,
+                options: Options {
+                    world,
+                    ..options.clone()
+                },
+                frames: match (options.brainstorm, options.output.as_ref()) {
+                    (true, Some(_)) => Some(1),
+                    _ => frames,
+                },
+                commit: commit.as_ref(),
+                progress: &mut progress,
+                svg: &mut svg,
+                video: &mut video,
+                watcher: watcher.as_ref(),
+                rng: &mut rng,
+                output_width,
+                output_height,
+            };
+
+            renderer.render_frames(|ctx, canvas| paint_fn(ctx, canvas))
         };
-
-        let report = renderer.render_frames(|ctx, canvas| paint_fn(ctx, canvas))?;
+        let report = match &watcher {
+            None => run()?,
+            // A mistake in the new code must not end the preview.
+            Some(watcher) => match catch_unwind(AssertUnwindSafe(run)) {
+                Ok(Ok(report)) => report,
+                failed => {
+                    // Panics are printed already.
+                    if let Ok(Err(e)) = failed {
+                        eprintln!("Error: {:?}", e);
+                    }
+                    preview::tell("the painting has stopped, change the code to go on");
+                    wait_for_change(&mut strategy, watcher)
+                }
+            },
+        };
 
         if report.rebuild.contains(&Action::Replace)
             && let Some(watcher) = &watcher
             && let RenderStrategy::Screen { window, .. } = &strategy
         {
+            // Keys may have been pressed at the same time.
+            for action in report.rebuild {
+                seeds.apply(action);
+            }
             let state = State {
-                seed: current_seed,
+                seed: seeds.current(),
                 window: window.state((output_width, output_height)),
             };
             return Err(watcher.replace(state));
@@ -534,6 +559,31 @@ where
     }
 
     Ok(())
+}
+
+/// Waits after an error until there is new code, or until the person asks for something.
+fn wait_for_change<F>(strategy: &mut RenderStrategy<F>, watcher: &Watcher) -> RenderReport {
+    let mut report = RenderReport {
+        explicit_quit: false,
+        rebuild: vec![],
+    };
+    while let RenderStrategy::Screen { window, .. } = strategy
+        && !report.explicit_quit
+        && report.rebuild.is_empty()
+    {
+        report.rebuild = window.read_actions(Duration::from_millis(100));
+        report.explicit_quit = report.rebuild.contains(&Action::Quit);
+        report
+            .rebuild
+            .retain(|action| ![Action::Quit, Action::Save, Action::Pause].contains(action));
+        if watcher.is_ready() {
+            report.rebuild.push(Action::Replace);
+        }
+    }
+    if report.explicit_quit {
+        report.rebuild.clear();
+    }
+    report
 }
 
 /// Returns an error if the graphics card cannot paint a picture of this size, with an option that

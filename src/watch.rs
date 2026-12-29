@@ -9,6 +9,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    str::{FromStr, Split},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -34,9 +35,10 @@ pub struct State {
 pub struct WindowState {
     /// The size of the painting in pixels. If it is another one, the window needs a new size.
     pub picture: (u32, u32),
-    pub size: (u32, u32),
+    /// In the unit that windows are placed with on this system.
+    pub size: (f64, f64),
     /// Not all systems tell it.
-    pub position: Option<(i32, i32)>,
+    pub position: Option<(f64, f64)>,
     pub has_focus: bool,
 }
 
@@ -47,14 +49,15 @@ impl State {
     }
 
     fn parse(text: &str) -> Option<Self> {
-        let mut words = text.split(' ');
-        let mut number = || words.next()?.parse::<i64>().ok();
-        let mut size = || Some((number()?.try_into().ok()?, number()?.try_into().ok()?));
-        let (picture, size) = (size()?, size()?);
-        let has_focus = number()? == 1;
-        let seed = words.next()?.parse().ok()?;
-        let mut number = || words.next()?.parse().ok();
-        let position = number().zip(number());
+        fn next<T: FromStr>(words: &mut Split<char>) -> Option<T> {
+            words.next()?.parse().ok()
+        }
+        let words = &mut text.split(' ');
+        let seed = next(words)?;
+        let picture = (next(words)?, next(words)?);
+        let size = (next(words)?, next(words)?);
+        let has_focus = next(words)?;
+        let position = next(words).zip(next(words));
         let window = WindowState {
             picture,
             size,
@@ -73,7 +76,7 @@ impl State {
         } = self.window;
         let mut text = format!(
             "{} {} {} {} {} {}",
-            picture.0, picture.1, size.0, size.1, has_focus as u8, self.seed
+            self.seed, picture.0, picture.1, size.0, size.1, has_focus
         );
         if let Some((x, y)) = position {
             text += &format!(" {} {}", x, y);
@@ -89,7 +92,8 @@ pub struct Watcher {
 }
 
 impl Watcher {
-    pub fn start() -> Result<Self> {
+    /// If this program has replaced another one, files may have changed since it was built.
+    pub fn start(is_replacement: bool) -> Result<Self> {
         if !cfg!(unix) {
             bail!("--watch works only on macOS and Linux");
         }
@@ -110,13 +114,15 @@ impl Watcher {
         let is_ready = Arc::new(AtomicBool::new(false));
         let start = change_time(&program);
         let mut last = code.times();
+        let mut is_old = is_replacement || last.values().any(|time| *time > start);
         thread::spawn({
             let (program, is_ready) = (program.clone(), is_ready.clone());
             move || {
                 loop {
                     thread::sleep(INTERVAL);
                     let mut now = code.times();
-                    if now == last {
+                    let has_changed = now != last;
+                    if !has_changed && !std::mem::take(&mut is_old) {
                         continue;
                     }
                     // Editors can save several files, one after the other.
@@ -129,7 +135,10 @@ impl Watcher {
                         now = next;
                     }
                     last = now;
-                    preview::tell("the code has changed, building it again");
+                    // Without a change, cargo has nothing to do, or a reason of its own.
+                    if has_changed {
+                        preview::tell("the code has changed, building it again");
+                    }
                     if !build(&code.project, &arguments) {
                         preview::tell("the preview goes on with the old code");
                         continue;
@@ -293,12 +302,12 @@ mod test {
 
     #[test]
     fn states_are_the_same_after_a_restart() {
-        for position in [None, Some((-1200, 40))] {
+        for position in [None, Some((-1200.5, 40.))] {
             let state = State {
                 seed: u64::MAX,
                 window: WindowState {
                     picture: (512, 650),
-                    size: (1024, 1300),
+                    size: (1024., 1300.25),
                     position,
                     has_focus: true,
                 },

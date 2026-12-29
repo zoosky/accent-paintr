@@ -42,9 +42,9 @@ With `--watch`, you see changes to your code without starting the painting again
 cargo run -- --watch
 ```
 
-When you save a file, the painting is built again, and the window goes on with the same seed, in the same place. An animation starts from its first frame. If there is a mistake in the code, the terminal shows it, and the old picture stays until it is fixed.
+When you save a file, the painting is built again, and the window goes on with the same seed, in the same place. An animation starts from its first frame. If the new code cannot be built, the terminal shows the mistake, and the old picture stays until it is fixed. If it stops with an error while it paints, the window waits for the next change.
 
-Without `--release`, building is faster, but painting is slower. Try both. This works on macOS and Linux. Options that you pass to cargo itself, such as `--features`, are not used when it builds again.
+Without `--release`, building is faster, but painting is slower. Try both. This works on macOS and Linux. Options that you pass to cargo itself, such as `--features`, are not used when it builds again. On Linux, the desktop may give the focus to the new window while you write. It ignores your keys then, until you click on it or come back to it.
 
 ### Saving to Files
 
