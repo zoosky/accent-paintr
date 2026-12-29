@@ -149,6 +149,38 @@ fn dark_tones_are_smooth(output: &Path) {
     assert!(tones.len() > 30, "only {:?}", tones);
 }
 
+/// Reads a PNG file with 16 bits per channel. `image` would round it to 8 bits.
+fn read_16_bits(file: &Path) -> Vec<[u16; 4]> {
+    let file = std::io::BufReader::new(fs::File::open(file).unwrap());
+    let mut reader = png::Decoder::new(file).read_info().unwrap();
+    assert_eq!(
+        reader.output_color_type(),
+        (png::ColorType::Rgba, png::BitDepth::Sixteen)
+    );
+    let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+    reader.next_frame(&mut bytes).unwrap();
+    let channel = |p: &[u8], i: usize| u16::from_be_bytes([p[2 * i], p[2 * i + 1]]);
+    bytes
+        .chunks(8)
+        .map(|p| [channel(p, 0), channel(p, 1), channel(p, 2), channel(p, 3)])
+        .collect()
+}
+
+fn files_can_have_16_bits(output: &Path) {
+    let args = ["--bits", "16"];
+    let row = &read_16_bits(&save(output, "dark", &args)[0])[..SIZE as usize];
+    // Every stripe has its own tone.
+    assert!(row.windows(2).all(|p| p[0][0] < p[1][0]), "{:?}", row);
+    // 2 percent of light is 38.6 of 255 in sRGB, and the last stripe is a bit darker.
+    let last = f32::from(row[SIZE as usize - 1][0]) / 257.;
+    assert!((last - 38.2).abs() < 0.3, "{}", last);
+
+    let pixel = read_16_bits(&save(output, "half", &args)[0])[0];
+    assert_eq!(pixel, [65535, 65535, 65535, 32768]);
+    let output = output.to_str().unwrap();
+    fails_with("half", &["--output", output, "--bits", "12"], "8 or 16");
+}
+
 fn transparency_is_saved(output: &Path) {
     let pixel = picture(output, "half", &[]).get_pixel(30, 30).0;
     assert_eq!(pixel, [255, 255, 255, 128]);
@@ -313,8 +345,9 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 13] = [
+    let tests: [(&str, Test); 14] = [
         ("dark_tones_are_smooth", dark_tones_are_smooth),
+        ("files_can_have_16_bits", files_can_have_16_bits),
         ("transparency_is_saved", transparency_is_saved),
         ("default_lines_scale", default_lines_scale),
         ("frames_and_seeds_start_empty", frames_and_seeds_start_empty),

@@ -69,18 +69,16 @@ pub enum RenderStrategy<F1, F2> {
     },
 }
 
-/// Converts a painted pixel to sRGB with 8 bits per channel.
+/// Converts a painted pixel to sRGB, with the bits per channel of the type `T`.
 ///
 /// Blending leaves colors multiplied by their opacity, while PNG stores them without it. Opacity is
 /// not a color, so it stays linear. Shaders can produce NaN, which becomes 0.
-fn encode_pixel([red, green, blue, alpha]: [f32; 4]) -> [u8; 4] {
+fn encode_pixel<T: Component>([red, green, blue, alpha]: [f32; 4]) -> [T; 4] {
     let limit = |v: f32| if v.is_nan() { 0. } else { v.clamp(0., 1.) };
     let alpha = limit(alpha);
-    let encode = |channel: f32| -> u8 {
-        if alpha == 0. {
-            return 0;
-        }
-        <Srgb as TransferFn>::from_linear(limit(channel / alpha)).convert()
+    let encode = |channel: f32| -> T {
+        let color = if alpha == 0. { 0. } else { channel / alpha };
+        <Srgb as TransferFn>::from_linear(limit(color)).convert()
     };
     [encode(red), encode(green), encode(blue), alpha.convert()]
 }
@@ -337,15 +335,21 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
     /// Returns a painted buffer as a PNG file.
     fn encode(&self, buffer: &Texture2dMultisample) -> Result<Vec<u8>> {
         let raw = self.gpu.read_to_ram(buffer)?;
-        let pixels: Vec<u8> = raw
-            .data
-            .par_chunks(4)
-            .flat_map_iter(|p| encode_pixel([p[0], p[1], p[2], p[3]]))
-            .collect();
+        let pixels = raw.data.par_chunks(4).map(|p| [p[0], p[1], p[2], p[3]]);
+        let (depth, pixels): (_, Vec<u8>) = if self.options.bits == 16 {
+            // PNG stores the high byte first.
+            let bytes = |p| encode_pixel(p).into_iter().flat_map(u16::to_be_bytes);
+            (BitDepth::Sixteen, pixels.flat_map_iter(bytes).collect())
+        } else {
+            (
+                BitDepth::Eight,
+                pixels.flat_map_iter(encode_pixel::<u8>).collect(),
+            )
+        };
         let mut png = vec![];
         let mut encoder = Encoder::new(&mut png, raw.width, raw.height);
         encoder.set_color(ColorType::Rgba);
-        encoder.set_depth(BitDepth::Eight);
+        encoder.set_depth(depth);
         encoder.set_pixel_dims(self.options.dpi.map(pixel_dimensions));
         let mut writer = encoder.write_header()?;
         writer.write_image_data(&pixels)?;
@@ -444,17 +448,20 @@ mod test {
 
     #[test]
     fn colors_are_saved_without_their_opacity() {
-        assert_eq!(encode_pixel([0.5, 0.5, 0.5, 0.5]), [255, 255, 255, 128]);
-        assert_eq!(encode_pixel([1., 0., 0., 1.]), [255, 0, 0, 255]);
-        assert_eq!(encode_pixel([0., 0., 0., 0.]), [0, 0, 0, 0]);
+        assert_eq!(
+            encode_pixel::<u8>([0.5, 0.5, 0.5, 0.5]),
+            [255, 255, 255, 128]
+        );
+        assert_eq!(encode_pixel::<u8>([1., 0., 0., 1.]), [255, 0, 0, 255]);
+        assert_eq!(encode_pixel::<u8>([0., 0., 0., 0.]), [0, 0, 0, 0]);
     }
 
     #[test]
     fn invalid_colors_from_shaders_are_saved() {
         let (nan, inf) = (f32::NAN, f32::INFINITY);
-        assert_eq!(encode_pixel([nan, 1., inf, 1.]), [0, 255, 255, 255]);
-        assert_eq!(encode_pixel([1., 1., 1., nan]), [0, 0, 0, 0]);
-        assert_eq!(encode_pixel([nan, nan, nan, nan]), [0, 0, 0, 0]);
+        assert_eq!(encode_pixel::<u8>([nan, 1., inf, 1.]), [0, 255, 255, 255]);
+        assert_eq!(encode_pixel::<u8>([1., 1., 1., nan]), [0, 0, 0, 0]);
+        assert_eq!(encode_pixel::<u8>([nan, nan, nan, nan]), [0, 0, 0, 0]);
     }
 
     #[test]

@@ -129,6 +129,11 @@ pub struct Options {
     /// paper. With a paper size, it is 300 if it is not set, and also sets the number of pixels.
     #[structopt(long = "dpi")]
     pub dpi: Option<f64>,
+
+    /// The bits per color channel in PNG files, 8 or 16. With 16, gradients stay smooth when you edit
+    /// the picture, but the files are larger.
+    #[structopt(long = "bits", default_value = "8")]
+    pub bits: u8,
 }
 
 /// The world in which the painting takes place.
@@ -227,6 +232,9 @@ where
     let mut options = options;
     if options.output.is_some() {
         options.world.frames.get_or_insert(1);
+    }
+    if ![8, 16].contains(&options.bits) {
+        failure::bail!("--bits must be 8 or 16, but it is {}", options.bits);
     }
     if let Some(dpi) = options.dpi
         && !(dpi.is_finite() && dpi > 0.)

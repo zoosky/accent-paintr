@@ -98,6 +98,8 @@ The painting needs the proportions of the paper, because `--size` never changes 
 
 `--dpi` is the number of dots per inch, and 300 if you leave it out. The PNG file stores it, so that other programs show the size on paper. You can also use it with `--scale` or alone, where it does not change the number of pixels.
 
+PNG files have 8 bits per color channel. If you want to edit the picture further, add `--bits 16`, so that gradients stay smooth. These files are larger, and not every program reads them.
+
 ### Making a Video
 
 Save the frames, then join them with [ffmpeg](https://ffmpeg.org). At the default rate of 24 frames per second, 120 frames make a video of five seconds:
@@ -140,6 +142,9 @@ FLAGS:
 
 
 OPTIONS:
+        --bits <bits>                      
+            The bits per color channel in PNG files, 8 or 16. With 16, gradients stay smooth when you edit the picture,
+            but the files are larger [default: 8]
     -d, --delay <delay>                    
             The number of frames to delay saving to file. For example, if delay=100, 100 frames will be rendered
             silently and then the 101st and those after it will be saved to file [default: 0]
