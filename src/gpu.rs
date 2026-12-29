@@ -146,6 +146,33 @@ struct GpuCommand<'a, S> {
     pub uniforms: &'a UniformBuffer,
 }
 
+/// Returns the size of a window that shows all of the picture on this monitor, or `None` if it
+/// already fits.
+fn shrink_to_monitor(
+    picture: (u32, u32),
+    monitor: &winit::monitor::MonitorHandle,
+) -> Option<(u32, u32)> {
+    let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+    // Without a real monitor, X11 reports one with a single pixel.
+    if size.width < 100. || size.height < 100. {
+        return None;
+    }
+    // Leave space for the title of the window and the bars of the desktop.
+    let space = ((size.width * 0.9) as u32, (size.height * 0.85) as u32);
+    (picture.0 > space.0 || picture.1 > space.1).then(|| fit(picture, space))
+}
+
+/// Returns how many samples per pixel the preview uses for this size.
+fn preview_samples(width: u32, height: u32) -> u32 {
+    const BYTES_PER_SAMPLE: u64 = 16;
+    let bytes =
+        |samples: u32| u64::from(width) * u64::from(height) * u64::from(samples) * BYTES_PER_SAMPLE;
+    [8, 4]
+        .into_iter()
+        .find(|n| bytes(*n) <= 1 << 30)
+        .unwrap_or(2)
+}
+
 impl Gpu {
     pub(crate) fn new() -> Result<(Self, EventLoop<()>)> {
         let events_loop = EventLoop::new();
@@ -188,23 +215,13 @@ impl Gpu {
         let monitor = events_loop
             .primary_monitor()
             .or_else(|| events_loop.available_monitors().next());
-        let (window_width, window_height) = match monitor {
-            Some(monitor) => {
-                let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
-                // Leave space for the title of the window and the bars of the desktop.
-                let space = ((size.width * 0.9) as u32, (size.height * 0.85) as u32);
-                if width > space.0 || height > space.1 {
-                    fit((width, height), space)
-                } else {
-                    (width, height)
-                }
-            }
-            None => (width, height),
-        };
+        let window_size = monitor
+            .and_then(|monitor| shrink_to_monitor((width, height), &monitor))
+            .unwrap_or((width, height));
         let wb = winit::window::WindowBuilder::new()
             .with_inner_size(glutin::dpi::LogicalSize {
-                width: window_width as f64,
-                height: window_height as f64,
+                width: window_size.0 as f64,
+                height: window_size.1 as f64,
             })
             .with_title("accent-paintr");
         let cb = glium::glutin::ContextBuilder::new()
@@ -212,6 +229,14 @@ impl Gpu {
             .with_multisampling(8);
         let window = cb.build_windowed(wb, &events_loop)?;
         let window = unsafe { window.make_current() }.map_err(|(_, e)| e)?;
+        // The desktop may have opened the window on a smaller monitor.
+        if let Some(monitor) = window.window().current_monitor()
+            && let Some((width, height)) = shrink_to_monitor(window_size, &monitor)
+        {
+            window
+                .window()
+                .set_inner_size(glutin::dpi::LogicalSize::new(width, height));
+        }
         let multisample = MultisampleFns::load(|name| window.get_proc_address(name))?;
         let display = glium::Display::from_gl_window(window)?;
         let ctx = Rc::new(DisplayFacade(display));
@@ -276,6 +301,21 @@ impl Gpu {
             program,
             uniforms: uniforms.into(),
         }
+    }
+
+    /// Builds a texture for the preview. The window shows 8 samples of each pixel, and large ones get
+    /// fewer, so that the texture needs about 1 GB at most.
+    pub(crate) fn build_preview_texture(
+        &self,
+        width: u32,
+        height: u32,
+    ) -> Result<Texture2dMultisample> {
+        self.multisample.build_texture(
+            self.ctx.as_ref(),
+            width,
+            height,
+            preview_samples(width, height),
+        )
     }
 
     pub fn build_texture(&self, width: u32, height: u32) -> Result<Texture2dMultisample> {
@@ -403,5 +443,18 @@ impl Gpu {
                 ..Default::default()
             },
         )?)
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn large_previews_use_fewer_samples() {
+        assert_eq!(preview_samples(512, 650), 8);
+        assert_eq!(preview_samples(2560, 1440), 8);
+        assert_eq!(preview_samples(5120, 2880), 4);
+        assert_eq!(preview_samples(7680, 4320), 2);
     }
 }

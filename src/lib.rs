@@ -48,7 +48,12 @@ pub use self::{
     shaders::ShaderProgram,
 };
 
-use self::{gpu::*, prelude::*, preview::Seeds, raster::Method};
+use self::{
+    gpu::*,
+    prelude::*,
+    preview::{Action, Seeds},
+    raster::Method,
+};
 use euclid::{Point3D, Size2D, UnknownUnit, Vector2D, Vector3D};
 use failure::Error;
 use lyon_path::math::Point;
@@ -251,7 +256,7 @@ where
         let (gpu, events_loop) = Gpu::with_window(output_width, output_height)?;
         let window_buffer = || {
             let (width, height) = preview::fit((output_width, output_height), gpu.window_size());
-            gpu.build_texture(width, height)
+            gpu.build_preview_texture(width, height)
         };
         let buffer = if options.keep_paint {
             // Paint from earlier frames cannot be painted again for saving, so it is kept in the
@@ -295,13 +300,9 @@ where
         let current_seed = seeds.current();
         if options.output.is_none() {
             gpu.show_seed(current_seed, false);
-            // Many paintings look the same after a restart, so say that it happened.
-            let again = if shown_seed.replace(current_seed) == Some(current_seed) {
-                ", started again"
-            } else {
-                ""
-            };
-            preview::tell(&format!("seed {}{}", current_seed, again));
+            if shown_seed.replace(current_seed) != Some(current_seed) {
+                preview::tell(&format!("seed {}", current_seed));
+            }
         }
 
         let mut rng = StdRng::seed_from_u64(current_seed);
@@ -332,6 +333,10 @@ where
         let report = renderer.render_frames(|ctx, canvas| paint_fn(ctx, canvas))?;
 
         if !report.rebuild.is_empty() {
+            if report.rebuild.contains(&Action::Restart) {
+                // Many paintings look the same after a restart.
+                preview::tell("started again");
+            }
             for action in report.rebuild {
                 seeds.apply(action);
             }

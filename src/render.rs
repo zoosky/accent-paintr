@@ -210,6 +210,9 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
             }
 
             self.wait(next_frame);
+            if self.follow_window() {
+                self.paint(canvas)?;
+            }
             // Other windows may have covered this one.
             self.show()?;
             actions = self.read_actions();
@@ -296,13 +299,13 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
 
     /// Saves the frame in the window as it would be exported, and returns the file.
     fn save_preview(&self, frame: usize, canvas: &Canvas) -> Result<PathBuf> {
-        let (RenderStrategy::Screen { buffer, .. } | RenderStrategy::File { buffer, .. }) =
-            &*self.strategy;
-        let png = if buffer.dimensions() == (self.output_width, self.output_height) {
+        let png = if self.options.keep_paint {
+            // The canvas has only the paint of this frame, but the buffer has the size of the output.
+            let buffer = self.buffer();
+            if buffer.dimensions() != (self.output_width, self.output_height) {
+                failure::bail!("the picture is too large for the graphics card");
+            }
             self.encode(buffer)?
-        } else if self.options.keep_paint {
-            // The canvas has only the paint of this frame.
-            failure::bail!("the picture is too large for the graphics card");
         } else {
             let buffer = self
                 .gpu
@@ -354,22 +357,43 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         actions
     }
 
-    /// Paints the next frames in the size of the window, if a person has resized it.
-    fn follow_window(&mut self) {
+    /// The texture that is painted on.
+    fn buffer(&self) -> &Texture2dMultisample {
+        match &*self.strategy {
+            RenderStrategy::Screen { buffer, .. } | RenderStrategy::File { buffer, .. } => buffer,
+        }
+    }
+
+    /// Paints on top of what is there.
+    fn paint(&self, canvas: &Canvas) -> Result<()> {
+        self.gpu.render(
+            self.output_width,
+            self.output_height,
+            canvas.elements(),
+            &mut self.buffer().as_surface(),
+        )
+    }
+
+    /// Gives the preview the size of the window. Returns whether a person has resized it, so that
+    /// the frame has to be painted again.
+    fn follow_window(&mut self) -> bool {
         // Older paint would be lost, so it is only scaled.
         if self.options.keep_paint {
-            return;
+            return false;
         }
         let output = (self.output_width, self.output_height);
         if let RenderStrategy::Screen { buffer, .. } = self.strategy {
             let (width, height) = preview::fit(output, self.gpu.window_size());
             // Without a new texture, the old one is scaled.
             if buffer.dimensions() != (width, height)
-                && let Ok(texture) = self.gpu.build_texture(width, height)
+                && let Ok(texture) = self.gpu.build_preview_texture(width, height)
             {
+                texture.as_surface().clear_color(0., 0., 0., 0.);
                 *buffer = texture;
+                return true;
             }
         }
+        false
     }
 
     fn render_frame(
@@ -381,25 +405,18 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         canvas.check()?;
         self.follow_window();
 
-        let (RenderStrategy::Screen { buffer, .. } | RenderStrategy::File { buffer, .. }) =
-            &*self.strategy;
         // Every seed starts with frame 0, so its paint never mixes with that of another seed.
         if frame_number == 0 || !self.options.keep_paint {
-            buffer.as_surface().clear_color(0., 0., 0., 0.);
+            self.buffer().as_surface().clear_color(0., 0., 0., 0.);
         }
-        self.gpu.render(
-            self.output_width,
-            self.output_height,
-            canvas.elements(),
-            &mut buffer.as_surface(),
-        )?;
+        self.paint(canvas)?;
 
         if let RenderStrategy::File { output_path, .. } = &*self.strategy
             && frame_number > self.options.delay
         {
             std::fs::write(
                 output_path(frame_number, current_seed),
-                self.encode(buffer)?,
+                self.encode(self.buffer())?,
             )?;
         }
         self.show()
