@@ -75,12 +75,39 @@ pub struct Element {
 pub struct Passes(&'static [[f32; 2]]);
 
 impl Passes {
-    /// 4 samples per pixel.
     const ONE: Self = Self(&[[0., 0.]]);
-    /// For the preview.
-    pub const PREVIEW: Self = Self::ONE;
-    /// For files.
-    pub const FILE: Self = Self::ONE;
+
+    /// For the preview, with 8 samples per pixel.
+    ///
+    /// The shifts are in pixels. Together with the places of the 4 samples, which are the same on all
+    /// graphics cards, all samples are in different rows and columns. That makes the most steps
+    /// where a line is almost horizontal or vertical. All samples stay inside of their pixel, or
+    /// else shapes that end between two pixels would be blurred.
+    pub const PREVIEW: Self = Self(&[[-1. / 16., -1. / 16.], [1. / 16., 1. / 16.]]);
+
+    /// For files, with 16 samples per pixel.
+    pub const FILE: Self = Self(&[
+        [-1.5 / 16., -0.5 / 16.],
+        [-0.5 / 16., 1.5 / 16.],
+        [0.5 / 16., -1.5 / 16.],
+        [1.5 / 16., 0.5 / 16.],
+    ]);
+
+    /// Returns fewer passes if they need too much memory. That is only so if the paint is kept,
+    /// because each pass has its own texture then.
+    fn limit(self, width: u32, height: u32, keep_paint: bool) -> Self {
+        const BYTES_PER_SAMPLE: u64 = 16;
+        let pixels = u64::from(width) * u64::from(height);
+        let bytes =
+            |passes: Self| pixels * passes.0.len() as u64 * u64::from(SAMPLES) * BYTES_PER_SAMPLE;
+        if !keep_paint {
+            return self;
+        }
+        [self, Self::PREVIEW]
+            .into_iter()
+            .find(|passes| bytes(*passes) <= 4 << 30)
+            .unwrap_or(Self::ONE)
+    }
 }
 
 /// A texture that is painted on.
@@ -430,6 +457,7 @@ impl Gpu {
         passes: Passes,
         keep_paint: bool,
     ) -> Result<Sheet> {
+        let passes = passes.limit(width, height, keep_paint);
         let limit = self.device.limits().max_texture_dimension_2d;
         if width == 0 || height == 0 {
             bail!(
@@ -680,5 +708,42 @@ impl Gpu {
             buffer.unmap();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn samples_are_in_different_rows_and_columns() {
+        // The places of the 4 samples, in 16ths of a pixel from its center.
+        let samples = [[-2., -6.], [6., -2.], [-6., 2.], [2., 6.]];
+        for passes in [Passes::PREVIEW, Passes::FILE] {
+            let count = passes.0.len() * samples.len();
+            for axis in [0, 1] {
+                let mut places: Vec<f32> = passes
+                    .0
+                    .iter()
+                    .flat_map(|shift| samples.map(|sample| sample[axis] + 16. * shift[axis]))
+                    .collect();
+                places.sort_by(f32::total_cmp);
+                let distance = 16. / count as f32;
+                for gap in places.windows(2).map(|p| p[1] - p[0]) {
+                    assert!((gap - distance).abs() < 0.01, "{:?}", places);
+                }
+                assert!(places.iter().all(|place| place.abs() < 8.), "{:?}", places);
+                // The picture stays in its place.
+                assert!(places.iter().sum::<f32>().abs() < 0.01);
+            }
+        }
+    }
+
+    #[test]
+    fn large_pictures_with_kept_paint_have_fewer_passes() {
+        assert_eq!(Passes::FILE.limit(4000, 4000, true), Passes::FILE);
+        assert_eq!(Passes::FILE.limit(5000, 6000, true), Passes::PREVIEW);
+        assert_eq!(Passes::FILE.limit(9933, 14043, true), Passes::ONE);
+        assert_eq!(Passes::FILE.limit(9933, 14043, false), Passes::FILE);
     }
 }

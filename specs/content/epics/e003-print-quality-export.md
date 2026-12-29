@@ -17,7 +17,7 @@ Export is the main strength of accent-paintr. This epic covers size, color depth
 - Print sizes have to be worked out by hand from pixels and scale.
 - PNG files have 8 bits per color channel.
 - A file does not say which seed and settings made it, apart from the seed in its name.
-- Large exports fail with an OpenGL error number, and long ones show no progress.
+- Long exports show no progress.
 
 ## Target
 

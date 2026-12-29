@@ -53,6 +53,13 @@ fn paint(name: &str, ctx: Context, canvas: &mut Canvas) {
                 Ellipse::new(world.center(), V2::new(28., 10.)).with_phase(Angle::degrees(60.)),
             ));
         }
+        "slope" => {
+            canvas.move_to(P2::new(0., 0.));
+            canvas.line_to(P2::new(64., 0.));
+            canvas.line_to(P2::new(64., 33.));
+            canvas.line_to(P2::new(0., 31.));
+            canvas.fill();
+        }
         "no_start" => {
             // The third corner is the origin.
             canvas.line_to(P2::new(64., 0.));
@@ -294,6 +301,15 @@ fn files_can_have_16_bits(output: &Path) {
     fails_with("half", &["--output", output, "--bits", "12"], "8 or 16");
 }
 
+fn edges_are_smooth(output: &Path) {
+    let image = picture(output, "slope", &[]);
+    let mut steps: Vec<_> = image.pixels().map(|(_, _, p)| p.0[3]).collect();
+    steps.sort();
+    steps.dedup();
+    // The graphics card alone has 5 steps from empty to full.
+    assert!(steps.len() >= 15, "only {:?}", steps);
+}
+
 fn transparency_is_saved(output: &Path) {
     let pixel = picture(output, "half", &[]).get_pixel(30, 30).0;
     assert_eq!(pixel, [255, 255, 255, 128]);
@@ -467,7 +483,8 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 16] = [
+    let tests: [(&str, Test); 17] = [
+        ("edges_are_smooth", edges_are_smooth),
         (
             "shaders_get_values_of_all_kinds",
             shaders_get_values_of_all_kinds,

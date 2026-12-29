@@ -2,7 +2,7 @@
 title: "Current dependencies"
 uid: 01a2bf4e-22ad-71e7-9d79-8903c5cef9a6
 alias: e004
-state: "in_progress"
+state: "done"
 date: 2026-12-29
 lead: "Replace libraries that are deprecated or far behind."
 related: ["f009", "f010", "f011", "0003"]

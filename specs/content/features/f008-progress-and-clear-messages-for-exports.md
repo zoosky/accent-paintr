@@ -16,7 +16,7 @@ acceptance:
     done: false
   - text: "An export of 100 frames shows its progress"
     done: false
-file_refs: ["src/lib.rs", "src/multisample.rs"]
+file_refs: ["src/lib.rs", "src/gpu.rs"]
 related: ["b011"]
 ---
 
@@ -26,7 +26,7 @@ Exports show the number of finished frames. Known errors get a message that help
 
 ## Motivation
 
-A picture that is too large fails with `OpenGL error: 0x501`. Long exports show nothing.
+Long exports show nothing. A picture that is too large already names the largest possible size, since f011.
 
 ## Scope
 
