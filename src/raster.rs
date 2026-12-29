@@ -89,7 +89,7 @@ pub fn raster_path(
                         LineCorners::Cut => LineJoin::Bevel,
                     })
                     .with_miter_limit(MITER_LIMIT)
-                    .with_line_width(line.width)
+                    .with_line_width(line.width.abs())
                     .with_tolerance(0.05);
                 let mut builder = BuffersBuilder::new(&mut buffers, ctor);
                 tessellator
@@ -110,8 +110,14 @@ pub fn raster_path(
             match split_at_reversals(path) {
                 Some(parts) => {
                     for part in parts {
-                        let cap = |is_turn| if is_turn { turn } else { end };
-                        stroke(&part.path, cap(part.starts_at_turn), cap(part.ends_at_turn))?;
+                        // The part before has the round cap. Transparent paint would show a second.
+                        let start = if part.starts_at_turn {
+                            LineCap::Butt
+                        } else {
+                            end
+                        };
+                        let end = if part.ends_at_turn { turn } else { end };
+                        stroke(&part.path, start, end)?;
                     }
                 }
                 None => stroke(path, end, end)?,
@@ -225,6 +231,10 @@ fn add_split(parts: &mut Vec<Part>, first: P2, segments: &mut [PathEvent], close
     turn.is_some()
 }
 
+/// Points that are closer than this are the same. Rounding can put the end of a circle a bit behind
+/// its start.
+const MERGE_DISTANCE: f32 = 0.01;
+
 /// The directions in which a line or curve starts and ends, or nothing if it has no length.
 fn directions(segment: &PathEvent) -> Option<(V2, V2)> {
     let points = match *segment {
@@ -239,6 +249,10 @@ fn directions(segment: &PathEvent) -> Option<(V2, V2)> {
         PathEvent::Begin { .. } | PathEvent::End { .. } => return None,
     };
     let (from, to) = (points[0], points[points.len() - 1]);
+    let is_far = |a: P2, b: P2| (a - b).length() > MERGE_DISTANCE;
+    if !points.iter().any(|p| is_far(*p, from)) {
+        return None;
+    }
     let start = points.iter().find(|p| **p != from)?;
     let end = points.iter().rev().find(|p| **p != to)?;
     Some(((*start - from).normalize(), (to - *end).normalize()))
@@ -320,6 +334,73 @@ mod test {
             assert!(is(right(&turn, ends, LineCorners::Round), 105.));
             assert!(is(right(&turn, ends, LineCorners::Cut), 100.));
         }
+    }
+
+    /// How often a point is painted.
+    fn layers(path: &Path, line: Line, point: P2) -> usize {
+        let color = LinSrgba::new(1., 1., 1., 1.);
+        let (vertices, indices) = raster_path(path, Method::Stroke(line), color).unwrap();
+        let covers = |corners: &[u32]| {
+            let corner = |i: usize| P2::from(vertices[corners[i] as usize].vpos);
+            let side = |a: P2, b: P2| (b - a).cross(point - a);
+            let sides = [
+                side(corner(0), corner(1)),
+                side(corner(1), corner(2)),
+                side(corner(2), corner(0)),
+            ];
+            sides.iter().all(|s| *s > 0.) || sides.iter().all(|s| *s < 0.)
+        };
+        indices.chunks(3).filter(|corners| covers(corners)).count()
+    }
+
+    #[test]
+    fn round_corners_are_painted_once() {
+        let line = Line {
+            width: 20.,
+            ends: LineEnds::Flat,
+            corners: LineCorners::Round,
+        };
+        let mut turn = Path::svg_builder();
+        turn.move_to(P2::new(0., 0.));
+        turn.line_to(P2::new(100., 0.));
+        turn.line_to(P2::new(50., 0.));
+        assert_eq!(layers(&turn.build(), line, P2::new(105.1, 2.3)), 1);
+
+        // Its end is a rounding error behind its start.
+        let mut circle = Path::svg_builder();
+        circle.move_to(P2::new(356., 325.));
+        circle.line_to(P2::new(256., 425.));
+        circle.line_to(P2::new(156., 325.));
+        circle.line_to(P2::new(356., 325.00003));
+        circle.close();
+        assert!(split_at_reversals(&circle.build()).is_none());
+        let mut canvas = Path::svg_builder();
+        canvas.move_to(P2::new(356., 325.));
+        canvas.arc(
+            P2::new(256., 325.),
+            V2::new(100., 100.),
+            crate::Angle::two_pi(),
+            crate::Angle::zero(),
+        );
+        canvas.close();
+        let circle = canvas.build();
+        for y in [317.3, 322.3, 327.3, 332.3] {
+            assert_eq!(layers(&circle, line, P2::new(357.1, y)), 1, "at {}", y);
+        }
+    }
+
+    #[test]
+    fn the_sign_of_the_width_makes_no_difference() {
+        let mut path = Path::svg_builder();
+        path.move_to(P2::new(0., 0.));
+        path.line_to(P2::new(100., 0.));
+        let path = path.build();
+        let line = Line {
+            width: -20.,
+            ends: LineEnds::Round,
+            corners: LineCorners::Cut,
+        };
+        assert_eq!(layers(&path, line, P2::new(105.1, 2.3)), 1);
     }
 
     #[test]
