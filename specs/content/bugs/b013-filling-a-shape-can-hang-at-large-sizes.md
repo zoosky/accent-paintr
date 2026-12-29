@@ -33,6 +33,8 @@ Filling a path never returns from `EventQueue::insert_sorted` in lyon_tessellati
 
 lyon_path and lyon_tessellation are updated from 0.15 to 1.0, and euclid, which they share with the crate, from 0.20 to 0.22. This does not depend on the decision in 0003, because lyon does not use the graphics library.
 
+The new version treats some paths differently, so the crate keeps the old look: sharp corners of lines are cut off, lines that turn back keep their width, and a path without `move_to` starts at the origin. Two small differences remain. Corners between about 29 and 41 degrees are pointed instead of cut off, and very sharp corners between short lines end flat at the corner.
+
 ## Verification
 
 The shape was reduced to four points that still hang in the old version. A unit test in `src/raster.rs` fills them with a time limit. The painting above takes about a second.

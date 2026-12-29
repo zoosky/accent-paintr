@@ -53,6 +53,22 @@ fn paint(name: &str, ctx: Context, canvas: &mut Canvas) {
                 Ellipse::new(world.center(), V2::new(28., 10.)).with_phase(Angle::degrees(60.)),
             ));
         }
+        "no_start" => {
+            // The third corner is the origin.
+            canvas.line_to(P2::new(64., 0.));
+            canvas.line_to(P2::new(0., 64.));
+            canvas.fill();
+        }
+        "arc_from_center" => {
+            canvas.move_to(world.center());
+            canvas.arc(
+                world.center(),
+                V2::new(20., 20.),
+                Angle::two_pi(),
+                Angle::zero(),
+            );
+            canvas.fill();
+        }
         "nan" => {
             canvas.move_to(P2::new(0., 0.));
             canvas.line_to(P2::new(f32::NAN, 1.));
@@ -199,6 +215,22 @@ fn turned_ellipses_are_whole(output: &Path) {
     assert!((area as f32 / expected - 1.).abs() < 0.02, "area {}", area);
 }
 
+/// How many pixels are painted.
+fn painted(output: &Path, name: &str) -> f32 {
+    let image = picture(output, name, &[]);
+    image.pixels().filter(|(_, _, p)| p.0[3] > 127).count() as f32
+}
+
+fn paths_without_a_start_begin_at_the_origin(output: &Path) {
+    let area = painted(output, "no_start");
+    assert!((area / (64. * 64. / 2.) - 1.).abs() < 0.03, "area {}", area);
+}
+
+fn arcs_can_start_at_their_center(output: &Path) {
+    let area = painted(output, "arc_from_center");
+    assert!((area / (PI * 400.) - 1.).abs() < 0.03, "area {}", area);
+}
+
 fn help_has_its_short_form(_: &Path) {
     let help = run("half", &["-h"]).unwrap();
     assert!(String::from_utf8_lossy(&help.stdout).contains("USAGE"));
@@ -245,12 +277,20 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 9] = [
+    let tests: [(&str, Test); 11] = [
         ("dark_tones_are_smooth", dark_tones_are_smooth),
         ("transparency_is_saved", transparency_is_saved),
         ("default_lines_scale", default_lines_scale),
         ("frames_and_seeds_start_empty", frames_and_seeds_start_empty),
         ("turned_ellipses_are_whole", turned_ellipses_are_whole),
+        (
+            "paths_without_a_start_begin_at_the_origin",
+            paths_without_a_start_begin_at_the_origin,
+        ),
+        (
+            "arcs_can_start_at_their_center",
+            arcs_can_start_at_their_center,
+        ),
         ("help_has_its_short_form", help_has_its_short_form),
         (
             "one_frame_is_saved_by_default",

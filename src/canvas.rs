@@ -1,12 +1,17 @@
 //! A painting surface.
 
-use crate::{Angle, Element, Method, P2, Result, V2, gpu::Shader, paint::Paint};
+use crate::{
+    Angle, Element, Method, P2, Result, V2, gpu::Shader, paint::Paint, transforms::Rotate,
+};
+use euclid::approxeq::ApproxEq;
 use lyon_path::{Path, builder::WithSvg, path::BuilderImpl};
 use palette::{Alpha, IntoColor, LinSrgb, LinSrgba};
 
 /// A painting surface.
 pub struct Canvas {
     path: WithSvg<BuilderImpl>,
+    /// Whether the current path has a first point.
+    started: bool,
     shader: Shader,
     color: LinSrgba,
     stroke_width: f32,
@@ -22,6 +27,7 @@ impl Canvas {
     pub(crate) fn new(default_shader: Shader, scale: f32) -> Self {
         Self {
             path: Path::svg_builder(),
+            started: false,
             shader: default_shader,
             color: Alpha::<LinSrgb, _>::new(1., 1., 1., 1.),
             scale,
@@ -75,14 +81,26 @@ impl Canvas {
         };
     }
 
-    /// Starts a new path at the given point. An unfinished path is dropped.
+    /// Starts a new path at the given point. An unfinished path is dropped. A path without `move_to`
+    /// starts at the origin.
     pub fn move_to(&mut self, dest: P2) {
         self.path = Path::svg_builder();
+        self.started = false;
         self.path_problem = None;
         if !self.accept("point", &[dest.x, dest.y]) {
             return;
         }
         self.path.move_to(dest * self.scale);
+        self.started = true;
+    }
+
+    /// Starts the path at the origin if there was no `move_to`. The path builder would start it at
+    /// the end of the first line or curve instead, and leave that out.
+    fn start_if_needed(&mut self) {
+        if !self.started {
+            self.path.move_to(P2::origin());
+            self.started = true;
+        }
     }
 
     /// Adds a line to the current path which ends at the given point.
@@ -90,6 +108,7 @@ impl Canvas {
         if !self.accept("point", &[dest.x, dest.y]) {
             return;
         }
+        self.start_if_needed();
         self.path.line_to(dest * self.scale);
     }
 
@@ -101,6 +120,7 @@ impl Canvas {
         if !self.accept("point", &[end.x, end.y]) {
             return;
         }
+        self.start_if_needed();
         self.path
             .quadratic_bezier_to(ctrl * self.scale, end * self.scale);
     }
@@ -116,6 +136,7 @@ impl Canvas {
         if !self.accept("point", &[end.x, end.y]) {
             return;
         }
+        self.start_if_needed();
         self.path
             .cubic_bezier_to(ctrl0 * self.scale, ctrl1 * self.scale, end * self.scale);
     }
@@ -131,8 +152,15 @@ impl Canvas {
         if !self.accept("arc angles", &[sweep.radians, phase.radians]) {
             return;
         }
-        self.path
-            .arc(center * self.scale, radii * self.scale, sweep, phase);
+        self.start_if_needed();
+        let (center, radii) = (center * self.scale, radii * self.scale);
+        // The arc starts in the direction of the current point. The center has no direction, and the
+        // path builder would leave out the arc, so start at the end of the turned radius.
+        if self.path.current_position().approx_eq(&center) {
+            let start = P2::new(center.x + radii.x, center.y);
+            self.path.line_to(start.rotate(center, phase));
+        }
+        self.path.arc(center, radii, sweep, phase);
     }
 
     /// Closes the current path.
@@ -168,6 +196,7 @@ impl Canvas {
     fn push_element(&mut self, raster_method: Method) {
         let mut path = Path::svg_builder();
         std::mem::swap(&mut self.path, &mut path);
+        self.started = false;
         if let Some(problem) = self.path_problem.take() {
             self.problem.get_or_insert(problem);
             return;
