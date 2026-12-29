@@ -3,6 +3,9 @@ title: Custom Shaders
 date: 2026-12-28
 lead: Shade each path with its own shader.
 tags: [docs, shaders]
+cover: custom-shaders-include.png
+cover_alt: "A circle with red and black stripes."
+cover_hidden_in_single: true
 menu:
   order: 9
 ---

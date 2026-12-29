@@ -3,6 +3,9 @@ title: Path Manipulation
 date: 2026-12-28
 lead: Move, distort and subdivide polygons.
 tags: [docs, paths]
+cover: path-manipulation-transforms.png
+cover_alt: "Shapes that are moved and turned."
+cover_hidden_in_single: true
 menu:
   order: 5
 ---

@@ -4,7 +4,23 @@
 {%- set pm = site.extra.papermood | default({}) -%}
 {%- set lang = site.current_language -%}
 
+{% block body_class %}{% if page.custom.gallery_layout %}gallery-layout{% endif %}{% endblock %}
+
 {% block content %}
+{#- The chapters of the section, beside the text on wide screens. -#}
+{% set section = (url(pm.show_chapters | default('/')) ~ '/') | replace('//', '/') %}
+{% set with_chapters = pm.show_chapters and not page.custom.gallery_layout and page.url is startingwith(section) %}
+{% if with_chapters %}
+<div class="with-chapters">
+<nav class="chapter-nav" aria-label="{{ page.parent.title }}">
+    <a class="chapter-nav-title" href="{{ page.parent.url }}">{{ page.parent.title }}</a>
+    <ul>
+        {% for p in all_pages | selectattr("url", "startingwith", section) | rejectattr("url", "equalto", section) | sort(attribute="order") %}
+        <li><a href="{{ p.url }}"{% if p.url == page.url %} aria-current="page"{% endif %}>{{ p.title }}</a></li>
+        {% endfor %}
+    </ul>
+</nav>
+{% endif %}
 <article class="post-single">
     <header class="post-header">
         {% include "partials/breadcrumbs.html.jinja" %}
@@ -120,4 +136,7 @@
         gate it on page.custom.comments if you want per-page control. -#}
     {% include "partials/comments.html.jinja" ignore missing %}
 </article>
+{% if with_chapters %}
+</div>
+{% endif %}
 {% endblock %}

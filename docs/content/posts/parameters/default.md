@@ -3,6 +3,9 @@ title: Parameters
 date: 2026-12-29
 lead: Change values with sliders while the painting runs.
 tags: [docs, parameters]
+cover: sliders.png
+cover_alt: "A panel with sliders over orange rings."
+cover_hidden_in_single: true
 menu:
   order: 8
 ---

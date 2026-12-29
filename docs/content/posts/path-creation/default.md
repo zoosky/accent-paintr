@@ -3,6 +3,9 @@ title: Path Creation
 date: 2026-12-28
 lead: Draw a path directly, or build a shape you can keep.
 tags: [docs, paths]
+cover: path-creation-open.png
+cover_alt: "A magenta wave."
+cover_hidden_in_single: true
 menu:
   order: 4
 ---

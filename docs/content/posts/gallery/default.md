@@ -3,11 +3,16 @@ title: Gallery
 date: 2026-12-28
 lead: Seven illustrations, with the code that paints them.
 tags: [docs, gallery]
+cover: gallery-downpour.png
+cover_alt: "A dense tangle of black, white and colored paint on raw canvas."
+cover_hidden_in_single: true
+gallery_layout: true
+toc: false
 menu:
   order: 10
 ---
 
-Each picture is an example in the [accent-paintr repository](https://github.com/zoosky/accent-paintr). To paint it yourself, clone the repository and run the command below the picture in its root folder. The image is saved in the folder `out`.
+Each picture is an example in the [accent-paintr repository](https://github.com/zoosky/accent-paintr). To paint it yourself, clone the repository and run the command of the picture in its root folder. The image is saved in the folder `out`.
 
 Change the seed to get a picture of your own.
 

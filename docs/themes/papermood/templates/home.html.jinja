@@ -1,10 +1,11 @@
 {%- extends "base.html.jinja" -%}
 {%- from "_macros/post.jinja" import entry -%}
+{%- from "_macros/chapters.jinja" import chapters -%}
 {%- from "_macros/i18n.jinja" import t -%}
 {%- set pm = site.extra.papermood | default({}) -%}
 {%- set lang = site.current_language -%}
 
-{% block body_class %}list{% endblock %}
+{% block body_class %}list home{% endblock %}
 
 {% block content %}
 {% if pm.profile_mode and pm.profile_mode.enabled %}
@@ -63,11 +64,12 @@
 {% set limit = pm.home_limit | default(10) %}
 
 {% if pm.home_info %}
-{#- The opening: title, lead, buttons and a picture from `home_info`. The
-    markdown body of the home page follows it. -#}
+{#- The opening: title, lead, buttons and a wide painting from `home_info`.
+    Then the gallery, the markdown body of the page, and the chapters. -#}
 {% set info = pm.home_info %}
+{% set seeds = info.seeds %}
 <section class="home-hero">
-    <div>
+    <div class="home-hero-text">
         <h1>{{ info.title | default(site.name) }}</h1>
         {% if info.content %}
         <p class="home-hero-lead">{{ info.content }}</p>
@@ -80,19 +82,60 @@
         </div>
         {% endif %}
     </div>
-    {% if info.image %}
-    <figure class="home-hero-picture">
-        <img src="{{ info.image if '://' in info.image else url(info.image) }}" alt="{{ info.image_alt | default('') }}">
-        {% if info.image_caption %}
-        <figcaption>{{ info.image_caption }}</figcaption>
-        {% endif %}
-    </figure>
+    {% if seeds %}
+    <div class="home-hero-picture">
+        <img id="seed-picture" src="{{ url(seeds.pictures[0].image) }}" alt="{{ seeds.alt | default('') }}" width="2200" height="1100" fetchpriority="high">
+    </div>
     {% endif %}
 </section>
+{% if seeds %}
+{#- Without JavaScript, each seed is a link to its picture. -#}
+<section class="seeds" aria-labelledby="seeds-title">
+    <div class="seeds-text">
+        <h2 id="seeds-title">{{ seeds.title }}</h2>
+        <code class="seeds-command" aria-live="polite">{% for word in seeds.command | split(" ") %}<span{% if word == "{seed}" %} class="seeds-value"{% endif %}>{{ seeds.pictures[0].seed if word == "{seed}" else word }}</span> {% endfor %}</code>
+    </div>
+    <ul>
+        {% for p in seeds.pictures %}
+        <li><a href="{{ url(p.image) }}" data-seed="{{ p.seed }}"{% if loop.first %} aria-current="true"{% endif %}>
+            <img src="{{ url(p.image) }}?w=320&fmt=webp" alt="" width="320" height="160">
+            <span>Seed {{ p.seed }}</span>
+        </a></li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+{% if pm.home_gallery %}
+<section class="home-gallery" aria-labelledby="home-gallery-title">
+    <div class="home-section-header">
+        <h2 id="home-gallery-title">{{ pm.home_gallery.title }}</h2>
+        {% if pm.home_gallery.link %}
+        <a href="{{ url(pm.home_gallery.link.url) }}">{{ pm.home_gallery.link.name }}</a>
+        {% endif %}
+    </div>
+    <ul>
+        {% for p in pm.home_gallery.pictures %}
+        <li><a href="{{ url(p.url) }}">
+            <img loading="lazy" src="{{ url(p.image) }}{{ "" if loop.first else "?w=480&fmt=webp" }}" alt="{{ p.alt | default('') }}" width="800" height="1000">
+            <span>{{ p.name }}</span>
+        </a></li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
 {% if page.content | trim %}
 <div class="home-body post-content md-content">
     {{ page.content | safe }}
 </div>
+{% endif %}
+{% if pm.home_chapters %}
+{% set section = (url(pm.home_chapters.section) ~ '/') | replace('//', '/') %}
+<section class="home-chapters" aria-labelledby="home-chapters-title">
+    <div class="home-section-header">
+        <h2 id="home-chapters-title">{{ pm.home_chapters.title }}</h2>
+    </div>
+    {{ chapters(all_pages | selectattr("url", "startingwith", section) | rejectattr("url", "equalto", section) | sort(attribute="order") | list, "rows") }}
+</section>
 {% endif %}
 {% elif page.content | trim %}
 <div class="post-content md-content">

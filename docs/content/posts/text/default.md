@@ -3,6 +3,9 @@ title: Text
 date: 2026-12-29
 lead: Paint letters as paths.
 tags: [docs, paths]
+cover: text.png
+cover_alt: "Letters painted as paths."
+cover_hidden_in_single: true
 menu:
   order: 6
 ---

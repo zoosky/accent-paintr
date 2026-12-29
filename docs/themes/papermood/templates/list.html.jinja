@@ -1,5 +1,6 @@
 {%- extends "base.html.jinja" -%}
 {%- from "_macros/post.jinja" import entry -%}
+{%- from "_macros/chapters.jinja" import chapters -%}
 {%- from "_macros/i18n.jinja" import t -%}
 {%- set pm = site.extra.papermood | default({}) -%}
 {%- set lang = site.current_language -%}
@@ -39,9 +40,13 @@
 {#- A `content:` collection in the page's frontmatter drives the listing and
     its pagination; without one, the page's children are listed. -#}
 {% set posts = page.collection if page.collection else (page.children | selectattr("date") | sort(attribute="date", reverse=true) | list) %}
+{% if pm.show_chapters and page.url ~ '/' is startingwith(url(pm.show_chapters)) %}
+{{ chapters(posts) }}
+{% else %}
 {% for p in posts %}
 {{ entry(p, pm, lang) }}
 {% endfor %}
+{% endif %}
 
 {% if page.pagination and page.pagination.total_pages > 1 %}
 <footer class="page-footer">

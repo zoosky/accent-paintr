@@ -127,6 +127,10 @@ move keeps the page's on-disk shape and rewrites references.
   replace the picture.
   Run the whole `cargo test`: `cargo test --test docs` alone does not compile the examples.
 - A new chapter needs `menu.order` in its frontmatter, which sorts the list and the previous and next
-  links, and an entry in the chapter list in `docs/content/home/default.md`.
+  links, and a `cover` picture with `cover_hidden_in_single: true` for the lists of chapters. The home
+  page, the Docs page and the list beside the text show it on their own.
+- The opening of the home page (`site.extra.papermood.home_info.seeds` in `docs/config.yaml`) shows
+  pictures of `gallery_estuary` as JPEG files from `docs/content/home/`. After changing that example,
+  paint them again with the command on the page.
 - Keep the docs consistent with the crate: crate names, uniform names, and the CLI help text
   in `docs/content/` should match `src/` and the examples.

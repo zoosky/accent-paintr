@@ -37,6 +37,11 @@ fields:
     type: boolean
     label: Hide the cover on the post only
 
+  gallery_layout:
+    type: boolean
+    label: Show each picture large, with its section beside it
+    description: Each section has a heading, a paragraph, a picture and a code block.
+
   hidden_in_home_list:
     type: boolean
     label: Keep the post out of the home feed

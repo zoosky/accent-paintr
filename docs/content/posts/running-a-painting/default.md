@@ -3,6 +3,9 @@ title: Running a Painting
 date: 2026-12-29
 lead: Preview a painting, find a seed you like, and export it.
 tags: [docs, cli]
+cover: anemone-seed-3.png
+cover_alt: "Thousands of fine threads that spread out from a ring."
+cover_hidden_in_single: true
 menu:
   order: 2
 ---

@@ -3,6 +3,9 @@ title: Images
 date: 2026-12-29
 lead: Paint with a photo or drawing, or with its colors.
 tags: [docs, images]
+cover: image.png
+cover_alt: "A painting inside of a circle, with its colors as dots around it."
+cover_hidden_in_single: true
 menu:
   order: 7
 ---

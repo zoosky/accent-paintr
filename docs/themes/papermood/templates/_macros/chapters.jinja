@@ -1,0 +1,21 @@
+{#- The chapters of a section, each with its cover. `style` is "cards" on the
+    list page and "rows" on the home page. -#}
+{%- macro chapters(items, style="cards") -%}
+<ul class="chapters chapters-{{ style }}">
+    {% for p in items %}
+    <li>
+        <a href="{{ p.url }}">
+            <span class="chapter-picture">
+                {% if p.custom.cover %}
+                <img loading="lazy" src="{{ media(p.custom.cover, p.url) }}" alt="" width="512" height="650">
+                {% endif %}
+            </span>
+            <span class="chapter-text">
+                <span class="chapter-title">{{ p.title }}</span>
+                {% if p.lead %}<span class="chapter-lead">{{ p.lead }}</span>{% endif %}
+            </span>
+        </a>
+    </li>
+    {% endfor %}
+</ul>
+{%- endmacro -%}

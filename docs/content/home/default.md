@@ -72,16 +72,3 @@ cargo run --release -- --frames 24 --output out
 ```
 
 This saves the first second of the animation as 24 PNG files in the folder `out`.
-
-### The Guide
-
-1. [Being the Illustrator](/posts/being-the-illustrator): the structure of a painting, and randomness
-2. [Running a Painting](/posts/running-a-painting): preview, seeds, export and video
-3. [Painting the Canvas](/posts/painting-the-canvas): coordinates, colors and your own types
-4. [Path Creation](/posts/path-creation): shapes and lines
-5. [Path Manipulation](/posts/path-manipulation): move, distort and subdivide
-6. [Text](/posts/text): letters as paths
-7. [Images](/posts/images): photos and drawings, and their colors
-8. [Parameters](/posts/parameters): sliders for the values of a painting
-9. [Custom Shaders](/posts/custom-shaders): GLSL for each path
-10. [Gallery](/posts/gallery): seven illustrations with their code

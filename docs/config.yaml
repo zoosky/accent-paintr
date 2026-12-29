@@ -35,14 +35,38 @@ site:
         content: >-
           Write a composition in Rust. accent-paintr paints it in a window or
           saves it as images, for print and web.
-        image: /content-media/posts/gallery/gallery-downpour.png
-        image_alt: "Downpour: a dense tangle of black, white and colored paint on raw canvas."
-        image_caption: "Downpour, painted with accent-paintr"
         buttons:
           - name: Start painting
             url: "#your-first-painting"
           - name: See the gallery
             url: /posts/gallery
+        # The wide painting of the opening. Each seed has its own picture, and
+        # `{seed}` in the command stands for the chosen one.
+        seeds:
+          title: One program, a new painting for each seed
+          alt: "Estuary: flowing bands of flat color, like water over sandbanks."
+          command: cargo run --release --example gallery_estuary -- --width 2200 --height 1100 --seed {seed} --frames 1 --output out
+          pictures:
+            - { seed: 1, image: /content-media/home/estuary-seed-1.jpg }
+            - { seed: 3, image: /content-media/home/estuary-seed-3.jpg }
+            - { seed: 4, image: /content-media/home/estuary-seed-4.jpg }
+            - { seed: 7, image: /content-media/home/estuary-seed-7.jpg }
+            - { seed: 9, image: /content-media/home/estuary-seed-9.jpg }
+      home_gallery:
+        title: Painted with accent-paintr
+        link: { name: See how they are painted, url: /posts/gallery }
+        pictures:
+          - { name: Two Faces, image: /content-media/posts/gallery/gallery-two-faces.png, url: "/posts/gallery#two-faces", alt: "A cubist portrait made of flat, angular planes." }
+          - { name: Estuary, image: /content-media/posts/gallery/gallery-estuary.png, url: "/posts/gallery#estuary", alt: "Flowing bands of flat color, like water over sandbanks." }
+          - { name: Anemone, image: /content-media/posts/gallery/gallery-anemone.png, url: "/posts/gallery#anemone", alt: "Thousands of fine threads that spread out from a ring." }
+          - { name: Boulevard, image: /content-media/posts/gallery/gallery-boulevard.png, url: "/posts/gallery#boulevard", alt: "Black lines on white, with a few red, blue and yellow fields." }
+          - { name: Strata, image: /content-media/posts/gallery/gallery-strata.png, url: "/posts/gallery#strata", alt: "Layered islands surrounded by contour lines." }
+          - { name: Squall, image: /content-media/posts/gallery/gallery-squall.png, url: "/posts/gallery#squall", alt: "Fishing boats in a stormy sea, almost lost in golden mist." }
+          - { name: Downpour, image: /content-media/posts/gallery/gallery-downpour.png, url: "/posts/gallery#downpour", alt: "A dense tangle of black, white and colored paint on raw canvas." }
+      home_chapters:
+        title: The guide
+        section: /posts
+      show_chapters: /posts   # chapters beside the text, on wide screens
       menu:
         - name: Docs
           url: /posts

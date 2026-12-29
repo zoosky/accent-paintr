@@ -1,0 +1,56 @@
+// Pages with `gallery_layout: true`: each picture is large, and the heading,
+// the text and the code of its section stand beside it.
+
+@use 'variables' as *;
+
+.gallery-layout .post-single:not(:has(> .toc)) > .post-content {
+    max-width: none;
+}
+
+.gallery-layout .md-content img {
+    width: 100%;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+}
+
+// The commands fit beside the picture.
+.gallery-layout .md-content pre {
+    font-size: 13px;
+}
+
+@media screen and (min-width: $breakpoint-lg) {
+    .gallery-layout .md-content {
+        display: grid;
+        grid-template-columns: minmax(0, 13fr) minmax(0, 11fr);
+        grid-auto-flow: dense;
+        // Per section: heading, text, code. Only the row of the code grows with
+        // the picture. The two paragraphs at the top use the first two rows.
+        grid-auto-rows: minmax(min-content, 0) auto minmax(min-content, 0);
+        column-gap: 56px;
+
+        > * {
+            grid-column: 2;
+            min-width: 0;
+        }
+
+        > p:not(h3 ~ p) {
+            grid-column: 1 / -1;
+            max-width: var(--main-width);
+        }
+
+        > h3 {
+            margin: 96px 0 12px;
+            font-size: clamp(32px, 4vw, 52px);
+            line-height: 1;
+            letter-spacing: -0.03em;
+        }
+
+        > p:has(> img) {
+            grid-column: 1;
+            grid-row: span 3;
+            margin: 96px 0 0;
+        }
+    }
+}

@@ -3,6 +3,9 @@ title: Being the Illustrator
 date: 2026-12-28
 lead: The interface between your code and accent-paintr.
 tags: [docs, illustrator]
+cover: randomness.png
+cover_alt: "Red dots of different sizes, scattered at random."
+cover_hidden_in_single: true
 menu:
   order: 1
 ---

@@ -134,6 +134,54 @@
         }, { passive: true });
     }
 
+    // --- seeds of the opening painting --------------------------------------
+    // A seed wipes its painting over the last one and changes the command.
+    var seeds = document.querySelector('.seeds');
+    var seedPicture = document.getElementById('seed-picture');
+    if (seeds && seedPicture) {
+        var seedLinks = seeds.querySelectorAll('a[data-seed]');
+        var seedValue = seeds.querySelector('.seeds-value');
+        var wanted = null;
+        var showSeed = function (link) {
+            wanted = link;
+            seedLinks.forEach(function (other) {
+                if (other === link) other.setAttribute('aria-current', 'true');
+                else other.removeAttribute('aria-current');
+            });
+            seedValue.textContent = link.dataset.seed;
+            var next = new Image();
+            next.alt = '';
+            next.src = link.href;
+            next.decode().then(function () {
+                if (wanted !== link) return; // another seed was chosen meanwhile
+                var settle = function () {
+                    if (wanted === link) seedPicture.src = link.href;
+                    next.remove();
+                };
+                if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                    settle();
+                    return;
+                }
+                next.className = 'is-next';
+                next.addEventListener('animationend', settle);
+                seedPicture.parentNode.appendChild(next);
+            }).catch(function () { seedPicture.src = link.href; });
+        };
+        seedLinks.forEach(function (link) {
+            link.setAttribute('role', 'button');
+            link.addEventListener('click', function (e) {
+                if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                e.preventDefault();
+                showSeed(link);
+            });
+            link.addEventListener('keydown', function (e) {
+                if (e.key !== ' ') return;
+                e.preventDefault();
+                showSeed(link);
+            });
+        });
+    }
+
     // --- copy buttons on code blocks ---------------------------------------
     if (document.body.dataset.copyCode !== 'off') {
         var copyLabel = document.body.dataset.copyLabel || 'copy';

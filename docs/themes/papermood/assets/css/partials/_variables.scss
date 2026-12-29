@@ -19,7 +19,7 @@ $gap: 32px !default;
 $gap-mobile: 20px !default;
 $content-gap: 24px !default;
 // The whole layout: header, page and footer share this width and left edge.
-$nav-width: 992px !default;
+$nav-width: 1200px !default;
 // The text column. The rest of the layout holds the table of contents.
 $main-width: 704px !default;
 $toc-width: 224px !default;
@@ -33,6 +33,9 @@ $radius: 8px !default;
 $breakpoint-md: 768px !default;
 // From this width on, the table of contents stands beside the text.
 $breakpoint-wide: 1080px !default;
+// From this width on, the chapters stand on the other side of the text.
+$breakpoint-full: 1240px !default;
+$chapter-nav-width: 184px !default;
 // Below this width the back-to-top button moves up on list pages.
 $breakpoint-lg: 900px !default;
 

@@ -3,6 +3,9 @@ title: Painting the Canvas
 date: 2026-12-28
 lead: Coordinates, colors, and the canvas you paint on.
 tags: [docs, canvas]
+cover: gradients.png
+cover_alt: "A sunset made of gradients."
+cover_hidden_in_single: true
 menu:
   order: 3
 ---
