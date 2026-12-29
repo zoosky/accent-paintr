@@ -1,6 +1,7 @@
 site:
   name: "accent-paintr specs"
   description: "Decisions, epics, features, bugs and the glossary of accent-paintr."
+  timezone: "Europe/Zurich"
   language: "en"
   # The engineeringdocs theme measures URL depth with literal segment counts
   # (section navigation, Live counts), so the site keeps the no-slash URLs.

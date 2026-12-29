@@ -12,6 +12,7 @@ theme:
 site:
   name: "accent-paintr"
   description: "A brush for generative art."
+  timezone: Europe/Zurich
   # The site's public URL. Feeds and social tags use it for absolute links,
   # and its path (/accent-paintr) prefixes every internal link in the build.
   url: "https://zoosky.github.io/accent-paintr"
