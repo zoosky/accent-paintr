@@ -69,6 +69,7 @@ fn impl_parameters(input: DeriveInput) -> Result<TokenStream> {
     };
     let ident = input.ident;
     let (mut parameters, mut values, mut names) = (vec![], vec![], vec![]);
+    let mut checks = vec![];
     for (i, field) in fields.named.iter().enumerate() {
         let name = field.ident.as_ref().expect("the fields have names");
         let kind = &field.ty;
@@ -97,7 +98,12 @@ fn impl_parameters(input: DeriveInput) -> Result<TokenStream> {
             ));
         };
         let range = match (min, max) {
-            (Some(min), Some(max)) => quote!(Some(((#min) as f64, (#max) as f64))),
+            (Some(min), Some(max)) => {
+                if [&default, &min, &max].into_iter().all(is_constant) {
+                    checks.push(check(kind, &default, &min, &max));
+                }
+                quote!(Some((#min, #max)))
+            }
             (None, None) if !is_number(kind) => quote!(None),
             _ => {
                 return Err(Error::new(
@@ -117,6 +123,8 @@ fn impl_parameters(input: DeriveInput) -> Result<TokenStream> {
         ));
     }
     Ok(quote!(
+        #(#checks)*
+
         impl ::accent_paintr::parameters::Parameters for #ident {
             fn parameters() -> ::std::vec::Vec<::accent_paintr::parameters::Parameter> {
                 ::std::vec![#(#parameters),*]
@@ -182,11 +190,44 @@ fn impl_choice(input: DeriveInput) -> Result<TokenStream> {
     ))
 }
 
+/// Returns code that does not compile if the default is not in the range. Then a preview with `--watch`
+/// goes on with the old code.
+fn check(kind: &Type, default: &Expr, min: &Expr, max: &Expr) -> TokenStream {
+    let is_whole = is_one_of(kind, &WHOLE);
+    quote!(
+        const _: () = {
+            let (default, min, max): (#kind, #kind, #kind) = (#default, #min, #max);
+            assert!(
+                min <= default && default <= max,
+                "the default of a parameter has to be from min to max"
+            );
+            assert!(
+                !#is_whole || (min as f64 >= -9007199254740992. && max as f64 <= 9007199254740992.),
+                "a parameter can have whole numbers up to 2^53"
+            );
+        };
+    )
+}
+
+/// Whether the compiler can surely calculate the value.
+fn is_constant(value: &Expr) -> bool {
+    match value {
+        Expr::Lit(_) | Expr::Path(_) => true,
+        Expr::Unary(value) => is_constant(&value.expr),
+        _ => false,
+    }
+}
+
+const WHOLE: [&str; 10] = [
+    "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize",
+];
+
+fn is_one_of(kind: &Type, names: &[&str]) -> bool {
+    matches!(kind, Type::Path(path) if names.iter().any(|name| path.path.is_ident(name)))
+}
+
 fn is_number(kind: &Type) -> bool {
-    const NUMBERS: [&str; 12] = [
-        "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64",
-    ];
-    matches!(kind, Type::Path(path) if NUMBERS.iter().any(|number| path.path.is_ident(number)))
+    is_one_of(kind, &WHOLE) || is_one_of(kind, &["f32", "f64"])
 }
 
 /// Returns a name as it is written on the command line: `ring_count` and `RingCount` become

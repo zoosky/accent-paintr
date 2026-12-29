@@ -2,11 +2,15 @@
 
 pub use accent_paintr_derive::{Choice, Parameters};
 
-use crate::Options;
+use crate::{
+    Options, preview,
+    watch::{self, State},
+};
 use clap::{
     Arg, ArgMatches, Command, CommandFactory, FromArgMatches,
     builder::{PossibleValuesParser, TypedValueParser},
 };
+use std::{ffi::OsString, panic::catch_unwind};
 
 /// The values of a painting that can be changed. Derive it for a struct with [`Parameters`], and use
 /// it with `run_fn_with`.
@@ -69,9 +73,14 @@ impl Parameter {
     pub fn new<T: ParameterType>(
         name: &'static str,
         help: &'static str,
-        range: Option<(f64, f64)>,
+        range: Option<(T, T)>,
         default: T,
     ) -> Self {
+        // The limits are rounded like all values, or else they could be outside of the range.
+        let range = range.and_then(|(min, max)| match (min.to_value(), max.to_value()) {
+            (Value::Number(min), Value::Number(max)) => Some((min, max)),
+            _ => None,
+        });
         let parameter = Self {
             name,
             help,
@@ -80,6 +89,12 @@ impl Parameter {
         };
         if let Err(e) = parameter.parse(&parameter.text(parameter.default)) {
             panic!("the default of the parameter {} is wrong: {}", name, e);
+        }
+        if let Kind::Number { min, max, digits } = parameter.kind
+            && digits == Digits::None
+            && min.abs().max(max.abs()) > 9_007_199_254_740_992.
+        {
+            panic!("the parameter {} can have whole numbers up to 2^53", name);
         }
         parameter
     }
@@ -102,7 +117,13 @@ impl Parameter {
     fn parse(&self, text: &str) -> Result<Value, String> {
         match self.kind {
             Kind::Number { min, max, digits } => {
-                let number: f64 = text.parse().map_err(|_| "it is not a number")?;
+                let number = match digits {
+                    Digits::Single => text.parse::<f32>().map(|number| number.to_value()),
+                    _ => text.parse().map(Value::Number),
+                };
+                let Ok(Value::Number(number)) = number else {
+                    return Err("it is not a number".to_string());
+                };
                 if digits == Digits::None && number.fract() != 0. {
                     return Err("it has to be a whole number".to_string());
                 }
@@ -129,12 +150,17 @@ impl Parameter {
         self.parse(&self.text(value)).unwrap_or(value)
     }
 
+    /// Other options have no ids like this one.
+    fn id(&self) -> String {
+        format!("parameter-{}", self.name)
+    }
+
     fn argument(&self) -> Arg {
         let help = match self.kind {
             Kind::Number { min, max, .. } => format!("{} [from {} to {}]", self.help, min, max),
             _ => self.help.to_string(),
         };
-        let argument = Arg::new(self.name)
+        let argument = Arg::new(self.id())
             .long(self.name)
             .help(help.trim().to_string())
             .help_heading("Parameters of this painting")
@@ -233,7 +259,7 @@ fn read<P: Parameters>(matches: &ArgMatches) -> Result<(Options, P), clap::Error
         .iter()
         .map(|parameter| {
             *matches
-                .get_one(parameter.name)
+                .get_one(&parameter.id())
                 .unwrap_or(&parameter.default)
         })
         .collect();
@@ -244,7 +270,25 @@ impl Options {
     /// Reads the options and the parameters of the painting from the command line. Ends the program
     /// if they are wrong, or to show the help.
     pub fn with_parameters<P: Parameters>() -> (Self, P) {
-        read(&command::<P>().get_matches()).unwrap_or_else(|e| e.exit())
+        let read_all = || read::<P>(&command::<P>().try_get_matches()?);
+        if State::resume().is_none() {
+            return read_all().unwrap_or_else(|e| e.exit());
+        }
+        // With `--watch`, a mistake in the new code must not end the preview.
+        let (options, parameters) = match catch_unwind(read_all) {
+            Ok(Ok(all)) => all,
+            failed => {
+                // Panics are printed already.
+                if let Ok(Err(e)) = failed {
+                    let _ = e.print();
+                }
+                preview::tell("the painting cannot start, change the code to go on");
+                watch::start_again()
+            }
+        };
+        let mut controls = Controls::new(&parameters);
+        controls.restore(&State::resume_parameters()[0]);
+        (options, P::from_values(&controls.values))
     }
 }
 
@@ -280,30 +324,51 @@ impl Controls {
         options.join(" ")
     }
 
-    /// Returns the values that a person has changed, for `restore`.
-    pub fn changes(&self) -> String {
-        let mut text = String::new();
-        for ((parameter, value), start) in self.parameters.iter().zip(&self.values).zip(&self.start)
-        {
-            if value != start {
-                text += &format!("{}={}\n", parameter.name, parameter.text(*value));
+    /// Returns the values of the command line, and those that were changed with sliders, both for
+    /// `restore`.
+    pub fn changes(&self) -> [String; 2] {
+        let defaults: Vec<_> = self.parameters.iter().map(|p| p.default).collect();
+        [(&self.start, &defaults), (&self.values, &self.start)].map(|(values, before)| {
+            let mut text = String::new();
+            for ((parameter, value), before) in self.parameters.iter().zip(values).zip(before) {
+                if value != before {
+                    text += &format!("{}={}\n", parameter.name, parameter.text(*value));
+                }
             }
-        }
-        text
+            text
+        })
     }
 
     /// Sets the values that the painting before had. The code may have changed, so parameters can be
     /// missing or have other limits.
     pub fn restore(&mut self, changes: &str) {
         for (name, text) in changes.lines().filter_map(|line| line.split_once('=')) {
-            for (parameter, value) in self.parameters.iter().zip(&mut self.values) {
-                if parameter.name == name
-                    && let Ok(new) = parameter.parse(text)
-                {
-                    *value = new;
-                }
+            let place = self.parameters.iter().position(|p| p.name == name);
+            match place.map(|i| (i, self.parameters[i].parse(text))) {
+                Some((i, Ok(value))) => self.values[i] = value,
+                _ => preview::tell(&format!("--{} {} does not work any more", name, text)),
             }
         }
+    }
+
+    /// Returns the arguments of the command line without the parameters.
+    pub fn remove_from(&self, arguments: impl Iterator<Item = OsString>) -> Vec<OsString> {
+        let mut others = vec![];
+        let mut arguments = arguments;
+        while let Some(argument) = arguments.next() {
+            let text = argument.to_string_lossy();
+            let name = text.strip_prefix("--").unwrap_or_default();
+            let (name, has_value) = match name.split_once('=') {
+                Some((name, _)) => (name, true),
+                None => (name, false),
+            };
+            if !self.parameters.iter().any(|p| p.name == name) {
+                others.push(argument);
+            } else if !has_value {
+                arguments.next();
+            }
+        }
+        others
     }
 }
 
@@ -380,16 +445,50 @@ mod test {
     fn changed_values_are_restored() {
         let (_, look) = parse("--ring-count 9").unwrap();
         let mut controls = Controls::new(&look);
-        assert_eq!(controls.changes(), "");
+        assert_eq!(controls.changes(), ["ring-count=9\n", ""]);
         controls.values[1] = Value::Number(0.5);
         controls.values[3] = Value::Choice(0);
         let changes = controls.changes();
-        assert_eq!(changes, "wobble=0.5\npalette=warm\n");
+        assert_eq!(changes, ["ring-count=9\n", "wobble=0.5\npalette=warm\n"]);
 
         let mut new = Controls::new(&parse("").unwrap().1);
-        new.restore(&changes);
+        new.restore(&changes[1]);
+        // The code has changed.
         new.restore("wobble=7\nmissing=1\n");
         let expected = "--ring-count 12 --wobble 0.5 --filled true --palette warm";
         assert_eq!(new.arguments(), expected);
+
+        let arguments = "--watch --ring-count 9 --seed 4 --wobble=0.5 -f 3";
+        let others = new.remove_from(arguments.split(' ').map(OsString::from));
+        assert_eq!(others, ["--watch", "--seed", "4", "-f", "3"]);
+    }
+
+    #[derive(Parameters)]
+    struct Limits {
+        #[parameter(default = std::f32::consts::TAU, min = 0., max = std::f32::consts::TAU)]
+        angle: f32,
+        #[parameter(default = 1, min = 0, max = 4294967295)]
+        large: u32,
+        /// There is an option with this name in the code, but not on the command line.
+        #[parameter(default = 5, min = 1, max = 60)]
+        framerate: u32,
+    }
+
+    #[test]
+    fn limits_are_in_their_range() {
+        let read = |text: &str| {
+            let words = format!("test {}", text);
+            let words = words.trim().split(' ');
+            let matches = command::<Limits>().try_get_matches_from(words).unwrap();
+            read::<Limits>(&matches).unwrap()
+        };
+        let (_, limits) = read("");
+        assert_eq!(limits.angle, std::f32::consts::TAU);
+        let text = Controls::new(&limits).arguments();
+        assert_eq!(text, "--angle 6.2831855 --large 1 --framerate 5");
+        let (options, limits) = read("--angle 6.2831855 --large 4294967295 --framerate 7");
+        assert_eq!((limits.large, limits.framerate), (u32::MAX, 7));
+        assert_eq!(limits.angle, std::f32::consts::TAU);
+        assert_eq!(options.world.framerate, 24);
     }
 }

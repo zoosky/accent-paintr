@@ -360,7 +360,12 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         encoder.set_pixel_dims(self.options.dpi.map(pixel_dimensions));
         for (name, text) in settings::describe(&self.options, frame, self.commit, &self.parameters)
         {
-            encoder.add_text_chunk(name.to_string(), text)?;
+            // The names of parameters can have any letters, but the simple kind of text cannot.
+            if text.chars().all(|letter| letter <= '\u{ff}') {
+                encoder.add_text_chunk(name.to_string(), text)?;
+            } else {
+                encoder.add_itxt_chunk(name.to_string(), text)?;
+            }
         }
         let mut writer = encoder.write_header()?;
         writer.write_image_data(&pixels)?;

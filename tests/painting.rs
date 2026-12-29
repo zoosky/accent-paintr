@@ -1053,6 +1053,15 @@ struct Look {
     red: f32,
     #[parameter(default = false)]
     is_blue: bool,
+    #[parameter(default = Tone::Hell)]
+    tone: Tone,
+}
+
+/// Not all letters are Latin.
+#[derive(Choice)]
+enum Tone {
+    Hell,
+    Тёмный,
 }
 
 fn parameters_are_saved(output: &Path) {
@@ -1067,11 +1076,14 @@ fn parameters_are_saved(output: &Path) {
         .unwrap();
     let texts = &reader.info().uncompressed_latin1_text;
     let text = |name: &str| &texts.iter().find(|text| text.keyword == name).unwrap().text;
-    assert_eq!(text("Parameters"), "--red 0.7 --is-blue true");
+    assert_eq!(text("Parameters"), "--red 0.7 --is-blue true --tone hell");
     let settings: Vec<_> = text("Settings").split(' ').collect();
     let again = fs::read(&save(output, "parameters", &settings)[0]).unwrap();
     assert!(first == again);
 
+    let dark = ["--tone", "тёмный"];
+    let pixel = picture(output, "parameters", &dark).get_pixel(9, 9).0;
+    assert_eq!(pixel, [color(0.25), 255, 0, 255]);
     let default = picture(output, "parameters", &[]).get_pixel(9, 9).0;
     assert_eq!(default, [color(0.25), 0, 0, 255]);
     let folder = ["--output", output.to_str().unwrap()];
@@ -1211,8 +1223,12 @@ fn main() -> Result<()> {
         if name == "parameters" {
             let (options, look) = Options::with_parameters::<Look>();
             return run_fn_with(options, look, |_gpu, _world, look, _rng| {
+                let green = match look.tone {
+                    Tone::Hell => 0.,
+                    Tone::Тёмный => 1.,
+                };
                 Ok(move |ctx: Context, canvas: &mut Canvas| {
-                    canvas.set_color(LinSrgb::new(look.red, 0., f32::from(look.is_blue as u8)));
+                    canvas.set_color(LinSrgb::new(look.red, green, f32::from(look.is_blue as u8)));
                     canvas.paint(Filled(ctx.world));
                 })
             });

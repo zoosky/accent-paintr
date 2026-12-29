@@ -1,6 +1,6 @@
 //! Builds the painting again when its code changes, and replaces the running program with the new one.
 
-use crate::{Result, preview};
+use crate::{Result, parameters::Controls, preview};
 use anyhow::{anyhow, bail};
 use std::{
     collections::BTreeMap,
@@ -20,8 +20,8 @@ use std::{
 
 /// Tells the new program what the old one showed.
 const VARIABLE: &str = "ACCENT_PAINTR_RESUME";
-/// The values of the sliders that were changed.
-const PARAMETERS: &str = "ACCENT_PAINTR_PARAMETERS";
+/// The parameters from the command line, and those that were changed with sliders.
+const PARAMETERS: [&str; 2] = ["ACCENT_PAINTR_PARAMETERS", "ACCENT_PAINTR_CHANGES"];
 
 /// How often the files are checked.
 const INTERVAL: Duration = Duration::from_millis(300);
@@ -50,9 +50,10 @@ impl State {
         Self::parse(&env::var(VARIABLE).ok()?)
     }
 
-    /// Returns what the sliders of the program before this one had changed.
-    pub fn resume_parameters() -> String {
-        env::var(PARAMETERS).unwrap_or_default()
+    /// Returns the parameters of the program before this one: those of the command line, and those
+    /// that were changed with sliders.
+    pub fn resume_parameters() -> [String; 2] {
+        PARAMETERS.map(|name| env::var(name).unwrap_or_default())
     }
 
     fn parse(text: &str) -> Option<Self> {
@@ -174,18 +175,44 @@ impl Watcher {
     }
 
     /// Replaces this program with the new one. This returns only if it does not work.
-    pub fn replace(&self, state: State, parameters: &str) -> anyhow::Error {
+    pub fn replace(&self, state: State, controls: &Controls) -> anyhow::Error {
+        // The new code may not have the parameters of the command line any more.
+        let arguments = controls.remove_from(env::args_os().skip(1));
         let mut command = Command::new(&self.program);
-        command
-            .args(env::args_os().skip(1))
-            .env(VARIABLE, state.write())
-            .env(PARAMETERS, parameters);
-        #[cfg(unix)]
-        let error = std::os::unix::process::CommandExt::exec(&mut command);
-        #[cfg(not(unix))]
-        let error = "this system cannot replace programs";
-        anyhow!("could not start the new code: {}", error)
+        command.args(arguments).env(VARIABLE, state.write());
+        command.envs(PARAMETERS.into_iter().zip(controls.changes()));
+        run_instead(command)
     }
+}
+
+/// Waits for new code after a mistake that comes before the window, and then starts it. The new
+/// program gets the same state as this one.
+pub fn start_again() -> ! {
+    let error = match Watcher::start(true) {
+        Ok(watcher) => {
+            while !watcher.is_ready() {
+                thread::sleep(INTERVAL);
+            }
+            let mut command = Command::new(&watcher.program);
+            command.args(env::args_os().skip(1));
+            run_instead(command)
+        }
+        Err(e) => e,
+    };
+    eprintln!("Error: {:?}", error);
+    std::process::exit(1);
+}
+
+/// Replaces this program. This returns only if it does not work.
+#[cfg(unix)]
+fn run_instead(mut command: Command) -> anyhow::Error {
+    let error = std::os::unix::process::CommandExt::exec(&mut command);
+    anyhow!("could not start the new code: {}", error)
+}
+
+#[cfg(not(unix))]
+fn run_instead(_: Command) -> anyhow::Error {
+    anyhow!("this system cannot replace programs")
 }
 
 /// Runs cargo, which prints the errors. Returns whether it worked.

@@ -145,7 +145,9 @@ impl ApplicationHandler for Events {
         let is_key = matches!(event, WindowEvent::KeyboardInput { .. });
         let (Some(panel), Some(Ok(window))) = (&mut self.panel, &self.window) else {
             self.actions
-                .extend(action.filter(|_| !(is_key && self.is_unasked)));
+                .extend(action.filter(|action| {
+                    !(is_key && self.is_unasked) && *action != Action::Parameters
+                }));
             return;
         };
         let is_typing = panel.wants_keys();
@@ -371,7 +373,8 @@ impl PreviewWindow {
             return Ok(());
         };
         if let Some(panel) = &mut self.events.panel {
-            panel.update(&self.gpu, &self.window)?;
+            let size = (self.config.width, self.config.height);
+            panel.update(&self.gpu, &self.window, size)?;
             if panel.take_change() {
                 self.events.actions.push(Action::Change);
             }

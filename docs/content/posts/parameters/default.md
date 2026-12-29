@@ -35,7 +35,7 @@ struct Look {
 }
 ```
 
-Each field needs a `default`, and numbers also need `min` and `max`. A field can have one of these types:
+Each field needs a `default`, and numbers also need `min` and `max`, all of the same type as the field. A field can have one of these types:
 
 - a number, such as `f32` or `u32`, which gets a slider. Click on the number next to it to type a value
 - `bool`, which gets a checkbox

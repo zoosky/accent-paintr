@@ -88,8 +88,9 @@ impl Panel {
         std::mem::take(&mut self.has_change)
     }
 
-    /// Prepares the next look of the panel for `paint`.
-    pub fn update(&mut self, gpu: &Gpu, window: &Window) -> Result<()> {
+    /// Prepares the next look of the panel for `paint`, on a texture of this size. The window may
+    /// have another one already.
+    pub fn update(&mut self, gpu: &Gpu, window: &Window, size: (u32, u32)) -> Result<()> {
         let input = self.input.take_egui_input(window);
         let mut controls = self.controls.borrow_mut();
         let before = controls.values.clone();
@@ -111,7 +112,7 @@ impl Panel {
             .tessellate(output.shapes, output.pixels_per_point);
         let points = output.pixels_per_point;
         self.painter
-            .update(gpu, window, output.textures_delta, shapes, points)
+            .update(gpu, size, output.textures_delta, shapes, points)
     }
 
     pub fn paint(&self, pass: &mut RenderPass) {
@@ -265,7 +266,7 @@ impl Painter {
     fn update(
         &mut self,
         gpu: &Gpu,
-        window: &Window,
+        (width, height): (u32, u32),
         mut textures: egui::TexturesDelta,
         shapes: Vec<egui::ClippedPrimitive>,
         pixels_per_point: f32,
@@ -278,14 +279,8 @@ impl Painter {
             }
 
             let device = gpu.device();
-            let size = window.inner_size();
             let points = |pixels: u32| (pixels as f32 / pixels_per_point).to_bits();
-            let view = [
-                points(size.width),
-                points(size.height),
-                u32::from(self.encode),
-                0,
-            ];
+            let view = [points(width), points(height), u32::from(self.encode), 0];
             let view = device.create_buffer_init(&BufferInitDescriptor {
                 label: Some("panel"),
                 contents: bytemuck::bytes_of(&view),
@@ -309,14 +304,8 @@ impl Painter {
                     ((points * pixels_per_point).round().max(0.) as u32).min(limit)
                 };
                 let clip = shape.clip_rect;
-                let (left, right) = (
-                    pixels(clip.min.x, size.width),
-                    pixels(clip.max.x, size.width),
-                );
-                let (top, bottom) = (
-                    pixels(clip.min.y, size.height),
-                    pixels(clip.max.y, size.height),
-                );
+                let (left, right) = (pixels(clip.min.x, width), pixels(clip.max.x, width));
+                let (top, bottom) = (pixels(clip.min.y, height), pixels(clip.max.y, height));
                 if left >= right || top >= bottom || mesh.indices.is_empty() {
                     continue;
                 }

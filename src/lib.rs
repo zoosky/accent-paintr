@@ -413,7 +413,7 @@ where
         .then(|| Watcher::start(resumed.is_some()))
         .transpose()?;
     if resumed.is_some() {
-        controls.restore(&State::resume_parameters());
+        controls.restore(&State::resume_parameters()[1]);
     }
     let controls = Rc::new(RefCell::new(controls));
     let commit = Commit::find();
@@ -493,6 +493,7 @@ where
 
     let mut seeds = Seeds::new(resumed.map_or(options.world.seed, |state| state.seed));
     let mut shown_seed = None;
+    let mut was_shown = false;
     if resumed.is_some() {
         preview::tell("started again with the new code");
     } else if options.output.is_none() {
@@ -563,7 +564,9 @@ where
             renderer.render_frames(|ctx, canvas| paint_fn(ctx, canvas))
         };
         // A mistake in the new code or a bad value must not end the preview.
-        let report = if watcher.is_none() && !now.has_changed() {
+        let can_go_on = watcher.is_some()
+            || (was_shown && options.output.is_none() && !now.parameters.is_empty());
+        let report = if !can_go_on {
             run()?
         } else {
             match catch_unwind(AssertUnwindSafe(run)) {
@@ -588,6 +591,7 @@ where
             }
         };
 
+        was_shown = true;
         if report.rebuild.contains(&Action::Replace)
             && let Some(watcher) = &watcher
             && let RenderStrategy::Screen { window, .. } = &strategy
@@ -600,7 +604,7 @@ where
                 seed: seeds.current(),
                 window: window.state((output_width, output_height)),
             };
-            return Err(watcher.replace(state, &controls.borrow().changes()));
+            return Err(watcher.replace(state, &controls.borrow()));
         }
         if !report.rebuild.is_empty() {
             if report.rebuild.contains(&Action::Restart) {
