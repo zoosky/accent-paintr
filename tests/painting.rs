@@ -1,0 +1,258 @@
+//! Checks what a painting saves and how its command line behaves.
+//!
+//! This has its own main, because on macOS only the main thread may open a graphics context. It
+//! starts itself again as a painting, chosen with the variable `PAINTING`.
+
+use accent_paintr::prelude::*;
+use image::{DynamicImage, GenericImageView};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+/// The width and height of the world.
+const SIZE: u32 = 64;
+
+fn paint(name: &str, ctx: Context, canvas: &mut Canvas) {
+    let world = ctx.world;
+    let white = LinSrgb::new(1., 1., 1.);
+    let black = LinSrgb::new(0., 0., 0.);
+    match name {
+        // Stripes from 0 to 2 percent of light.
+        "dark" => {
+            for x in 0..SIZE {
+                let light = x as f32 / SIZE as f32 * 0.02;
+                canvas.set_color(LinSrgb::new(light, light, light));
+                canvas.paint(Filled(Rect {
+                    bottom_left: P2::new(x as f32, 0.),
+                    width: 1.,
+                    height: world.height,
+                }));
+            }
+        }
+        "half" => {
+            canvas.set_color_alpha(white, 0.5);
+            canvas.paint(Filled(world));
+        }
+        "line" => {
+            canvas.set_color(black);
+            canvas.paint(Filled(world));
+            canvas.set_color(white);
+            canvas.move_to(P2::new(0., 32.));
+            canvas.line_to(P2::new(world.width, 32.));
+            canvas.stroke();
+        }
+        "ellipse" => {
+            canvas.set_color(white);
+            canvas.paint(Filled(world));
+            canvas.set_color(black);
+            canvas.paint(Filled(
+                Ellipse::new(world.center(), V2::new(28., 10.)).with_phase(Angle::degrees(60.)),
+            ));
+        }
+        "nan" => {
+            canvas.move_to(P2::new(0., 0.));
+            canvas.line_to(P2::new(f32::NAN, 1.));
+            canvas.line_to(P2::new(5., 5.));
+            canvas.fill();
+        }
+        "nan_width" => canvas.paint(Stroked {
+            element: world,
+            width: f32::NAN,
+        }),
+        _ => panic!("there is no painting {}", name),
+    }
+}
+
+/// A test, with a folder that it can use.
+type Test = fn(&Path);
+
+/// Runs a painting, and stops it if it takes too long.
+fn run(name: &str, args: &[&str]) -> Result<Output> {
+    let mut child = Command::new(env::current_exe()?)
+        .args(["--width", &SIZE.to_string(), "--height", &SIZE.to_string()])
+        .args(args)
+        .env("PAINTING", name)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let start = Instant::now();
+    while child.try_wait()?.is_none() {
+        if start.elapsed() > Duration::from_secs(20) {
+            child.kill()?;
+            child.wait()?;
+            panic!("{} {:?} does not end", name, args);
+        }
+        sleep(Duration::from_millis(5));
+    }
+    Ok(child.wait_with_output()?)
+}
+
+/// Runs a painting and returns the files it saves, by name.
+fn save(output: &Path, name: &str, args: &[&str]) -> Vec<PathBuf> {
+    let _ = fs::remove_dir_all(output);
+    let result = run(
+        name,
+        &[&["--output", output.to_str().unwrap()], args].concat(),
+    )
+    .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let mut files: Vec<_> = fs::read_dir(output)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    files.sort();
+    files
+}
+
+fn picture(output: &Path, name: &str, args: &[&str]) -> DynamicImage {
+    let args = [&["--frames", "1"], args].concat();
+    image::open(&save(output, name, &args)[0]).unwrap()
+}
+
+/// Expects an error message with the given text, and no panic.
+fn fails_with(name: &str, args: &[&str], text: &str) {
+    let result = run(name, args).unwrap();
+    let message = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success());
+    assert!(!message.contains("panicked"), "{}", message);
+    assert!(message.contains(text), "{}", message);
+}
+
+fn dark_tones_are_smooth(output: &Path) {
+    let image = picture(output, "dark", &[]);
+    let mut tones: Vec<_> = (0..SIZE).map(|x| image.get_pixel(x, 30).0[0]).collect();
+    tones.dedup();
+    assert!(tones.len() > 30, "only {:?}", tones);
+}
+
+fn transparency_is_saved(output: &Path) {
+    let pixel = picture(output, "half", &[]).get_pixel(30, 30).0;
+    assert_eq!(pixel, [255, 255, 255, 128]);
+}
+
+fn default_lines_scale(output: &Path) {
+    let light = |scale: u32| {
+        let image = picture(output, "line", &["--scale", &scale.to_string()]);
+        let column = (0..image.height()).map(|y| image.get_pixel(image.width() / 2, y).0[0]);
+        column.filter(|light| *light > 200).count()
+    };
+    assert_eq!(light(8), 8);
+    assert_eq!(light(16), 16);
+}
+
+fn frames_and_seeds_start_empty(output: &Path) {
+    let alphas = |args: &[&str]| -> Vec<u8> {
+        let files = save(output, "half", args);
+        let alpha = |file| image::open(file).unwrap().get_pixel(30, 30).0[3];
+        files.iter().map(alpha).collect()
+    };
+    assert_eq!(alphas(&["--frames", "3"]), [128; 3]);
+    assert_eq!(alphas(&["--frames", "3", "--brainstorm"]), [128; 3]);
+    // Frame 0 is painted, but not saved.
+    assert_eq!(alphas(&["--frames", "2", "--keep-paint"]), [191, 223]);
+    let seeds = alphas(&["--frames", "2", "--brainstorm", "--keep-paint"]);
+    assert_eq!(seeds, [191; 2]);
+}
+
+fn turned_ellipses_are_whole(output: &Path) {
+    let image = picture(output, "ellipse", &["--scale", "4"]);
+    let (mut left, mut right, mut top, mut bottom) = (u32::MAX, 0, u32::MAX, 0);
+    let mut area = 0;
+    for (x, y, pixel) in image.pixels() {
+        if pixel.0[0] < 128 {
+            left = left.min(x);
+            right = right.max(x);
+            top = top.min(y);
+            bottom = bottom.max(y);
+            area += 1;
+        }
+    }
+    // How far an ellipse with the radii 28 and 10, turned by 60 degrees, reaches from its center.
+    let (sin, cos) = Angle::degrees(60.).sin_cos();
+    let (x, y) = (
+        (28. * cos).hypot(10. * sin) * 4.,
+        (28. * sin).hypot(10. * cos) * 4.,
+    );
+    let edges = [
+        (left, 128. - x),
+        (right, 127. + x),
+        (top, 128. - y),
+        (bottom, 127. + y),
+    ];
+    for (edge, expected) in edges {
+        assert!(
+            (edge as f32 - expected).abs() <= 1.5,
+            "{} is not {}",
+            edge,
+            expected
+        );
+    }
+    let expected = PI * 28. * 10. * 16.;
+    assert!((area as f32 / expected - 1.).abs() < 0.02, "area {}", area);
+}
+
+fn help_has_its_short_form(_: &Path) {
+    let help = run("half", &["-h"]).unwrap();
+    assert!(String::from_utf8_lossy(&help.stdout).contains("USAGE"));
+}
+
+fn one_frame_is_saved_by_default(output: &Path) {
+    assert_eq!(save(output, "half", &[]), [output.join("0_1.png")]);
+}
+
+fn bad_input_gives_an_error(output: &Path) {
+    let output = output.to_str().unwrap();
+    fails_with("nan", &["--output", output], "the point [NaN, 1.0]");
+    fails_with("nan_width", &["--output", output], "the stroke width [NaN]");
+    let file = env::current_exe().unwrap();
+    let folder = file.join("folder");
+    fails_with(
+        "half",
+        &["--output", folder.to_str().unwrap()],
+        "could not create",
+    );
+}
+
+fn main() -> Result<()> {
+    if let Ok(name) = env::var("PAINTING") {
+        return run_fn(Options::from_args(), |_gpu, _world, _rng| {
+            let name = name.clone();
+            Ok(move |ctx: Context, canvas: &mut Canvas| paint(&name, ctx, canvas))
+        });
+    }
+
+    let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
+    let tests: [(&str, Test); 8] = [
+        ("dark_tones_are_smooth", dark_tones_are_smooth),
+        ("transparency_is_saved", transparency_is_saved),
+        ("default_lines_scale", default_lines_scale),
+        ("frames_and_seeds_start_empty", frames_and_seeds_start_empty),
+        ("turned_ellipses_are_whole", turned_ellipses_are_whole),
+        ("help_has_its_short_form", help_has_its_short_form),
+        (
+            "one_frame_is_saved_by_default",
+            one_frame_is_saved_by_default,
+        ),
+        ("bad_input_gives_an_error", bad_input_gives_an_error),
+    ];
+    let mut failed = false;
+    for (name, test) in tests {
+        // The panic message says what is wrong.
+        let ok = std::panic::catch_unwind(|| test(&output)).is_ok();
+        println!("painting {} ... {}", name, if ok { "ok" } else { "FAILED" });
+        failed |= !ok;
+    }
+    let _ = fs::remove_dir_all(&output);
+    if failed {
+        std::process::exit(1);
+    }
+    Ok(())
+}

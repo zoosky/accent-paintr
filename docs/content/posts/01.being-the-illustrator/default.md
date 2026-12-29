@@ -60,7 +60,7 @@ The paint function receives a [Canvas](https://github.com/zoosky/accent-paintr/b
 - `ctx.time`, the time in the painting. It is the frame number divided by the frame rate, so an animation is the same however long each frame takes to paint
 - `ctx.rng`, the random number generator from the setup
 
-Each frame starts with an empty canvas, so paint the background every time.
+Each frame starts with an empty canvas, so paint the background every time. To paint on top of the frame before instead, see [Building Up a Picture](/posts/running-a-painting#building-up-a-picture).
 
 ### Using Randomness
 

@@ -37,7 +37,9 @@ impl Ellipse {
         Angle::radians((p.y - self.center.y).atan2(p.x - self.center.x))
     }
 
-    /// Returns a point on the circumference of the circle at `angle`.
+    /// Returns a point on the circumference at `angle`, for an ellipse without a phase.
+    ///
+    /// To get the point on an ellipse with a phase, rotate the result around the center by the phase.
     pub fn circumpoint(&self, angle: Angle) -> P2 {
         P2::new(
             self.center.x + angle.radians.cos() * self.radii.x,
@@ -45,6 +47,7 @@ impl Ellipse {
         )
     }
 
+    /// Returns a sampler for points that are spread evenly over the area.
     pub fn uniform_circle_sampler(&self) -> UniformCircleSampler {
         UniformCircleSampler(*self)
     }
@@ -61,7 +64,9 @@ impl Scale for Ellipse {
 
 impl Paint for Ellipse {
     fn paint(&self, canvas: &mut Canvas) {
-        canvas.move_to(self.circumpoint(self.phase));
+        // The phase turns the whole ellipse, so its outline starts at the end of the turned radius.
+        let start = P2::new(self.center.x + self.radii.x, self.center.y);
+        canvas.move_to(start.rotate(self.center, self.phase));
         canvas.arc(self.center, self.radii, Angle::radians(PI * 2.), self.phase);
         canvas.close_path();
     }
@@ -91,8 +96,27 @@ pub struct UniformCircleSampler(Ellipse);
 
 impl Distribution<P2> for UniformCircleSampler {
     fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> P2 {
-        let s = rng.gen_range(0., 1.);
+        // The area grows with the square of the distance from the center.
+        let s = rng.gen_range(0_f32, 1.).sqrt();
         let theta = rng.gen_range(0., PI * 2.);
         self.0.scale(s).circumpoint(Angle::radians(theta))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use rand::{SeedableRng, rngs::StdRng};
+
+    #[test]
+    fn samples_cover_the_area_evenly() {
+        let circle = Ellipse::circle(P2::new(0., 0.), 1.);
+        let sampler = circle.uniform_circle_sampler();
+        let mut rng = StdRng::seed_from_u64(1);
+        let inside = (0..10_000)
+            .filter(|_| sampler.sample(&mut rng).to_vector().length() < 0.5)
+            .count();
+        // Half the radius is a quarter of the area.
+        assert!((2_300..2_700).contains(&inside), "{} of 10000", inside);
     }
 }

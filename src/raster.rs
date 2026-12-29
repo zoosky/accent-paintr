@@ -33,15 +33,13 @@ pub fn raster_path(
             let mut buffers_builder = BuffersBuilder::new(&mut buffers, ctor);
 
             let mut tessellator = FillTessellator::new();
-            let result = tessellator.tessellate_path(
-                &builder.build(),
-                &FillOptions::default().with_tolerance(0.05),
-                &mut buffers_builder,
-            );
-            match result {
-                Ok(_) => {}
-                Err(e) => panic!("Tessellation failed: {:?}", e),
-            }
+            tessellator
+                .tessellate_path(
+                    &builder.build(),
+                    &FillOptions::default().with_tolerance(0.05),
+                    &mut buffers_builder,
+                )
+                .map_err(|e| failure::format_err!("could not fill a path: {:?}", e))?;
 
             Ok((
                 buffers
@@ -75,7 +73,7 @@ pub fn raster_path(
                         .with_tolerance(0.05),
                     &mut buffers_builder,
                 )
-                .expect("TODO: wrap error");
+                .map_err(|e| failure::format_err!("could not stroke a path: {:?}", e))?;
 
             Ok((
                 buffers

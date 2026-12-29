@@ -264,7 +264,8 @@ impl Gpu {
         )?)
     }
 
-    pub fn read_to_ram(&self, texture: &Texture2dMultisample) -> Result<RawImage2d<'_, u8>> {
+    /// Copies a texture to main memory, in linear light and without loss.
+    pub fn read_to_ram(&self, texture: &Texture2dMultisample) -> Result<RawImage2d<'_, f32>> {
         let (width, height) = texture.dimensions();
         let target = self.build_ram_texture(width, height)?;
         texture.as_surface().blit_color(
@@ -283,7 +284,8 @@ impl Gpu {
             },
             MagnifySamplerFilter::Linear,
         );
-        Ok(target.read())
+        // Safe because the type matches `TEXTURE_FORMAT`. `read` would round to 8 bits.
+        Ok(unsafe { target.unchecked_read::<_, (f32, f32, f32, f32)>() })
     }
 
     pub fn render(
@@ -299,7 +301,6 @@ impl Gpu {
             let mut first = if let Some(first) = batch.peek() {
                 first.shader.clone()
             } else {
-                println!("This is possible??");
                 continue;
             };
 

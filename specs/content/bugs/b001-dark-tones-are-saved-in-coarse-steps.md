@@ -2,7 +2,7 @@
 title: "Dark tones are saved in coarse steps"
 uid: 01a2bf4e-22c1-74ed-a295-8645bfaea300
 alias: b001
-state: "open"
+state: "done"
 priority: "high"
 affects: "All"
 epic: "e001"

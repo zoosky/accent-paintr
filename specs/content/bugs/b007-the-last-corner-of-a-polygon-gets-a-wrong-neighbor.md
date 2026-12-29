@@ -2,7 +2,7 @@
 title: "The last corner of a polygon gets a wrong neighbor"
 uid: 01a2bf4e-22fe-75c0-9366-bc4e61f4f893
 alias: b007
-state: "open"
+state: "done"
 priority: "low"
 affects: "All"
 epic: "e001"

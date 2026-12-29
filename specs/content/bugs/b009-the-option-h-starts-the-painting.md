@@ -2,7 +2,7 @@
 title: "The option -h starts the painting"
 uid: 01a2bf4e-2312-73fc-8235-353ddaa2233b
 alias: b009
-state: "open"
+state: "done"
 priority: "medium"
 affects: "All"
 epic: "e001"

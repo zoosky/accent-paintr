@@ -2,7 +2,7 @@
 title: "The default line width ignores the scale"
 uid: 01a2bf4e-22d5-704d-9f2f-8ea892e6676e
 alias: b003
-state: "open"
+state: "done"
 priority: "high"
 affects: "All"
 epic: "e001"

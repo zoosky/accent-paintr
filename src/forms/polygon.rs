@@ -26,12 +26,9 @@ impl Polygon {
 
     /// Returns an iterator over each vertex in the form (left neighbor, vertex, right neighbor).
     pub fn vertices_with_neighbors<'a>(&'a self) -> impl Iterator<Item = (P2, P2, P2)> + 'a {
-        let last_iter = self.vertices().rev().take(1);
-        last_iter
-            .clone()
-            .chain(self.vertices())
-            .chain(last_iter)
-            .tuple_windows()
+        let last = self.vertices().rev().take(1);
+        let first = self.vertices().take(1);
+        last.chain(self.vertices()).chain(first).tuple_windows()
     }
 }
 
@@ -120,5 +117,26 @@ impl FromIterator<P2> for Polygon {
         Self {
             vertices: iter.into_iter().collect(),
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn every_corner_has_the_right_neighbors() {
+        let (a, b, c) = (P2::new(0., 0.), P2::new(1., 0.), P2::new(2., 2.));
+        let triangle: Polygon = vec![a, b, c].into_iter().collect();
+        let neighbors: Vec<_> = triangle.vertices_with_neighbors().collect();
+        assert_eq!(neighbors, [(c, a, b), (a, b, c), (b, c, a)]);
+    }
+
+    #[test]
+    fn scaling_keeps_the_center() {
+        let corners = vec![P2::new(-10., -10.), P2::new(-6., -10.), P2::new(-6., -6.)];
+        let triangle: Polygon = corners.into_iter().collect();
+        let center = triangle.clone().scale(2.).center();
+        assert!((center - triangle.center()).length() < 1e-4, "{:?}", center);
     }
 }

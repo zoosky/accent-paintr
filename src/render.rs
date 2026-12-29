@@ -2,7 +2,7 @@
 
 use crate::{Options, Result, World, canvas::*, gpu::*, paint::*, uniforms::*};
 use glium::{
-    Frame, GlObject, Program,
+    Frame, GlObject, Program, Surface,
     glutin::event_loop::{ControlFlow, EventLoop},
     texture::{Dimensions, MipmapsOption, texture2d_multisample::Texture2dMultisample},
 };
@@ -14,7 +14,11 @@ use palette::{
 };
 use rand::{random, rngs::StdRng};
 use rayon::prelude::*;
-use std::{path::PathBuf, rc::Rc, time::Duration};
+use std::{
+    path::PathBuf,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 /// The context of the current render frame.
 #[derive(Debug)]
@@ -45,7 +49,7 @@ pub struct RenderReport {
 #[derive(Debug)]
 struct FrameUpdates {
     new_seed: Option<u64>,
-    wait: Option<Duration>,
+    frame_time: Option<Duration>,
     should_quit: bool,
 }
 
@@ -57,7 +61,7 @@ pub enum RenderStrategy<F1, F2> {
     Screen {
         get_frame: F1,
         events_loop: EventLoop<()>,
-        wait: Duration,
+        frame_time: Duration,
         texture_program: Rc<Program>,
         buffer: Texture2dMultisample,
     },
@@ -65,6 +69,31 @@ pub enum RenderStrategy<F1, F2> {
         output_path: F2,
         buffer: Texture2dMultisample,
     },
+}
+
+/// Converts a painted pixel to sRGB with 8 bits per channel.
+///
+/// Blending leaves colors multiplied by their opacity, while PNG stores them without it. Opacity is
+/// not a color, so it stays linear.
+fn encode_pixel([red, green, blue, alpha]: [f32; 4]) -> [u8; 4] {
+    let alpha = alpha.clamp(0., 1.);
+    let encode = |channel: f32| -> u8 {
+        if alpha == 0. {
+            return 0;
+        }
+        let linear = (channel / alpha).clamp(0., 1.);
+        <Srgb as TransferFn>::from_linear(linear).convert()
+    };
+    [encode(red), encode(green), encode(blue), alpha.convert()]
+}
+
+/// Returns how long to wait before the next frame, and moves `next_frame` on by one frame.
+///
+/// If painting took longer than a frame, there is no wait, and the lost time is not caught up.
+fn wait_for_frame(next_frame: &mut Instant, now: Instant, frame_time: Duration) -> Duration {
+    let wait = next_frame.saturating_duration_since(now);
+    *next_frame = now + wait + frame_time;
+    wait
 }
 
 /// A render gate renders frames.
@@ -86,6 +115,7 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
     ) -> Result<RenderReport> {
         let default_shader = self.gpu.default_shader();
 
+        let mut next_frame = None;
         let end_frame = self.options.world.frames.map(|f| f + self.options.delay);
         for frame in std::iter::successors(Some(0), move |last| {
             if let Some(end_frame) = end_frame {
@@ -119,8 +149,10 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
                 });
             }
 
-            if let Some(wait) = updates.wait {
-                std::thread::sleep(wait);
+            if let Some(frame_time) = updates.frame_time {
+                let now = Instant::now();
+                let next_frame = next_frame.get_or_insert(now + frame_time);
+                std::thread::sleep(wait_for_frame(next_frame, now, frame_time));
             }
 
             if let Some(new_seed) = updates.new_seed {
@@ -143,13 +175,22 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         frame_number: usize,
         canvas: Canvas,
     ) -> Result<FrameUpdates> {
+        canvas.check()?;
+
+        // Every seed starts with frame 0, so its paint never mixes with that of another seed.
+        if frame_number == 0 || !self.options.keep_paint {
+            let (RenderStrategy::Screen { buffer, .. } | RenderStrategy::File { buffer, .. }) =
+                &*self.strategy;
+            buffer.as_surface().clear_color(0., 0., 0., 0.);
+        }
+
         match self.strategy {
             RenderStrategy::Screen {
                 get_frame,
                 events_loop,
                 buffer,
                 texture_program,
-                wait,
+                frame_time,
             } => {
                 self.gpu.render(
                     self.output_width,
@@ -250,7 +291,7 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
 
                 Ok(FrameUpdates {
                     new_seed,
-                    wait: Some(*wait),
+                    frame_time: Some(*frame_time),
                     should_quit,
                 })
             }
@@ -266,28 +307,64 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
                 )?;
 
                 if frame_number > self.options.delay {
-                    let raw: glium::texture::RawImage2d<u8> = self.gpu.read_to_ram(buffer)?;
+                    let raw = self.gpu.read_to_ram(buffer)?;
                     let image: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_raw(
                         self.output_width,
                         self.output_height,
                         raw.data
-                            .into_par_iter()
-                            .map(|v| v.convert::<f32>())
-                            .map(|v: f32| <Srgb as TransferFn>::from_linear(v))
-                            .map(|v| v.convert::<u8>())
+                            .par_chunks(4)
+                            .flat_map_iter(|p| encode_pixel([p[0], p[1], p[2], p[3]]))
                             .collect(),
                     )
-                    .unwrap();
+                    .expect("four channels for each pixel");
 
                     image.save(output_path(frame_number, current_seed))?;
                 }
 
                 Ok(FrameUpdates {
                     new_seed: None,
-                    wait: None,
+                    frame_time: None,
                     should_quit: false,
                 })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn colors_are_saved_without_their_opacity() {
+        assert_eq!(encode_pixel([0.5, 0.5, 0.5, 0.5]), [255, 255, 255, 128]);
+        assert_eq!(encode_pixel([1., 0., 0., 1.]), [255, 0, 0, 255]);
+        assert_eq!(encode_pixel([0., 0., 0., 0.]), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn waiting_makes_up_for_the_time_of_painting() {
+        let ms = Duration::from_millis;
+        let start = Instant::now();
+        let mut next_frame = start + ms(40);
+
+        // Painting took 15 ms, then 30 ms.
+        assert_eq!(
+            wait_for_frame(&mut next_frame, start + ms(15), ms(40)),
+            ms(25)
+        );
+        assert_eq!(
+            wait_for_frame(&mut next_frame, start + ms(70), ms(40)),
+            ms(10)
+        );
+        // Painting took too long: no wait, and the next frame gets its full time.
+        assert_eq!(
+            wait_for_frame(&mut next_frame, start + ms(200), ms(40)),
+            ms(0)
+        );
+        assert_eq!(
+            wait_for_frame(&mut next_frame, start + ms(210), ms(40)),
+            ms(30)
+        );
     }
 }

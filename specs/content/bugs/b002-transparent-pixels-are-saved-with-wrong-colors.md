@@ -2,7 +2,7 @@
 title: "Transparent pixels are saved with wrong colors"
 uid: 01a2bf4e-22cb-73c5-833f-50dc4e0f5e32
 alias: b002
-state: "open"
+state: "done"
 priority: "high"
 affects: "All"
 epic: "e001"

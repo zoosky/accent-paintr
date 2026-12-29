@@ -2,7 +2,7 @@
 title: "Rotated ellipses are drawn with a spike"
 uid: 01a2bf4e-22ea-70a5-b95f-5dc2aa6be1b1
 alias: b005
-state: "open"
+state: "done"
 priority: "medium"
 affects: "All"
 epic: "e001"

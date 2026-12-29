@@ -2,7 +2,7 @@
 title: "Rect::extent is wrong for negative coordinates"
 uid: 01a2bf4e-22f4-7502-a3fb-e0be31fd0266
 alias: b006
-state: "open"
+state: "done"
 priority: "medium"
 affects: "All"
 epic: "e001"

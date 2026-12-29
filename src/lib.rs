@@ -95,6 +95,11 @@ pub struct Options {
     #[structopt(short = "b", long = "brainstorm")]
     pub brainstorm: bool,
 
+    /// Keep the paint of the frame before, to build up a picture over many frames. Without this, each
+    /// frame starts empty. A new seed always starts empty.
+    #[structopt(long = "keep-paint")]
+    pub keep_paint: bool,
+
     /// The number of frames to delay saving to file. For example, if delay=100,
     /// 100 frames will be rendered silently and then the 101st and those after it
     /// will be saved to file.
@@ -124,7 +129,7 @@ pub struct World {
     ///
     /// Coordinate space may differ from output space. If height is 500 but scale is 10, the painting
     /// will have a coordinate space height of 500, but the final output will have a height of 5000 pixels.
-    #[structopt(short = "h", long = "height", default_value = "650")]
+    #[structopt(long = "height", default_value = "650")]
     pub height: f32,
 
     /// The scale of the output.
@@ -138,7 +143,8 @@ pub struct World {
     #[structopt(short = "s", long = "scale", default_value = "1.0")]
     pub scale: f32,
 
-    /// The total number of frames in this painting.
+    /// The total number of frames in this painting. If it is not set, the preview runs until you
+    /// close it, and one frame is saved to file.
     #[structopt(short = "f", long = "frames")]
     pub frames: Option<usize>,
 
@@ -198,6 +204,12 @@ pub fn run_fn<F>(options: Options, f: impl Fn(Gpu, World, &mut StdRng) -> Result
 where
     F: FnMut(Context, &mut Canvas),
 {
+    let mut options = options;
+    if options.output.is_some() {
+        options.world.frames.get_or_insert(1);
+    }
+    let options = options;
+
     let (output_width, output_height) = (
         (options.world.width * options.world.scale) as u32,
         (options.world.height * options.world.scale) as u32,
@@ -216,7 +228,7 @@ where
         let buffer = gpu.build_texture(output_width, output_height)?;
 
         std::fs::create_dir_all(&base_path)
-            .unwrap_or_else(|e| panic!("could not create {}: {}", base_path.display(), e));
+            .map_err(|e| failure::format_err!("could not create {}: {}", base_path.display(), e))?;
 
         (
             gpu,
@@ -239,7 +251,7 @@ where
             Gpu::with_window(output_width, output_height)?;
         let buffer = gpu.build_texture(screen_width, screen_height)?;
 
-        let wait = Duration::from_secs_f64(1. / options.world.framerate as f64);
+        let frame_time = Duration::from_secs_f64(1. / options.world.framerate as f64);
         let gpu_clone = gpu.clone();
 
         let texture_glsl = include_str!("shaders/texture.frag");
@@ -249,7 +261,7 @@ where
             gpu,
             RenderStrategy::Screen {
                 events_loop,
-                wait,
+                frame_time,
                 buffer,
                 texture_program,
                 get_frame: move || {

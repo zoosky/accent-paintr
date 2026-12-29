@@ -2,7 +2,7 @@
 title: "Export without a number of frames never ends"
 uid: 01a2bf4e-231c-711e-9b00-02aac70300ad
 alias: b010
-state: "open"
+state: "done"
 priority: "high"
 affects: "All"
 epic: "e001"

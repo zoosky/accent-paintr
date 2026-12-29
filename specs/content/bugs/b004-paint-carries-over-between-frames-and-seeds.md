@@ -2,7 +2,7 @@
 title: "Paint carries over between frames and seeds"
 uid: 01a2bf4e-22df-76c2-ba9e-c21cc2e50bfc
 alias: b004
-state: "open"
+state: "done"
 priority: "high"
 affects: "All"
 epic: "e001"

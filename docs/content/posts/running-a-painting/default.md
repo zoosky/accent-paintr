@@ -36,13 +36,23 @@ cargo run --release -- --frames 1 --output out
 
 This saves `out/0_1.png`. The name consists of the seed and the frame number. Frame 0 is never saved, so the first file is frame 1. Existing files with the same name are overwritten.
 
-Set `--frames` whenever you save. Without it, accent-paintr saves frames until you stop it with Ctrl+C.
+Without `--frames`, one frame is saved.
 
 If a painting needs time to develop, skip its first frames with `--delay`. This saves only frame 101:
 
 ```bash
 cargo run --release -- --delay 100 --frames 1 --output out
 ```
+
+### Building Up a Picture
+
+Each frame starts empty. With `--keep-paint`, a frame is painted on top of the one before, so a picture can grow over many frames:
+
+```bash
+cargo run --release -- --keep-paint --delay 100 --frames 1 --output out
+```
+
+If a painting always needs this, set `keep_paint` to `true` in the `Options` that you pass to `run` or `run_fn`. A new seed always starts empty.
 
 ### Comparing Seeds
 
@@ -79,7 +89,7 @@ ffmpeg -framerate 24 -i out/0_%03d.png -pix_fmt yuv420p painting.mp4
 
 ### All Options
 
-`--help` prints this list. Note that `-h` is short for `--height`, not for help.
+`-h` or `--help` prints this list.
 
 ```
 accent-paintr 0.0.20
@@ -91,52 +101,55 @@ USAGE:
     simple [FLAGS] [OPTIONS]
 
 FLAGS:
-    -b, --brainstorm
+    -b, --brainstorm    
             In brainstorm mode:
-
+            
             * When rendering a limited number of frames to screen, the preview will not close.
-
+            
             * When rendering to file, every frame will be rendered with a different seed.
-        --help
+    -h, --help          
             Prints help information
 
-    -V, --version
+        --keep-paint    
+            Keep the paint of the frame before, to build up a picture over many frames. Without this, each frame starts
+            empty. A new seed always starts empty
+    -V, --version       
             Prints version information
 
 
 OPTIONS:
-    -d, --delay <delay>
+    -d, --delay <delay>                    
             The number of frames to delay saving to file. For example, if delay=100, 100 frames will be rendered
             silently and then the 101st and those after it will be saved to file [default: 0]
-    -r, --frames_per_second <framerate>
+    -r, --frames_per_second <framerate>    
             The number of frames (to try) to render per second [default: 24]
 
-    -f, --frames <frames>
-            The total number of frames in this painting
-
-    -h, --height <height>
+    -f, --frames <frames>                  
+            The total number of frames in this painting. If it is not set, the preview runs until you close it, and one
+            frame is saved to file
+        --height <height>                  
             The height in coordinate space of the painting.
-
+            
             Coordinate space may differ from output space. If height is 500 but scale is 10, the painting will have a
             coordinate space height of 500, but the final output will have a height of 5000 pixels. [default: 650]
-    -o, --output <output>
+    -o, --output <output>                  
             Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png
 
-    -s, --scale <scale>
+    -s, --scale <scale>                    
             The scale of the output.
-
+            
             The final output space is (width*scale)x(height*scale). This value is useful for painting and doing work at
             one quickly rendering resolution, and later exporting at a much higher resolution while preserving the
             composition exactly.
-
+            
             This value may be needed when writing shaders or using other raster graphics, to adjust them for the real
             output size. Vector painting such as with paths should not need to consider this. [default: 1.0]
-    -e, --seed <seed>
+    -e, --seed <seed>                      
             The RNG seed for this painting [default: 0]
 
-    -w, --width <width>
+    -w, --width <width>                    
             The width in coordinate space of the painting.
-
+            
             Coordinate space may differ from output space. If width is 500 but scale is 10, the painting will have a
             coordinate space width of 500, but the final output will have a width of 5000 pixels. [default: 512]
 ```

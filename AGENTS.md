@@ -35,6 +35,7 @@ examples/               simple.rs, diamonds.rs (+ pattern.frag, red.frag);
                         docs_* hold the code shown in docs/content/, and
                         gallery_* paint the pictures in the gallery
 tests/render.rs         paints the documented examples and checks some pixels
+tests/painting.rs       checks what a painting saves, and its command line
 tests/docs.rs           checks the code blocks in docs/content/ against the code
 docs/                   accent CMS documentation site (config.yaml + content/)
 specs/                  accent CMS site with decisions, epics, features, bugs, glossary

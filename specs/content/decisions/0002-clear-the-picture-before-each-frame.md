@@ -2,7 +2,7 @@
 title: "Clear the picture before each frame"
 uid: 01a2bf4e-240c-73c3-9850-0a52763be57f
 alias: '0002'
-state: "proposed"
+state: "accepted"
 date: 2026-12-29
 lead: "Whether paint stays when a frame does not cover it."
 related: ["b004", "e001"]
@@ -29,7 +29,7 @@ Paint from the last frame stays visible unless the painting covers it, see b004.
 
 ## Decision Outcome
 
-Proposed option: "Clear by default, with an option to keep the paint", because it matches the guide, and paintings that build up need only one setting. This is a recommendation; the decision is still open.
+Chosen option: "Clear by default, with an option to keep the paint", because it matches the guide, and paintings that build up need only one setting.
 
 ### Consequences
 
@@ -39,7 +39,7 @@ Proposed option: "Clear by default, with an option to keep the paint", because i
 
 ### Confirmation
 
-A test paints half transparent white in several frames, with and without the setting.
+The option is `--keep-paint`, or `keep_paint` in `Options`. A test paints half transparent white in several frames, with and without the setting.
 
 ## Pros and Cons of the Options
 

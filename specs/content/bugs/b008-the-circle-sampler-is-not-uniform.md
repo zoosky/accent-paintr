@@ -2,7 +2,7 @@
 title: "The circle sampler is not uniform"
 uid: 01a2bf4e-2308-75d9-a360-2b0dc5e2285c
 alias: b008
-state: "open"
+state: "done"
 priority: "medium"
 affects: "All"
 epic: "e001"

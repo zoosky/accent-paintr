@@ -2,7 +2,7 @@
 title: "Bad input ends the program with a panic"
 uid: 01a2bf4e-2326-767c-813f-2310763cd963
 alias: b011
-state: "open"
+state: "done"
 priority: "medium"
 affects: "All"
 epic: "e001"

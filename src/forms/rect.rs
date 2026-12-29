@@ -1,6 +1,5 @@
 use crate::{Canvas, Center, Ellipse, FlatIterPath, P2, Paint, Scale, Translate, V2};
 use arrayvec::ArrayVec;
-use float_ord::FloatOrd;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Rect {
@@ -16,24 +15,23 @@ impl Paint for Rect {
 }
 
 impl Rect {
-    /// Returns a `Rect` containing all given vertices.
+    /// Returns the smallest `Rect` containing all given vertices. Without vertices, it is an empty
+    /// `Rect` at the origin.
     pub fn extent(vertices: impl Iterator<Item = P2>) -> Self {
-        let mut min_x = FloatOrd(f32::MAX);
-        let mut min_y = FloatOrd(f32::MAX);
-        let mut max_y = FloatOrd(0.);
-        let mut max_x = FloatOrd(0.);
-
-        for vertex in vertices {
-            min_x = std::cmp::min(min_x, FloatOrd(vertex.x));
-            min_y = std::cmp::min(min_y, FloatOrd(vertex.y));
-            max_x = std::cmp::max(max_x, FloatOrd(vertex.x));
-            max_y = std::cmp::max(max_y, FloatOrd(vertex.y));
-        }
+        let (min, max) = vertices
+            .fold(None, |extent, v| {
+                let (min, max) = extent.unwrap_or((v, v));
+                Some((
+                    P2::new(min.x.min(v.x), min.y.min(v.y)),
+                    P2::new(max.x.max(v.x), max.y.max(v.y)),
+                ))
+            })
+            .unwrap_or_default();
 
         Self {
-            bottom_left: P2::new(min_x.0, min_y.0),
-            width: max_x.0 - min_x.0,
-            height: max_y.0 - min_y.0,
+            bottom_left: min,
+            width: max.x - min.x,
+            height: max.y - min.y,
         }
     }
 
@@ -74,5 +72,22 @@ impl Translate for Rect {
             bottom_left: self.bottom_left.translate(offset),
             ..self
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn extent_works_everywhere() {
+        let extent = |points: &[(f32, f32)]| {
+            let r = Rect::extent(points.iter().map(|&(x, y)| P2::new(x, y)));
+            (r.bottom_left.x, r.bottom_left.y, r.width, r.height)
+        };
+        assert_eq!(extent(&[(-10., -10.), (-5., -4.)]), (-10., -10., 5., 6.));
+        assert_eq!(extent(&[(-1., 2.), (3., -4.)]), (-1., -4., 4., 6.));
+        assert_eq!(extent(&[(2., 3.)]), (2., 3., 0., 0.));
+        assert_eq!(extent(&[]), (0., 0., 0., 0.));
     }
 }
