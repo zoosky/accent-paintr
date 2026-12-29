@@ -1,9 +1,9 @@
 //! Text from font files.
 
-use crate::{Angle, Canvas, P2, Paint, Result, Rotate, Scale, Translate, V2};
+use crate::{Angle, Canvas, Joined, P2, Paint, Result, Rotate, Scale, Translate, V2};
 use harfrust::{Buffer, ShapeOptions, ShaperFont, shape};
 use lyon_path::{Path, PathEvent, builder::WithSvg, math::Transform, path::BuilderImpl};
-use skrifa::{DrawMemory, PathSink, ScalerFont};
+use skrifa::{DrawMemory, GlyphId, PathSink, ScalerFont};
 
 /// A font from a TTF or OTF file.
 ///
@@ -54,32 +54,49 @@ impl Font {
             .map_err(|e| anyhow::anyhow!("could not set the text {:?}: {:?}", text, e))?;
 
         let scale = size / self.units_per_em;
-        let scaler = ScalerFont::unhinted(self.font.clone(), None);
+        let scaler = self.scaler();
         let mut letters = vec![];
         let mut start = P2::origin();
-        for (info, position) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
-            let glyph = skrifa::GlyphId::new(info.glyph_id);
-            if glyph.to_u32() == 0 {
-                let rest = text.get(info.cluster as usize..).unwrap_or(text);
-                let character = rest.chars().next().unwrap_or_default();
-                anyhow::bail!("the font has no character {:?}", character);
-            }
-            let vector = |x: i32, y: i32| V2::new(x as f32, y as f32) * scale;
+        let glyphs: Vec<_> = buffer
+            .glyph_infos()
+            .iter()
+            .zip(buffer.glyph_positions())
+            .collect();
+        // An accent can be a glyph of its own, but it belongs to its letter.
+        for glyphs in glyphs.chunk_by(|a, b| a.0.cluster == b.0.cluster) {
+            let from = glyphs[0].0.cluster;
+            // Some scripts go from right to left, so the next letter can be the one before.
+            let clusters = buffer.glyph_infos().iter().map(|info| info.cluster);
+            let to = clusters.filter(|c| *c > from).min();
+            let to = to.map_or(text.len(), |to| to as usize);
+            let character = &text[from as usize..to];
             let mut pen = Pen {
                 path: Path::svg_builder(),
-                origin: start + vector(position.x_offset, position.y_offset),
+                origin: start,
                 scale,
             };
-            if let Some(outline) = scaler.outline(glyph) {
-                outline
-                    .draw(DrawMemory::Scratch, &mut pen)
-                    .map_err(|e| anyhow::anyhow!("could not read a letter of the font: {}", e))?;
+            let mut end = start;
+            for (info, position) in glyphs {
+                if info.glyph_id == 0 {
+                    anyhow::bail!("the font does not have all of {:?}", character);
+                }
+                let vector = |x: i32, y: i32| V2::new(x as f32, y as f32) * scale;
+                pen.origin = end + vector(position.x_offset, position.y_offset);
+                if let Some(outline) = scaler.outline(GlyphId::new(info.glyph_id)) {
+                    outline
+                        .draw(DrawMemory::Scratch, &mut pen)
+                        .map_err(|e| anyhow::anyhow!("could not read {:?}: {}", character, e))?;
+                }
+                end += vector(position.x_advance, position.y_advance);
             }
-            let end = start + vector(position.x_advance, position.y_advance);
             let path = pen.path.build();
-            // Spaces have no outline.
-            if path.iter().next().is_some() {
+            if has_area(&path) {
                 letters.push(Letter { path, start, end });
+            } else if end != start && !character.chars().all(is_blank) {
+                anyhow::bail!(
+                    "the font has {:?} only as an image, which has no outline",
+                    character
+                );
             }
             start = end;
         }
@@ -90,13 +107,55 @@ impl Font {
         })
     }
 
+    /// Draws in the units of the font. A few old fonts have wrong shapes if there is no size.
+    fn scaler(&self) -> ScalerFont {
+        ScalerFont::unhinted(self.font.clone(), Some(self.units_per_em))
+    }
+
     /// Returns the height of capital letters for a font size.
     pub fn capital_height(&self, size: f32) -> f32 {
-        let scaler = ScalerFont::unhinted(self.font.clone(), None);
-        let height = scaler.metrics().cap_height();
+        let height = self.scaler().metrics().cap_height();
         // Old fonts do not say it. This is close for most.
-        height.unwrap_or(0.7 * self.units_per_em) * size / self.units_per_em
+        height
+            .filter(|h| *h > 0.)
+            .unwrap_or(0.7 * self.units_per_em)
+            * size
+            / self.units_per_em
     }
+}
+
+/// Whether there is anything to fill. Some fonts with images have a line instead of an outline.
+fn has_area(path: &Path) -> bool {
+    let mut start = P2::origin();
+    let mut side = V2::zero();
+    path.iter().any(|event| {
+        let points = match event {
+            PathEvent::Begin { at } => {
+                start = at;
+                side = V2::zero();
+                return false;
+            }
+            PathEvent::Line { to, .. } => vec![to],
+            PathEvent::Quadratic { ctrl, to, .. } => vec![ctrl, to],
+            PathEvent::Cubic {
+                ctrl1, ctrl2, to, ..
+            } => vec![ctrl1, ctrl2, to],
+            PathEvent::End { .. } => return false,
+        };
+        points.into_iter().any(|point| {
+            let next = point - start;
+            if side == V2::zero() {
+                side = next;
+            }
+            side.cross(next) != 0.
+        })
+    })
+}
+
+/// Whether a character has a width, but nothing to paint.
+fn is_blank(character: char) -> bool {
+    // An empty Braille pattern.
+    character.is_whitespace() || character == '\u{2800}'
 }
 
 /// Draws the outline of a letter.
@@ -201,6 +260,8 @@ impl Letter {
     }
 
     /// Returns the lines and curves around the letter. Letters with holes have more than one part.
+    ///
+    /// Use `Joined` to fill them, because parts can lie on top of each other.
     pub fn outline(&self) -> impl Iterator<Item = PathEvent> + Clone + '_ {
         self.path.iter()
     }
@@ -214,22 +275,17 @@ impl Letter {
     }
 }
 
-/// Fonts build letters from parts that lie on top of each other, which are no holes.
-fn paint(canvas: &mut Canvas, outline: impl Iterator<Item = PathEvent> + Clone) {
-    canvas.clear_path();
-    canvas.paint(outline);
-    canvas.join_overlaps();
-}
-
 impl Paint for Text {
     fn paint(&self, canvas: &mut Canvas) {
-        paint(canvas, self.letters.iter().flat_map(|l| l.path.iter()));
+        // Without letters, a path that was there before would be painted.
+        canvas.clear_path();
+        Joined(self.letters.iter().flat_map(|l| l.path.iter())).paint(canvas);
     }
 }
 
 impl Paint for Letter {
     fn paint(&self, canvas: &mut Canvas) {
-        paint(canvas, self.outline());
+        Joined(self.outline()).paint(canvas);
     }
 }
 
@@ -331,9 +387,46 @@ mod test {
     }
 
     #[test]
+    fn accents_belong_to_their_letter() {
+        // There is no single character for an x with an accent.
+        let text = font().text("ax\u{301}b", 100.).unwrap();
+        assert_eq!(text.letters().len(), 3);
+        let plain = font().text("axb", 100.).unwrap();
+        let events = |text: &Text| text.letters()[1].outline().count();
+        assert!(events(&text) > events(&plain));
+        assert!(is_close(
+            text.letters()[1].center(),
+            plain.letters()[1].center()
+        ));
+    }
+
+    #[test]
+    fn lines_have_no_area() {
+        let path = |points: &[(f32, f32)]| {
+            let mut path = Path::svg_builder();
+            path.move_to(P2::new(1., 1.));
+            for point in points {
+                path.line_to((*point).into());
+            }
+            path.close();
+            path.build()
+        };
+        assert!(!has_area(&path(&[])));
+        assert!(!has_area(&path(&[(1., 1.), (3., 2.), (1., 1.)])));
+        assert!(has_area(&path(&[(1., 1.), (3., 2.), (1., 2.)])));
+    }
+
+    #[test]
+    fn blanks_are_no_letters() {
+        let text = font().text("a \u{a0}\u{200b}b", 100.).unwrap();
+        assert_eq!(text.letters().len(), 2);
+        assert!((60. ..80.).contains(&font().capital_height(100.)));
+    }
+
+    #[test]
     fn missing_characters_give_an_error() {
         let error = |text: &str| font().text(text, 10.).err().unwrap().to_string();
-        assert_eq!(error("aé漢"), "the font has no character '漢'");
+        assert_eq!(error("aé漢"), "the font does not have all of \"漢\"");
         assert!(error("two\nlines").contains("single line"));
         assert!(font().text("", 10.).unwrap().letters().is_empty());
         assert!(font().text("a", 0.).is_err());

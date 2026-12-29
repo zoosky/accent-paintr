@@ -33,6 +33,18 @@ impl<P: Paint> Paint for Stroked<P> {
     }
 }
 
+/// Fills the places where parts of a path lie on top of each other. Without this, they are holes.
+///
+/// Holes inside of letters stay, because their outline goes in the other direction.
+pub struct Joined<D>(pub D);
+
+impl<P: Paint> Paint for Joined<P> {
+    fn paint(&self, comp: &mut Canvas) {
+        self.0.paint(comp);
+        comp.join_overlaps();
+    }
+}
+
 impl<P> Paint for P
 where
     P: Iterator<Item = PathEvent> + Clone,

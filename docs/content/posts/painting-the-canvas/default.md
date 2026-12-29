@@ -61,6 +61,8 @@ From top to bottom, the lines have these settings:
 - `LineEnds::Round` and `LineCorners::Round`
 - `LineEnds::Square` and `LineCorners::Cut`
 
+If a transparent line crosses itself, it is darker there, because each part of it is painted.
+
 `Square` ends are longer than `Flat` ones by half the width of the line. To paint a dot, use `Round` ends and a `line_to` the point where the line starts.
 
 ### Colors

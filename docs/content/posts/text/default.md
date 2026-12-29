@@ -49,11 +49,12 @@ for letter in wave.letters() {
 }
 ```
 
-To change the shape of a letter, `outline` returns its lines and curves.
+To change the shape of a letter, `outline` returns its lines and curves. Fill them with `Filled(Joined(...))`, or the places where parts overlap become holes.
 
 ### Limits
 
 - A text is a single line. Paint one text for each line
 - If the font does not have a character, `text` returns an error that names it
 - Do not mix scripts that are written from left to right and from right to left in one text
+- Emoji fonts that hold images instead of outlines give an error
 - Fonts with several weights in one file are painted in their default weight
