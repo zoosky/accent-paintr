@@ -8,6 +8,7 @@
 mod gpu;
 mod multisample;
 mod noise_traits;
+mod preview;
 mod raster;
 mod render;
 
@@ -47,7 +48,7 @@ pub use self::{
     shaders::ShaderProgram,
 };
 
-use self::{gpu::*, prelude::*, raster::Method};
+use self::{gpu::*, prelude::*, preview::Seeds, raster::Method};
 use euclid::{Point3D, Size2D, UnknownUnit, Vector2D, Vector3D};
 use failure::Error;
 use lyon_path::math::Point;
@@ -273,9 +274,21 @@ where
         )
     };
 
-    let mut current_seed = options.world.seed;
+    let mut seeds = Seeds::new(options.world.seed);
+    let mut shown_seed = None;
+    if options.output.is_none() {
+        println!("{}", preview::KEYS);
+    }
     let mut render_count = 0;
     loop {
+        let current_seed = seeds.current();
+        if options.output.is_none() {
+            gpu.show_seed(current_seed, false);
+            if shown_seed.replace(current_seed) != Some(current_seed) {
+                println!("seed {}", current_seed);
+            }
+        }
+
         let mut rng = StdRng::seed_from_u64(current_seed);
         let world = World {
             seed: current_seed,
@@ -303,17 +316,13 @@ where
 
         let report = renderer.render_frames(|ctx, canvas| paint_fn(ctx, canvas))?;
 
-        if let Some(rebuild) = report.rebuild {
-            match rebuild {
-                Rebuild::NewSeed(new_seed) => {
-                    current_seed = new_seed;
-                }
-            }
+        if let Some(action) = report.rebuild {
+            seeds.apply(action);
         } else if options.brainstorm
             && options.output.is_some()
             && render_count + 1 < options.world.frames.unwrap_or(usize::MAX)
         {
-            current_seed += 1;
+            seeds.next();
         } else if report.explicit_quit || !options.brainstorm || options.output.is_some() {
             break;
         }

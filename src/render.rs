@@ -1,6 +1,6 @@
 //! Canvas rendering.
 
-use crate::{Options, Result, World, canvas::*, gpu::*, paint::*, uniforms::*};
+use crate::{Options, Result, World, canvas::*, gpu::*, paint::*, preview::Action, uniforms::*};
 use glium::{
     Frame, GlObject, Program, Surface,
     glutin::event_loop::{ControlFlow, EventLoop},
@@ -12,7 +12,7 @@ use palette::{
     Component,
     encoding::{TransferFn, srgb::Srgb},
 };
-use rand::{random, rngs::StdRng};
+use rand::rngs::StdRng;
 use rayon::prelude::*;
 use std::{
     path::PathBuf,
@@ -35,22 +35,17 @@ pub struct Context<'a> {
     pub time: Duration,
 }
 
-pub enum Rebuild {
-    NewSeed(u64),
-}
-
 pub struct RenderReport {
     /// Whether the user explicitly quit.
     pub explicit_quit: bool,
-    /// An instruction to rebuild the render.
-    pub rebuild: Option<Rebuild>,
+    /// Why the painting has to be set up again.
+    pub rebuild: Option<Action>,
 }
 
 #[derive(Debug)]
 struct FrameUpdates {
-    new_seed: Option<u64>,
+    actions: Vec<Action>,
     frame_time: Option<Duration>,
-    should_quit: bool,
 }
 
 #[allow(
@@ -141,25 +136,40 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
                 &mut canvas,
             );
 
-            let updates = self.render_frame(self.options.world.seed, frame, canvas)?;
-            if updates.should_quit {
-                return Ok(RenderReport {
-                    explicit_quit: true,
-                    rebuild: None,
-                });
-            }
+            let mut updates = self.render_frame(self.options.world.seed, frame, canvas)?;
+            let mut paused = false;
+            loop {
+                for action in updates.actions {
+                    match action {
+                        Action::Quit => {
+                            return Ok(RenderReport {
+                                explicit_quit: true,
+                                rebuild: None,
+                            });
+                        }
+                        Action::Pause => {
+                            paused = !paused;
+                            self.gpu.show_seed(self.options.world.seed, paused);
+                        }
+                        action => {
+                            return Ok(RenderReport {
+                                explicit_quit: false,
+                                rebuild: Some(action),
+                            });
+                        }
+                    }
+                }
 
-            if let Some(frame_time) = updates.frame_time {
-                let now = Instant::now();
-                let next_frame = next_frame.get_or_insert(now + frame_time);
-                std::thread::sleep(wait_for_frame(next_frame, now, frame_time));
-            }
+                if let Some(frame_time) = updates.frame_time {
+                    let now = Instant::now();
+                    let next_frame = next_frame.get_or_insert(now + frame_time);
+                    std::thread::sleep(wait_for_frame(next_frame, now, frame_time));
+                }
 
-            if let Some(new_seed) = updates.new_seed {
-                return Ok(RenderReport {
-                    explicit_quit: false,
-                    rebuild: Some(Rebuild::NewSeed(new_seed)),
-                });
+                if !paused {
+                    break;
+                }
+                updates.actions = self.read_actions();
             }
         }
 
@@ -167,6 +177,37 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
             explicit_quit: false,
             rebuild: None,
         })
+    }
+
+    /// Returns what the person asked for since the last call.
+    fn read_actions(&mut self) -> Vec<Action> {
+        use glutin::event::{ElementState, Event, KeyboardInput, WindowEvent};
+
+        let mut actions = vec![];
+        if let RenderStrategy::Screen { events_loop, .. } = self.strategy {
+            events_loop.run_return(|event, _, control_flow| {
+                // macOS sends keys only as window events, not as device events.
+                if let Event::WindowEvent { event, .. } = event {
+                    match event {
+                        WindowEvent::CloseRequested => actions.push(Action::Quit),
+                        // A key that is held down repeats only the press.
+                        WindowEvent::KeyboardInput {
+                            input:
+                                KeyboardInput {
+                                    state: ElementState::Released,
+                                    virtual_keycode: Some(key),
+                                    ..
+                                },
+                            ..
+                        } => actions.extend(Action::from_key(key)),
+                        _ => {}
+                    }
+                }
+
+                *control_flow = ControlFlow::Exit;
+            });
+        }
+        actions
     }
 
     fn render_frame(
@@ -187,10 +228,10 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         match self.strategy {
             RenderStrategy::Screen {
                 get_frame,
-                events_loop,
                 buffer,
                 texture_program,
                 frame_time,
+                ..
             } => {
                 self.gpu.render(
                     self.output_width,
@@ -240,59 +281,10 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
                     &mut frame,
                 )?;
 
-                let mut new_seed = None;
-                let mut should_quit = false;
-                events_loop.run_return(|event, _, control_flow| {
-                    use glutin::event::{
-                        ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent,
-                    };
-                    match event {
-                        // macOS sends keys only as window events, not as device events.
-                        Event::WindowEvent {
-                            event:
-                                WindowEvent::KeyboardInput {
-                                    input:
-                                        KeyboardInput {
-                                            virtual_keycode: Some(VirtualKeyCode::Escape),
-                                            ..
-                                        },
-                                    ..
-                                },
-                            ..
-                        } => {
-                            should_quit = true;
-                        }
-                        Event::WindowEvent {
-                            event:
-                                WindowEvent::KeyboardInput {
-                                    input:
-                                        KeyboardInput {
-                                            state: ElementState::Released,
-                                            virtual_keycode: Some(VirtualKeyCode::R),
-                                            ..
-                                        },
-                                    ..
-                                },
-                            ..
-                        } => {
-                            new_seed = Some(random());
-                        }
-                        Event::WindowEvent {
-                            event: WindowEvent::CloseRequested,
-                            ..
-                        } => {
-                            should_quit = true;
-                        }
-                        _ => {}
-                    }
-
-                    *control_flow = ControlFlow::Exit;
-                });
-
+                let frame_time = *frame_time;
                 Ok(FrameUpdates {
-                    new_seed,
-                    frame_time: Some(*frame_time),
-                    should_quit,
+                    actions: self.read_actions(),
+                    frame_time: Some(frame_time),
                 })
             }
             RenderStrategy::File {
@@ -322,9 +314,8 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
                 }
 
                 Ok(FrameUpdates {
-                    new_seed: None,
+                    actions: vec![],
                     frame_time: None,
-                    should_quit: false,
                 })
             }
         }

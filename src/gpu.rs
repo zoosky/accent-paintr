@@ -109,6 +109,9 @@ pub trait FacadeExt: Facade {
     fn get_frame(&self) -> Option<Frame> {
         None
     }
+
+    /// Sets the title of the window, if there is one.
+    fn set_title(&self, _title: &str) {}
 }
 
 impl FacadeExt for Headless {}
@@ -116,6 +119,10 @@ impl FacadeExt for Headless {}
 impl FacadeExt for DisplayFacade {
     fn get_frame(&self) -> Option<Frame> {
         Some(self.0.draw())
+    }
+
+    fn set_title(&self, title: &str) {
+        self.0.gl_window().window().set_title(title);
     }
 }
 
@@ -218,6 +225,13 @@ impl Gpu {
 
     pub(crate) fn get_frame(&self) -> Option<Frame> {
         self.ctx.get_frame()
+    }
+
+    /// Shows the seed in the title of the window, if there is one.
+    pub(crate) fn show_seed(&self, seed: u64, paused: bool) {
+        let paused = if paused { ", paused" } else { "" };
+        self.ctx
+            .set_title(&format!("accent-paintr, seed {}{}", seed, paused));
     }
 
     pub(crate) fn default_shader(&self) -> Shader {

@@ -2,7 +2,7 @@
 title: "Show the seed in the preview"
 uid: 01a2bf4e-233a-715b-bb08-eaff438b4083
 alias: f001
-state: "proposed"
+state: "done"
 priority: "high"
 complexity: "low"
 epic: "e002"
@@ -11,13 +11,13 @@ lead: "Always say which seed is on screen."
 dependencies: []
 acceptance:
   - text: "The title shows the current seed at the start and after R"
-    done: false
+    done: true
   - text: "The seed is printed when it changes"
-    done: false
+    done: true
   - text: "Painting again with this seed gives the same picture"
-    done: false
+    done: true
   - text: "The guide no longer asks for a workaround"
-    done: false
+    done: true
 file_refs: ["src/render.rs", "src/gpu.rs"]
 related: ["f002", "f003"]
 ---

@@ -17,12 +17,15 @@ Always use `--release`. Debug builds paint much more slowly.
 
 ### Previewing in a Window
 
-Without `--output`, the painting opens in a window and runs until you close it. Two keys work there:
+Without `--output`, the painting opens in a window and runs until you close it. These keys work there:
 
-- **R** starts again with a new random seed
+- **Right** goes to the next seed, **Left** goes back to the one before
+- **R** picks a random seed. **Left** also leads back from there
+- **Space** pauses and continues
+- **Enter** starts again with the same seed
 - **Escape** closes the window
 
-accent-paintr does not show the seed that R picks. To be able to paint a picture again, print the seed in your setup function with `println!("seed {}", world.seed)`.
+The title of the window shows the seed, and the terminal lists every seed that you look at. Pass it to `--seed` to paint the picture again.
 
 `--frames 48` closes the window after 48 frames. Add `--brainstorm`, and the painting starts over instead of closing.
 

@@ -2,7 +2,7 @@
 title: "Keys for seeds, pause and restart"
 uid: 01a2bf4e-2350-7118-8463-c3316088200e
 alias: f003
-state: "proposed"
+state: "in_progress"
 priority: "medium"
 complexity: "low"
 epic: "e002"
@@ -13,9 +13,9 @@ acceptance:
   - text: "All keys work on macOS and Linux"
     done: false
   - text: "Previous seed after R returns to the picture before"
-    done: false
+    done: true
   - text: "The guide lists every key"
-    done: false
+    done: true
 file_refs: ["src/render.rs"]
 related: []
 ---
@@ -44,3 +44,5 @@ Out of scope:
 ## Design
 
 Extend the match on keys in `render_frame`. Keep the last seeds, so that the way back also works after R.
+
+The keys were pressed by a script on Linux. macOS does not let a script press keys, so a person has to try them there once.
