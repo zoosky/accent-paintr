@@ -49,6 +49,10 @@ struct FrameUpdates {
     should_quit: bool,
 }
 
+#[allow(
+    clippy::large_enum_variant,
+    reason = "there is one per run, so its size on Linux does not matter"
+)]
 pub enum RenderStrategy<F1, F2> {
     Screen {
         get_frame: F1,
