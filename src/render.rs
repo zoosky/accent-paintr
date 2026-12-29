@@ -106,6 +106,9 @@ fn wait_for_frame(next_frame: &mut Instant, now: Instant, frame_time: Duration) 
     wait
 }
 
+/// How long to wait before the sliders are shown again.
+const PANEL_TIME: Duration = Duration::from_millis(33);
+
 /// A render gate renders frames.
 pub struct Renderer<'a, F> {
     pub strategy: &'a mut RenderStrategy<F>,
@@ -119,6 +122,8 @@ pub struct Renderer<'a, F> {
     /// Gets the frames instead of the output path.
     pub video: &'a mut Option<Video>,
     pub watcher: Option<&'a Watcher>,
+    /// The parameters of the painting as options for the command line.
+    pub parameters: String,
     pub rng: &'a mut ChaCha20Rng,
     pub output_width: u32,
     pub output_height: u32,
@@ -179,7 +184,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
 
             self.render_frame(self.options.world.seed, frame, &canvas)?;
 
-            let actions = self.wait(&mut next_frame);
+            let actions = self.wait(&mut next_frame)?;
             if let Some(report) = self.react(actions, frame, &canvas, &mut next_frame)? {
                 return Ok(report);
             }
@@ -236,7 +241,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
                 return Ok(None);
             }
 
-            actions = self.wait(next_frame);
+            actions = self.wait(next_frame)?;
             if self.follow_window() {
                 self.paint(canvas, true)?;
             }
@@ -247,14 +252,35 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
 
     /// Waits until it is time for the next frame of the preview. Returns what the person asked for in
     /// this time.
-    fn wait(&mut self, next_frame: &mut Option<Instant>) -> Vec<Action> {
+    fn wait(&mut self, next_frame: &mut Option<Instant>) -> Result<Vec<Action>> {
         let RenderStrategy::Screen { frame_time, .. } = &*self.strategy else {
-            return vec![];
+            return Ok(vec![]);
         };
         let now = Instant::now();
         let next_frame = next_frame.get_or_insert(now + *frame_time);
         let wait = wait_for_frame(next_frame, now, *frame_time);
-        self.read_actions(wait)
+        let end = now + wait;
+        let mut actions = vec![];
+        loop {
+            // Sliders move smoothly, even if a painting has few frames. Short waits take longer than
+            // they should on macOS, so there are none.
+            let left = end.saturating_duration_since(Instant::now());
+            let has_panel = matches!(
+                &*self.strategy,
+                RenderStrategy::Screen { window, .. } if window.has_panel()
+            );
+            let is_last = !has_panel || left < 2 * PANEL_TIME;
+            actions.extend(self.read_actions(if is_last { left } else { PANEL_TIME }));
+            if is_last || actions.contains(&Action::Change) {
+                return Ok(actions);
+            }
+            if matches!(
+                &*self.strategy,
+                RenderStrategy::Screen { window, .. } if window.has_old_panel()
+            ) {
+                self.show()?;
+            }
+        }
     }
 
     /// Shows the last painted frame in the window, if there is one.
@@ -303,7 +329,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
 
     /// Returns the collected paths as an SVG file.
     fn encode_svg(&self, frame: usize) -> Result<Vec<u8>> {
-        let texts = settings::describe(&self.options, frame, self.commit);
+        let texts = settings::describe(&self.options, frame, self.commit, &self.parameters);
         Ok(self.svg.file(&texts)?.into_bytes())
     }
 
@@ -332,7 +358,8 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         // Some programs take files with 16 bits as linear light if they do not say what they hold.
         encoder.set_source_srgb(SrgbRenderingIntent::Perceptual);
         encoder.set_pixel_dims(self.options.dpi.map(pixel_dimensions));
-        for (name, text) in settings::describe(&self.options, frame, self.commit) {
+        for (name, text) in settings::describe(&self.options, frame, self.commit, &self.parameters)
+        {
             encoder.add_text_chunk(name.to_string(), text)?;
         }
         let mut writer = encoder.write_header()?;

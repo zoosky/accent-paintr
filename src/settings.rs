@@ -14,6 +14,7 @@ pub fn describe(
     options: &Options,
     frame: usize,
     commit: Option<&Commit>,
+    parameters: &str,
 ) -> Vec<(&'static str, String)> {
     let world = &options.world;
     let mut texts = vec![
@@ -29,7 +30,14 @@ pub fn describe(
     ];
     // Exports start with frame 1.
     if frame > 0 {
-        texts.push(("Settings", arguments(options, frame)));
+        let mut settings = arguments(options, frame);
+        if !parameters.is_empty() {
+            settings += &format!(" {}", parameters);
+        }
+        texts.push(("Settings", settings));
+    }
+    if !parameters.is_empty() {
+        texts.push(("Parameters", parameters.to_string()));
     }
     if let Some(commit) = commit {
         texts.push(("Commit", commit.describe()));
@@ -38,8 +46,12 @@ pub fn describe(
 }
 
 /// Returns names and values for a video of all frames.
-pub fn describe_video(options: &Options, commit: Option<&Commit>) -> Vec<(&'static str, String)> {
-    let mut texts = describe(options, options.delay + 1, commit);
+pub fn describe_video(
+    options: &Options,
+    commit: Option<&Commit>,
+    parameters: &str,
+) -> Vec<(&'static str, String)> {
+    let mut texts = describe(options, options.delay + 1, commit, parameters);
     texts.retain(|(name, _)| *name != "Frame");
     for (name, text) in &mut texts {
         if *name == "Settings" {
@@ -182,7 +194,7 @@ mod test {
     fn frame_0_has_no_settings() {
         let options = Options::parse_from(["test"]);
         let has_settings = |frame| {
-            let texts = describe(&options, frame, None);
+            let texts = describe(&options, frame, None, "");
             texts.iter().any(|(name, _)| *name == "Settings")
         };
         assert!(!has_settings(0));

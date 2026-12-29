@@ -34,12 +34,15 @@ src/                    library source
   watch.rs              --watch: builds the painting again and replaces the program
   window.rs             the preview window (winit)
   render.rs             Renderer — frames, file/screen strategies
+  parameters.rs         Parameters, Choice — values with sliders and command line options
+  panel.rs              the panel with the sliders (egui), painted with shaders/panel.wgsl
   paper.rs              paper sizes and dots per inch for printing
   preview.rs            keys and seeds of the preview window
   shaders.rs            ShaderProgram — live-reloading GLSL
   uniforms.rs           OwnedUniforms — derive-based GLSL uniform interface
-  shaders/              paint.wgsl / default.frag / gradient.frag / image.wgsl / average.wgsl / window.wgsl
-accent-paintr_derive/   proc-macro crate: the UniformSet derive
+  shaders/              paint.wgsl / default.frag / gradient.frag / image.wgsl / average.wgsl / window.wgsl /
+                        panel.wgsl
+accent-paintr_derive/   proc-macro crate: the derives UniformSet, Parameters and Choice
 examples/               simple.rs, diamonds.rs (+ pattern.frag, red.frag);
                         docs_* hold the code shown in docs/content/, and
                         gallery_* paint the pictures in the gallery

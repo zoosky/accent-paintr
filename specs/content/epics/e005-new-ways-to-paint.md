@@ -2,7 +2,7 @@
 title: "New ways to paint"
 uid: 01a2bf4e-22b7-75e1-9fbf-96c7b2ef9acd
 alias: e005
-state: "in_progress"
+state: "done"
 date: 2026-12-29
 lead: "SVG, parameters, text and more drawing options."
 related: ["f012", "f013", "f014", "f015", "f016", "f017", "f018", "f019", "f020", "0001"]

@@ -5,9 +5,13 @@
 //! Implement [`Illustrator`], or pass a function to [`run_fn`], to paint. The [`prelude`] has
 //! everything a painting needs. The guide is at <https://zoosky.github.io/accent-paintr/>.
 
+// The derive macros name this crate.
+extern crate self as accent_paintr;
+
 mod glsl;
 mod gpu;
 mod noise_traits;
+mod panel;
 mod paper;
 mod preview;
 mod progress;
@@ -24,6 +28,7 @@ pub mod canvas;
 pub mod forms;
 pub mod gradient;
 pub mod paint;
+pub mod parameters;
 pub mod path;
 pub mod picture;
 pub mod shaders;
@@ -48,8 +53,17 @@ mod colors {
 /// Everything needed for painting.
 pub mod prelude {
     pub use self::{
-        attributes::*, canvas::*, forms::*, gradient::*, paint::*, path::*, picture::*, text::*,
-        transforms::*, uniforms::*,
+        attributes::*,
+        canvas::*,
+        forms::*,
+        gradient::*,
+        paint::*,
+        parameters::{Choice, Parameters},
+        path::*,
+        picture::*,
+        text::*,
+        transforms::*,
+        uniforms::*,
     };
     pub use super::colors::{Hsl, Hsla, Hsv, Hsva, Hwb, Hwba};
     pub use super::*;
@@ -84,12 +98,15 @@ use anyhow::Error;
 use clap::{Args, ValueEnum};
 use euclid::{Point3D, Size2D, UnknownUnit, Vector2D, Vector3D};
 use lyon_path::math::Point;
+use parameters::{Controls, Value as ParameterValue};
 use progress::Progress;
 use render::*;
 use settings::Commit;
 use std::{
+    cell::RefCell,
     panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
+    rc::Rc,
     time::Duration,
 };
 use svg::Svg;
@@ -310,7 +327,39 @@ pub fn run_fn<F>(
 where
     F: FnMut(Context, &mut Canvas),
 {
-    let mut options = options;
+    run_loop(options, Controls::default(), |gpu, world, _, rng| {
+        f(gpu, world, rng)
+    })
+}
+
+/// Run an illustrator defined by raw functions, with parameters that a person can change with sliders
+/// in the preview.
+///
+/// `Options::with_parameters` reads them from the command line. The function gets the current ones,
+/// and runs again with the same seed after a change.
+pub fn run_fn_with<P, F>(
+    options: Options,
+    parameters: P,
+    f: impl Fn(Gpu, World, P, &mut ChaCha20Rng) -> Result<F>,
+) -> Result<()>
+where
+    P: Parameters,
+    F: FnMut(Context, &mut Canvas),
+{
+    let controls = Controls::new(&parameters);
+    run_loop(options, controls, |gpu, world, values, rng| {
+        f(gpu, world, P::from_values(values), rng)
+    })
+}
+
+fn run_loop<F>(
+    mut options: Options,
+    mut controls: Controls,
+    f: impl Fn(Gpu, World, &[ParameterValue], &mut ChaCha20Rng) -> Result<F>,
+) -> Result<()>
+where
+    F: FnMut(Context, &mut Canvas),
+{
     if ![8, 16].contains(&options.bits) {
         anyhow::bail!("--bits must be 8 or 16, but it is {}", options.bits);
     }
@@ -363,6 +412,10 @@ where
     let watcher = is_watched
         .then(|| Watcher::start(resumed.is_some()))
         .transpose()?;
+    if resumed.is_some() {
+        controls.restore(&State::resume_parameters());
+    }
+    let controls = Rc::new(RefCell::new(controls));
     let commit = Commit::find();
     let number_width = frames.unwrap_or(0).to_string().chars().count();
 
@@ -398,11 +451,14 @@ where
             },
         )
     } else {
-        let (gpu, window) = Gpu::with_window(
+        let (gpu, mut window) = Gpu::with_window(
             output_width,
             output_height,
             resumed.map(|state| state.window),
         )?;
+        if !controls.borrow().parameters.is_empty() {
+            window.add_panel(controls.clone())?;
+        }
         let window_sheet = || {
             let (width, height) = preview::fit((output_width, output_height), window.size());
             gpu.build_sheet(width, height, Passes::PREVIEW, options.keep_paint)
@@ -441,6 +497,9 @@ where
         preview::tell("started again with the new code");
     } else if options.output.is_none() {
         preview::tell(preview::KEYS);
+        if !controls.borrow().parameters.is_empty() {
+            preview::tell("      P to show or hide the parameters");
+        }
     }
     let mut render_count = 0;
     let total = match options.output {
@@ -452,7 +511,8 @@ where
         Some(folder) if options.format.is_video() => {
             let format = options.format;
             let file = folder.join(format!("{}.{}", options.world.seed, format.extension()));
-            let texts = settings::describe_video(&options, commit.as_ref());
+            let texts =
+                settings::describe_video(&options, commit.as_ref(), &controls.borrow().arguments());
             let size = (output_width, output_height);
             let framerate = options.world.framerate;
             Some(Video::new(format, file, size, framerate, &texts)?)
@@ -474,8 +534,9 @@ where
             seed: current_seed,
             ..options.world
         };
+        let now = controls.borrow().clone();
         let mut run = || -> Result<RenderReport> {
-            let mut paint_fn = f(gpu.clone(), world, &mut rng)?;
+            let mut paint_fn = f(gpu.clone(), world, &now.values, &mut rng)?;
 
             let mut renderer = Renderer {
                 strategy: &mut strategy,
@@ -493,6 +554,7 @@ where
                 svg: &mut svg,
                 video: &mut video,
                 watcher: watcher.as_ref(),
+                parameters: now.arguments(),
                 rng: &mut rng,
                 output_width,
                 output_height,
@@ -500,20 +562,30 @@ where
 
             renderer.render_frames(|ctx, canvas| paint_fn(ctx, canvas))
         };
-        let report = match &watcher {
-            None => run()?,
-            // A mistake in the new code must not end the preview.
-            Some(watcher) => match catch_unwind(AssertUnwindSafe(run)) {
+        // A mistake in the new code or a bad value must not end the preview.
+        let report = if watcher.is_none() && !now.has_changed() {
+            run()?
+        } else {
+            match catch_unwind(AssertUnwindSafe(run)) {
                 Ok(Ok(report)) => report,
                 failed => {
                     // Panics are printed already.
                     if let Ok(Err(e)) = failed {
                         eprintln!("Error: {:?}", e);
                     }
-                    preview::tell("the painting has stopped, change the code to go on");
-                    wait_for_change(&mut strategy, watcher)
+                    let what = match (&watcher, now.parameters.is_empty()) {
+                        (Some(_), true) => "the code",
+                        (Some(_), false) => "the code or a parameter",
+                        (None, _) => "a parameter",
+                    };
+                    preview::tell(&format!(
+                        "the painting has stopped, change {} to go on",
+                        what
+                    ));
+                    let output = (output_width, output_height);
+                    wait_for_change(&mut strategy, watcher.as_ref(), output)?
                 }
-            },
+            }
         };
 
         if report.rebuild.contains(&Action::Replace)
@@ -528,7 +600,7 @@ where
                 seed: seeds.current(),
                 window: window.state((output_width, output_height)),
             };
-            return Err(watcher.replace(state));
+            return Err(watcher.replace(state, &controls.borrow().changes()));
         }
         if !report.rebuild.is_empty() {
             if report.rebuild.contains(&Action::Restart) {
@@ -562,28 +634,36 @@ where
 }
 
 /// Waits after an error until there is new code, or until the person asks for something.
-fn wait_for_change<F>(strategy: &mut RenderStrategy<F>, watcher: &Watcher) -> RenderReport {
+fn wait_for_change<F>(
+    strategy: &mut RenderStrategy<F>,
+    watcher: Option<&Watcher>,
+    output: (u32, u32),
+) -> Result<RenderReport> {
     let mut report = RenderReport {
         explicit_quit: false,
         rebuild: vec![],
     };
-    while let RenderStrategy::Screen { window, .. } = strategy
+    while let RenderStrategy::Screen { window, sheet, .. } = strategy
         && !report.explicit_quit
         && report.rebuild.is_empty()
     {
-        report.rebuild = window.read_actions(Duration::from_millis(100));
+        // The sliders still work.
+        if window.has_old_panel() {
+            window.show(sheet, output)?;
+        }
+        report.rebuild = window.read_actions(Duration::from_millis(33));
         report.explicit_quit = report.rebuild.contains(&Action::Quit);
         report
             .rebuild
             .retain(|action| ![Action::Quit, Action::Save, Action::Pause].contains(action));
-        if watcher.is_ready() {
+        if watcher.is_some_and(Watcher::is_ready) {
             report.rebuild.push(Action::Replace);
         }
     }
     if report.explicit_quit {
         report.rebuild.clear();
     }
-    report
+    Ok(report)
 }
 
 /// Returns an error if the graphics card cannot paint a picture of this size, with an option that

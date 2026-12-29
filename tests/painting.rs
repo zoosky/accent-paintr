@@ -1047,6 +1047,38 @@ fn mp4_files_have_all_frames(output: &Path) {
     }
 }
 
+#[derive(Parameters)]
+struct Look {
+    #[parameter(default = 0.25, min = 0., max = 1.)]
+    red: f32,
+    #[parameter(default = false)]
+    is_blue: bool,
+}
+
+fn parameters_are_saved(output: &Path) {
+    let color = |light| (to_srgb(light) * 255.).round() as u8;
+    let args = ["--red", "0.7", "--is-blue", "true"];
+    let first = fs::read(&save(output, "parameters", &args)[0]).unwrap();
+    let pixel = image::load_from_memory(&first).unwrap().get_pixel(9, 9).0;
+    assert_eq!(pixel, [color(0.7), 0, 255, 255]);
+
+    let reader = png::Decoder::new(std::io::Cursor::new(&first))
+        .read_info()
+        .unwrap();
+    let texts = &reader.info().uncompressed_latin1_text;
+    let text = |name: &str| &texts.iter().find(|text| text.keyword == name).unwrap().text;
+    assert_eq!(text("Parameters"), "--red 0.7 --is-blue true");
+    let settings: Vec<_> = text("Settings").split(' ').collect();
+    let again = fs::read(&save(output, "parameters", &settings)[0]).unwrap();
+    assert!(first == again);
+
+    let default = picture(output, "parameters", &[]).get_pixel(9, 9).0;
+    assert_eq!(default, [color(0.25), 0, 0, 255]);
+    let folder = ["--output", output.to_str().unwrap()];
+    let args = [&folder[..], &["--red", "2"]].concat();
+    fails_with("parameters", &args, "it has to be from 0 to 1");
+}
+
 fn images_keep_their_colors(output: &Path) {
     let open = |name: &str| image::open(&save(output, name, &[])[0]).unwrap();
     for name in ["image", "image_colors"] {
@@ -1176,6 +1208,15 @@ fn seeds_do_not_repeat_at_the_end(output: &Path) {
 
 fn main() -> Result<()> {
     if let Ok(name) = env::var("PAINTING") {
+        if name == "parameters" {
+            let (options, look) = Options::with_parameters::<Look>();
+            return run_fn_with(options, look, |_gpu, _world, look, _rng| {
+                Ok(move |ctx: Context, canvas: &mut Canvas| {
+                    canvas.set_color(LinSrgb::new(look.red, 0., f32::from(look.is_blue as u8)));
+                    canvas.paint(Filled(ctx.world));
+                })
+            });
+        }
         return run_fn(
             Options::from_args(),
             |gpu, _world, _rng| -> Result<PaintFn> {
@@ -1192,7 +1233,8 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 28] = [
+    let tests: [(&str, Test); 29] = [
+        ("parameters_are_saved", parameters_are_saved),
         ("gif_files_have_all_frames", gif_files_have_all_frames),
         ("mp4_files_have_all_frames", mp4_files_have_all_frames),
         ("crossings_are_mixed_once", crossings_are_mixed_once),

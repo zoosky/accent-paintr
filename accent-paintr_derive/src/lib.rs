@@ -43,3 +43,182 @@ fn impl_uniform_set(ident: Ident, fields: syn::FieldsNamed) -> proc_macro::Token
     )
     .into()
 }
+
+/// Makes sliders and options for the command line from the fields of a struct.
+///
+/// Each field needs `#[parameter(default = ...)]`, and numbers also need `min` and `max`. The first
+/// part of the documentation of a field is shown with its option.
+#[proc_macro_derive(Parameters, attributes(parameter))]
+pub fn derive_parameters(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    impl_parameters(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+fn impl_parameters(input: DeriveInput) -> Result<TokenStream> {
+    let Data::Struct(DataStruct {
+        fields: Fields::Named(fields),
+        ..
+    }) = input.data
+    else {
+        return Err(Error::new(
+            input.ident.span(),
+            "Parameters needs a struct with named fields",
+        ));
+    };
+    let ident = input.ident;
+    let (mut parameters, mut values, mut names) = (vec![], vec![], vec![]);
+    for (i, field) in fields.named.iter().enumerate() {
+        let name = field.ident.as_ref().expect("the fields have names");
+        let kind = &field.ty;
+        let (mut default, mut min, mut max) = (None, None, None);
+        for attribute in &field.attrs {
+            if attribute.path().is_ident("parameter") {
+                attribute.parse_nested_meta(|meta| {
+                    let place = if meta.path.is_ident("default") {
+                        &mut default
+                    } else if meta.path.is_ident("min") {
+                        &mut min
+                    } else if meta.path.is_ident("max") {
+                        &mut max
+                    } else {
+                        return Err(meta.error("there are only default, min and max"));
+                    };
+                    *place = Some(meta.value()?.parse::<Expr>()?);
+                    Ok(())
+                })?;
+            }
+        }
+        let Some(default) = default else {
+            return Err(Error::new(
+                name.span(),
+                "this parameter needs #[parameter(default = ...)]",
+            ));
+        };
+        let range = match (min, max) {
+            (Some(min), Some(max)) => quote!(Some(((#min) as f64, (#max) as f64))),
+            (None, None) if !is_number(kind) => quote!(None),
+            _ => {
+                return Err(Error::new(
+                    name.span(),
+                    "a number needs a range: #[parameter(default = ..., min = ..., max = ...)]",
+                ));
+            }
+        };
+        let option = kebab(&name.to_string());
+        let help = first_paragraph(&field.attrs);
+        parameters.push(quote!(
+            ::accent_paintr::parameters::Parameter::new::<#kind>(#option, #help, #range, #default)
+        ));
+        values.push(quote!(::accent_paintr::parameters::ParameterType::to_value(&self.#name)));
+        names.push(quote!(
+            #name: ::accent_paintr::parameters::ParameterType::from_value(&values[#i])
+        ));
+    }
+    Ok(quote!(
+        impl ::accent_paintr::parameters::Parameters for #ident {
+            fn parameters() -> ::std::vec::Vec<::accent_paintr::parameters::Parameter> {
+                ::std::vec![#(#parameters),*]
+            }
+
+            fn values(&self) -> ::std::vec::Vec<::accent_paintr::parameters::Value> {
+                ::std::vec![#(#values),*]
+            }
+
+            fn from_values(values: &[::accent_paintr::parameters::Value]) -> Self {
+                Self { #(#names),* }
+            }
+        }
+    ))
+}
+
+/// Makes a parameter with a list of choices from an enum. The variants cannot have values.
+#[proc_macro_derive(Choice)]
+pub fn derive_choice(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    impl_choice(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+fn impl_choice(input: DeriveInput) -> Result<TokenStream> {
+    let ident = input.ident;
+    let variants: Vec<_> = match input.data {
+        Data::Enum(data) => data.variants.into_iter().collect(),
+        _ => vec![],
+    };
+    let has_values = variants.iter().any(|v| !matches!(v.fields, Fields::Unit));
+    if variants.is_empty() || has_values {
+        return Err(Error::new(
+            ident.span(),
+            "Choice needs an enum whose variants have no values",
+        ));
+    }
+    let variants: Vec<_> = variants.into_iter().map(|variant| variant.ident).collect();
+    let names = variants.iter().map(|variant| kebab(&variant.to_string()));
+    let places = 0..variants.len();
+    let first = &variants[0];
+    let places_back = places.clone();
+    Ok(quote!(
+        impl ::accent_paintr::parameters::ParameterType for #ident {
+            fn kind(_: ::std::option::Option<(f64, f64)>) -> ::accent_paintr::parameters::Kind {
+                ::accent_paintr::parameters::Kind::Choice(&[#(#names),*])
+            }
+
+            fn to_value(&self) -> ::accent_paintr::parameters::Value {
+                ::accent_paintr::parameters::Value::Choice(match self {
+                    #(Self::#variants => #places),*
+                })
+            }
+
+            fn from_value(value: &::accent_paintr::parameters::Value) -> Self {
+                match value {
+                    #(::accent_paintr::parameters::Value::Choice(#places_back) => Self::#variants,)*
+                    _ => Self::#first,
+                }
+            }
+        }
+    ))
+}
+
+fn is_number(kind: &Type) -> bool {
+    const NUMBERS: [&str; 12] = [
+        "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64",
+    ];
+    matches!(kind, Type::Path(path) if NUMBERS.iter().any(|number| path.path.is_ident(number)))
+}
+
+/// Returns a name as it is written on the command line: `ring_count` and `RingCount` become
+/// `ring-count`.
+fn kebab(name: &str) -> String {
+    let mut text = String::new();
+    for letter in name.trim_start_matches("r#").chars() {
+        if letter == '_' {
+            text.push('-');
+            continue;
+        }
+        if letter.is_uppercase() && !text.is_empty() && !text.ends_with('-') {
+            text.push('-');
+        }
+        text.extend(letter.to_lowercase());
+    }
+    text.trim_matches('-').to_string()
+}
+
+fn first_paragraph(attributes: &[Attribute]) -> String {
+    let lines = attributes.iter().filter_map(|attribute| {
+        let Meta::NameValue(meta) = &attribute.meta else {
+            return None;
+        };
+        match &meta.value {
+            Expr::Lit(ExprLit {
+                lit: Lit::Str(text),
+                ..
+            }) if meta.path.is_ident("doc") => Some(text.value().trim().to_string()),
+            _ => None,
+        }
+    });
+    let lines: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+    lines.join(" ")
+}

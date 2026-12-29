@@ -2,7 +2,7 @@
 title: "Parameters with sliders"
 uid: 01a2bf4e-23b2-774b-8dce-25603ea78654
 alias: f013
-state: "proposed"
+state: "done"
 priority: "medium"
 complexity: "high"
 epic: "e005"
@@ -11,12 +11,12 @@ lead: "Change values while the painting runs."
 dependencies: ["f011"]
 acceptance:
   - text: "Moving a slider paints again with the same seed"
-    done: false
+    done: true
   - text: "Every parameter can be set on the command line"
-    done: false
+    done: true
   - text: "A saved picture can be painted again with its parameters"
-    done: false
-file_refs: []
+    done: true
+file_refs: ["src/parameters.rs", "src/panel.rs", "accent-paintr_derive/src/lib.rs"]
 related: ["f007", "0003"]
 ---
 
@@ -42,8 +42,6 @@ Out of scope:
 
 ## Design
 
-A derive macro similar to `UniformSet`. The controls need a user interface library, such as egui, that fits the choice in 0003.
+The derive macro `Parameters` describes the fields of a struct. From that come the options of the command line, the panel in the preview and the text in saved files. After a change, the painting is set up again with the same seed.
 
-## Open Questions
-
-- Are the controls in the preview or in a second window?
+The panel is made with egui. Its own painter needs an older version of wgpu than this project, so `src/panel.rs` has a small one. The panel is in the preview window, because a second window would need its own place on the screen.

@@ -155,6 +155,16 @@ const PAINTINGS: &[Painting] = &[
         ],
     },
     Painting {
+        example: "docs_parameters",
+        directory: ".",
+        points: &[
+            // Next to the rings, the inner ring, and the outer one.
+            ((20, 20), [249, 243, 231]),
+            ((256, 325), [182, 82, 49]),
+            ((60, 325), [255, 203, 124]),
+        ],
+    },
+    Painting {
         example: "docs_text",
         directory: ".",
         points: &[

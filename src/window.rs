@@ -3,6 +3,7 @@
 use crate::{
     Result,
     gpu::{Gpu, Sheet, texture_entry, uniform_entry},
+    panel::{Panel, SharedControls},
     preview::{Action, Keys, fit},
     watch::WindowState,
 };
@@ -66,6 +67,7 @@ struct Events {
     is_unasked: bool,
     window: Option<Result<Arc<Window>>>,
     keys: Keys,
+    panel: Option<Panel>,
     actions: Vec<Action>,
 }
 
@@ -141,8 +143,22 @@ impl ApplicationHandler for Events {
         }
         let action = self.keys.read(&event);
         let is_key = matches!(event, WindowEvent::KeyboardInput { .. });
-        self.actions
-            .extend(action.filter(|_| !(is_key && self.is_unasked)));
+        let (Some(panel), Some(Ok(window))) = (&mut self.panel, &self.window) else {
+            self.actions
+                .extend(action.filter(|_| !(is_key && self.is_unasked)));
+            return;
+        };
+        let is_typing = panel.wants_keys();
+        if !(is_key && self.is_unasked) {
+            panel.read(window, &event);
+        }
+        if is_key && (is_typing || self.is_unasked) {
+            return;
+        }
+        match action {
+            Some(Action::Parameters) => panel.show_or_hide(),
+            action => self.actions.extend(action),
+        }
     }
 }
 
@@ -175,6 +191,7 @@ impl PreviewWindow {
             is_unasked: false,
             window: None,
             keys: Keys::default(),
+            panel: None,
             actions: vec![],
         };
         let start = Instant::now();
@@ -253,6 +270,24 @@ impl PreviewWindow {
             event_loop,
         };
         Ok((gpu, window))
+    }
+
+    /// Shows sliders for the parameters.
+    pub fn add_panel(&mut self, controls: SharedControls) -> Result<()> {
+        let panel = self
+            .gpu
+            .check(|| Panel::new(&self.gpu, &self.window, self.config.format, controls))?;
+        self.events.panel = Some(panel);
+        Ok(())
+    }
+
+    pub fn has_panel(&self) -> bool {
+        self.events.panel.is_some()
+    }
+
+    /// Whether the panel has to be shown again, although the painting is the same.
+    pub fn has_old_panel(&self) -> bool {
+        self.events.panel.as_ref().is_some_and(Panel::is_old)
     }
 
     /// Returns the size in pixels.
@@ -335,6 +370,12 @@ impl PreviewWindow {
         let Some(texture) = self.next_texture()? else {
             return Ok(());
         };
+        if let Some(panel) = &mut self.events.panel {
+            panel.update(&self.gpu, &self.window)?;
+            if panel.take_change() {
+                self.events.actions.push(Action::Change);
+            }
+        }
         let window = (self.config.width, self.config.height);
         let (width, height) = fit(output, window);
         let place = [
@@ -385,6 +426,9 @@ impl PreviewWindow {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
+            if let Some(panel) = &self.events.panel {
+                panel.paint(&mut pass);
+            }
             drop(pass);
             self.gpu.queue().submit([encoder.finish()]);
             self.window.pre_present_notify();

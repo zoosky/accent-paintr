@@ -24,6 +24,7 @@ Without `--output`, the painting opens in a window and runs until you close it. 
 - **S** saves the current frame as a PNG file, in the size that `--output` would give it
 - **Space** pauses and continues
 - **Enter** starts again with the same seed
+- **P** shows or hides the sliders, if the painting has [parameters](/posts/parameters)
 - **Escape** closes the window
 
 If the painting is too large for the screen, the window is smaller and shows all of it. You can also resize the window. Saved pictures always have the full size.

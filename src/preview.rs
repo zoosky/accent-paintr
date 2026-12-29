@@ -75,6 +75,10 @@ pub enum Action {
     RandomSeed,
     /// Goes on with the new code.
     Replace,
+    /// Shows or hides the sliders.
+    Parameters,
+    /// Paints again with new values of the sliders.
+    Change,
 }
 
 impl Action {
@@ -91,6 +95,7 @@ impl Action {
                 match letter.to_ascii_lowercase().as_str() {
                     "s" => Some(Self::Save),
                     "r" => Some(Self::RandomSeed),
+                    "p" => Some(Self::Parameters),
                     " " => Some(Self::Pause),
                     _ => None,
                 }
@@ -98,6 +103,7 @@ impl Action {
             Key::Character(_) => match place {
                 PhysicalKey::Code(KeyCode::KeyS) => Some(Self::Save),
                 PhysicalKey::Code(KeyCode::KeyR) => Some(Self::RandomSeed),
+                PhysicalKey::Code(KeyCode::KeyP) => Some(Self::Parameters),
                 _ => None,
             },
             _ => None,
@@ -212,7 +218,7 @@ impl Seeds {
             }
             // Half the possible length keeps the number easy to type.
             Action::RandomSeed => self.jump(random::<u32>().into()),
-            Action::Quit | Action::Save | Action::Pause | Action::Restart | Action::Replace => {}
+            _ => {}
         }
     }
 }

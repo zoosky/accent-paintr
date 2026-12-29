@@ -20,6 +20,8 @@ use std::{
 
 /// Tells the new program what the old one showed.
 const VARIABLE: &str = "ACCENT_PAINTR_RESUME";
+/// The values of the sliders that were changed.
+const PARAMETERS: &str = "ACCENT_PAINTR_PARAMETERS";
 
 /// How often the files are checked.
 const INTERVAL: Duration = Duration::from_millis(300);
@@ -46,6 +48,11 @@ impl State {
     /// Returns what the program before this one showed, if this one has replaced it.
     pub fn resume() -> Option<Self> {
         Self::parse(&env::var(VARIABLE).ok()?)
+    }
+
+    /// Returns what the sliders of the program before this one had changed.
+    pub fn resume_parameters() -> String {
+        env::var(PARAMETERS).unwrap_or_default()
     }
 
     fn parse(text: &str) -> Option<Self> {
@@ -167,11 +174,12 @@ impl Watcher {
     }
 
     /// Replaces this program with the new one. This returns only if it does not work.
-    pub fn replace(&self, state: State) -> anyhow::Error {
+    pub fn replace(&self, state: State, parameters: &str) -> anyhow::Error {
         let mut command = Command::new(&self.program);
         command
             .args(env::args_os().skip(1))
-            .env(VARIABLE, state.write());
+            .env(VARIABLE, state.write())
+            .env(PARAMETERS, parameters);
         #[cfg(unix)]
         let error = std::os::unix::process::CommandExt::exec(&mut command);
         #[cfg(not(unix))]
