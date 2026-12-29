@@ -7,7 +7,7 @@
 //! This needs OpenGL 4.0, and on Linux also a display; `xvfb-run` provides one. It has its own
 //! `main` instead of the test harness, and paints one example at a time.
 
-use image::{DynamicImage, GenericImageView};
+use image::{imageops::FilterType, DynamicImage, GenericImageView};
 use std::{env, fs, path::Path, process::Command};
 
 const WHITE: [u8; 3] = [255, 255, 255];
@@ -16,6 +16,9 @@ const MAGENTA: [u8; 3] = [255, 0, 255];
 
 /// How far a color channel may be off, because GPUs round differently.
 const TOLERANCE: i32 = 4;
+
+/// How much smaller the gallery pictures are when they are compared.
+const SHRINK: u32 = 8;
 
 struct Painting {
     example: &'static str,
@@ -202,16 +205,21 @@ fn check_gallery(name: &str, seed: u64, output: &Path) -> Result<(), String> {
         ));
     }
 
-    // GPUs smooth edges differently, so a few pixels may differ.
+    // GPUs smooth the edges of thin lines differently. In a smaller picture this averages out, but
+    // another shape, color or seed does not.
+    let small = |image: &DynamicImage| {
+        image.resize_exact(size.0 / SHRINK, size.1 / SHRINK, FilterType::Triangle)
+    };
+    let (published, painted) = (small(&published), small(&painted));
     let different = published
         .pixels()
         .zip(painted.pixels())
         .filter(|((_, _, a), (_, _, b))| !is_close(&a.0, &b.0, 24))
         .count();
-    let share = different as f32 / (size.0 * size.1) as f32;
+    let share = different as f32 / (published.width() * published.height()) as f32;
     if share > 0.01 {
         return Err(format!(
-            "{:.1}% of the pixels differ from the published picture",
+            "{:.1}% of the shrunken picture differs from the published one",
             share * 100.
         ));
     }
