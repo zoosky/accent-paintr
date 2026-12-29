@@ -16,6 +16,7 @@ mod render;
 mod settings;
 mod svg;
 mod video;
+mod watch;
 mod window;
 
 pub mod attributes;
@@ -89,6 +90,7 @@ use settings::Commit;
 use std::{path::PathBuf, time::Duration};
 use svg::Svg;
 use video::Video;
+use watch::{State, Watcher};
 
 /// A two dimensional point.
 pub type P2 = Point;
@@ -127,6 +129,11 @@ pub struct Options {
     ///   * When rendering to file, every frame will be rendered with a different seed.
     #[arg(short = 'b', long = "brainstorm")]
     pub brainstorm: bool,
+
+    /// Build the painting again when you save its code, and go on with the same seed. This works for
+    /// previews that are started with `cargo run`, on macOS and Linux.
+    #[arg(long = "watch", conflicts_with = "output")]
+    pub watch: bool,
 
     /// Keep the paint of the frame before, to build up a picture over many frames. Without this, each
     /// frame starts empty. A new seed always starts empty.
@@ -347,6 +354,11 @@ where
         Some(_) => options.world.frames.or(Some(1)),
         None => options.world.frames,
     };
+    let watcher = match options.watch && options.output.is_none() {
+        true => Some(Watcher::start()?),
+        false => None,
+    };
+    let resumed = watcher.as_ref().and_then(|_| State::resume());
     let commit = Commit::find();
     let number_width = frames.unwrap_or(0).to_string().chars().count();
 
@@ -382,7 +394,11 @@ where
             },
         )
     } else {
-        let (gpu, window) = Gpu::with_window(output_width, output_height)?;
+        let (gpu, window) = Gpu::with_window(
+            output_width,
+            output_height,
+            resumed.map(|state| state.window),
+        )?;
         let window_sheet = || {
             let (width, height) = preview::fit((output_width, output_height), window.size());
             gpu.build_sheet(width, height, Passes::PREVIEW, options.keep_paint)
@@ -415,9 +431,11 @@ where
         );
     }
 
-    let mut seeds = Seeds::new(options.world.seed);
+    let mut seeds = Seeds::new(resumed.map_or(options.world.seed, |state| state.seed));
     let mut shown_seed = None;
-    if options.output.is_none() {
+    if resumed.is_some() {
+        preview::tell("started again with the new code");
+    } else if options.output.is_none() {
         preview::tell(preview::KEYS);
     }
     let mut render_count = 0;
@@ -469,6 +487,7 @@ where
             progress: &mut progress,
             svg: &mut svg,
             video: &mut video,
+            watcher: watcher.as_ref(),
             rng: &mut rng,
             output_width,
             output_height,
@@ -476,6 +495,16 @@ where
 
         let report = renderer.render_frames(|ctx, canvas| paint_fn(ctx, canvas))?;
 
+        if report.rebuild.contains(&Action::Replace)
+            && let Some(watcher) = &watcher
+            && let RenderStrategy::Screen { window, .. } = &strategy
+        {
+            let state = State {
+                seed: current_seed,
+                window: window.state((output_width, output_height)),
+            };
+            return Err(watcher.replace(state));
+        }
         if !report.rebuild.is_empty() {
             if report.rebuild.contains(&Action::Restart) {
                 // Many paintings look the same after a restart.

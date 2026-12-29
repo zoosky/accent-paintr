@@ -4,6 +4,7 @@ use crate::{
     Result,
     gpu::{Gpu, Sheet, texture_entry, uniform_entry},
     preview::{Action, Keys, fit},
+    watch::WindowState,
 };
 use anyhow::{anyhow, bail};
 use std::{
@@ -20,12 +21,12 @@ use wgpu::{
 };
 use winit::{
     application::ApplicationHandler,
-    dpi::LogicalSize,
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::WindowEvent,
     event_loop::{ActiveEventLoop, EventLoop},
     monitor::MonitorHandle,
     platform::pump_events::EventLoopExtPumpEvents,
-    window::{Window, WindowId},
+    window::{Window, WindowAttributes, WindowId},
 };
 
 /// Returns the size of a window that shows all of the picture on this monitor, or `None` if it
@@ -44,6 +45,8 @@ fn shrink_to_monitor(picture: (u32, u32), monitor: &MonitorHandle) -> Option<(u3
 /// Opens the window, and collects what the person asks for.
 struct Events {
     picture: (u32, u32),
+    /// The window that this one replaces.
+    old: Option<WindowState>,
     window: Option<Result<Arc<Window>>>,
     keys: Keys,
     actions: Vec<Action>,
@@ -51,17 +54,44 @@ struct Events {
 
 impl Events {
     fn open(&self, event_loop: &ActiveEventLoop) -> Result<Arc<Window>> {
+        let attributes = Window::default_attributes().with_title("accent-paintr");
+        let Some(old) = &self.old else {
+            return self.open_new(event_loop, attributes);
+        };
+        // Writing in another program has to go on.
+        let mut attributes = attributes.with_active(old.has_focus);
+        let position = old.position.map(|(x, y)| PhysicalPosition::new(x, y));
+        if let Some(position) = position {
+            attributes = attributes.with_position(position);
+        }
+        let window = if old.picture == self.picture {
+            let size = PhysicalSize::new(old.size.0, old.size.1);
+            Arc::new(event_loop.create_window(attributes.with_inner_size(size))?)
+        } else {
+            self.open_new(event_loop, attributes)?
+        };
+        // There, new windows are placed without their title bar, and would move up each time.
+        if cfg!(target_os = "macos")
+            && let Some(position) = position
+        {
+            window.set_outer_position(position);
+        }
+        Ok(window)
+    }
+
+    fn open_new(
+        &self,
+        event_loop: &ActiveEventLoop,
+        attributes: WindowAttributes,
+    ) -> Result<Arc<Window>> {
         let monitor = event_loop
             .primary_monitor()
             .or_else(|| event_loop.available_monitors().next());
         let size = monitor
             .and_then(|monitor| shrink_to_monitor(self.picture, &monitor))
             .unwrap_or(self.picture);
-        let window = event_loop.create_window(
-            Window::default_attributes()
-                .with_inner_size(LogicalSize::new(size.0, size.1))
-                .with_title("accent-paintr"),
-        )?;
+        let window = event_loop
+            .create_window(attributes.with_inner_size(LogicalSize::new(size.0, size.1)))?;
         // The desktop may have opened the window on a smaller monitor.
         if let Some(monitor) = window.current_monitor()
             && let Some((width, height)) = shrink_to_monitor(size, &monitor)
@@ -97,11 +127,18 @@ pub struct PreviewWindow {
 }
 
 impl PreviewWindow {
-    /// Opens a window for a picture of this size.
-    pub fn open(width: u32, height: u32) -> Result<(Gpu, Self)> {
-        let mut event_loop = EventLoop::new()?;
+    /// Opens a window for a picture of this size, in the place of an old one if there was one.
+    pub fn open(width: u32, height: u32, old: Option<WindowState>) -> Result<(Gpu, Self)> {
+        let mut builder = EventLoop::builder();
+        #[cfg(target_os = "macos")]
+        winit::platform::macos::EventLoopBuilderExtMacOS::with_activate_ignoring_other_apps(
+            &mut builder,
+            old.is_none_or(|old| old.has_focus),
+        );
+        let mut event_loop = builder.build()?;
         let mut events = Events {
             picture: (width, height),
+            old,
             window: None,
             keys: Keys::default(),
             actions: vec![],
@@ -186,6 +223,16 @@ impl PreviewWindow {
     /// Returns the size in pixels.
     pub fn size(&self) -> (u32, u32) {
         self.window.inner_size().into()
+    }
+
+    /// Returns what a new window needs to replace this one.
+    pub fn state(&self, picture: (u32, u32)) -> WindowState {
+        WindowState {
+            picture,
+            size: self.size(),
+            position: self.window.outer_position().ok().map(Into::into),
+            has_focus: self.window.has_focus(),
+        }
     }
 
     /// Shows the seed in the title.

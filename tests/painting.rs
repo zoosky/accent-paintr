@@ -561,6 +561,12 @@ fn one_frame_is_saved_by_default(output: &Path) {
 }
 
 fn bad_input_gives_an_error(output: &Path) {
+    let folder = output.to_str().unwrap();
+    fails_with(
+        "half",
+        &["--watch", "--output", folder],
+        "cannot be used with",
+    );
     let output = output.to_str().unwrap();
     fails_with("nan", &["--output", output], "the point [NaN, 1.0]");
     fails_with("nan_width", &["--output", output], "the stroke width [NaN]");

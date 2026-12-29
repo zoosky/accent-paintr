@@ -73,6 +73,8 @@ pub enum Action {
     PreviousSeed,
     NextSeed,
     RandomSeed,
+    /// Goes on with the new code.
+    Replace,
 }
 
 impl Action {
@@ -210,7 +212,7 @@ impl Seeds {
             }
             // Half the possible length keeps the number easy to type.
             Action::RandomSeed => self.jump(random::<u32>().into()),
-            Action::Quit | Action::Save | Action::Pause | Action::Restart => {}
+            Action::Quit | Action::Save | Action::Pause | Action::Restart | Action::Replace => {}
         }
     }
 }

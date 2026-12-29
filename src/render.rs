@@ -9,6 +9,7 @@ use crate::{
     settings::{self, Commit},
     svg::Svg,
     video::Video,
+    watch::Watcher,
     window::PreviewWindow,
 };
 use palette::{
@@ -117,6 +118,7 @@ pub struct Renderer<'a, F> {
     pub svg: &'a mut Svg,
     /// Gets the frames instead of the output path.
     pub video: &'a mut Option<Video>,
+    pub watcher: Option<&'a Watcher>,
     pub rng: &'a mut ChaCha20Rng,
     pub output_width: u32,
     pub output_height: u32,
@@ -360,7 +362,13 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
     /// Returns what the person asked for since the last call, and in the time to wait.
     fn read_actions(&mut self, wait: Duration) -> Vec<Action> {
         match self.strategy {
-            RenderStrategy::Screen { window, .. } => window.read_actions(wait),
+            RenderStrategy::Screen { window, .. } => {
+                let mut actions = window.read_actions(wait);
+                if self.watcher.is_some_and(Watcher::is_ready) {
+                    actions.push(Action::Replace);
+                }
+                actions
+            }
             RenderStrategy::File { .. } => vec![],
         }
     }

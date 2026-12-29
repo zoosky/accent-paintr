@@ -34,6 +34,18 @@ The title of the window shows the seed, and the terminal lists every seed that y
 
 `--frames 48` closes the window after 48 frames. Add `--brainstorm`, and the painting starts over instead of closing.
 
+### Changing the Code
+
+With `--watch`, you see changes to your code without starting the painting again:
+
+```bash
+cargo run -- --watch
+```
+
+When you save a file, the painting is built again, and the window goes on with the same seed, in the same place. An animation starts from its first frame. If there is a mistake in the code, the terminal shows it, and the old picture stays until it is fixed.
+
+Without `--release`, building is faster, but painting is slower. Try both. This works on macOS and Linux. Options that you pass to cargo itself, such as `--features`, are not used when it builds again.
+
 ### Saving to Files
 
 With `--output`, accent-paintr opens no window and saves each frame as a PNG file in the folder you name:
@@ -221,6 +233,10 @@ Options:
           * When rendering a limited number of frames to screen, the preview will not close.
           
           * When rendering to file, every frame will be rendered with a different seed.
+
+      --watch
+          Build the painting again when you save its code, and go on with the same seed. This works
+          for previews that are started with `cargo run`, on macOS and Linux
 
       --keep-paint
           Keep the paint of the frame before, to build up a picture over many frames. Without this,

@@ -2,7 +2,7 @@
 title: "Repaint when the code changes"
 uid: 01a2bf4e-23f8-730c-a197-4de3c6bb3cbe
 alias: f020
-state: "proposed"
+state: "done"
 priority: "low"
 complexity: "high"
 epic: "e005"
@@ -11,10 +11,10 @@ lead: "See a change without starting the painting by hand."
 dependencies: ["f001"]
 acceptance:
   - text: "Saving a file updates the preview without another command"
-    done: false
+    done: true
   - text: "The seed stays the same"
-    done: false
-file_refs: []
+    done: true
+file_refs: ["src/watch.rs", "src/window.rs"]
 related: []
 ---
 
@@ -39,8 +39,6 @@ Out of scope:
 
 ## Design
 
-Start with a documented `cargo watch` or similar command, and check whether that is enough. Loading code into a running program is much more work.
+`--watch` checks the files that cargo lists next to the program. After a change it runs `cargo build`, and then the program replaces itself with the new one. The seed and the place of the window are passed on.
 
-## Open Questions
-
-- Is a documented command good enough?
+A documented command such as `cargo watch` was not enough, because it would lose the seed and the place of the window. Windows cannot replace a running program, so it is not supported there.

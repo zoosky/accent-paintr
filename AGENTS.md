@@ -31,6 +31,7 @@ src/                    library source
   gpu.rs                GPU handle (wgpu), painting and reading pictures
   glsl.rs               loads GLSL with #include, and adapts it from OpenGL to wgpu
   video.rs              saves all frames as an MP4 file (with ffmpeg) or a GIF file
+  watch.rs              --watch: builds the painting again and replaces the program
   window.rs             the preview window (winit)
   render.rs             Renderer — frames, file/screen strategies
   paper.rs              paper sizes and dots per inch for printing

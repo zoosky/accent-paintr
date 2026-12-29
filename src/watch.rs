@@ -1,0 +1,352 @@
+//! Builds the painting again when its code changes, and replaces the running program with the new one.
+
+use crate::{Result, preview};
+use anyhow::{anyhow, bail};
+use std::{
+    collections::BTreeMap,
+    env,
+    ffi::OsString,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, SystemTime},
+};
+
+/// Tells the new program what the old one showed.
+const VARIABLE: &str = "ACCENT_PAINTR_RESUME";
+
+/// How often the files are checked.
+const INTERVAL: Duration = Duration::from_millis(300);
+
+/// What a preview shows.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct State {
+    pub seed: u64,
+    pub window: WindowState,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct WindowState {
+    /// The size of the painting in pixels. If it is another one, the window needs a new size.
+    pub picture: (u32, u32),
+    pub size: (u32, u32),
+    /// Not all systems tell it.
+    pub position: Option<(i32, i32)>,
+    pub has_focus: bool,
+}
+
+impl State {
+    /// Returns what the program before this one showed, if this one has replaced it.
+    pub fn resume() -> Option<Self> {
+        Self::parse(&env::var(VARIABLE).ok()?)
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let mut words = text.split(' ');
+        let mut number = || words.next()?.parse::<i64>().ok();
+        let mut size = || Some((number()?.try_into().ok()?, number()?.try_into().ok()?));
+        let (picture, size) = (size()?, size()?);
+        let has_focus = number()? == 1;
+        let seed = words.next()?.parse().ok()?;
+        let mut number = || words.next()?.parse().ok();
+        let position = number().zip(number());
+        let window = WindowState {
+            picture,
+            size,
+            position,
+            has_focus,
+        };
+        Some(Self { seed, window })
+    }
+
+    fn write(&self) -> String {
+        let WindowState {
+            picture,
+            size,
+            position,
+            has_focus,
+        } = self.window;
+        let mut text = format!(
+            "{} {} {} {} {} {}",
+            picture.0, picture.1, size.0, size.1, has_focus as u8, self.seed
+        );
+        if let Some((x, y)) = position {
+            text += &format!(" {} {}", x, y);
+        }
+        text
+    }
+}
+
+/// Watches the code of the running painting.
+pub struct Watcher {
+    program: PathBuf,
+    is_ready: Arc<AtomicBool>,
+}
+
+impl Watcher {
+    pub fn start() -> Result<Self> {
+        if !cfg!(unix) {
+            bail!("--watch works only on macOS and Linux");
+        }
+        let program = env::current_exe()?;
+        let project = env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+        let list = PathBuf::from([program.as_os_str(), ".d".as_ref()].join("".as_ref()));
+        let (Some(project), Some(arguments)) = (project, arguments(&program)) else {
+            bail!("--watch works only for paintings that are started with `cargo run`");
+        };
+        let read_list = move || {
+            fs::read_to_string(&list)
+                .map_err(|e| anyhow!("could not read the list of files {}: {}", list.display(), e))
+        };
+        let mut code = Code {
+            project,
+            files: source_files(&read_list()?),
+        };
+        let is_ready = Arc::new(AtomicBool::new(false));
+        let start = change_time(&program);
+        let mut last = code.times();
+        thread::spawn({
+            let (program, is_ready) = (program.clone(), is_ready.clone());
+            move || {
+                loop {
+                    thread::sleep(INTERVAL);
+                    let mut now = code.times();
+                    if now == last {
+                        continue;
+                    }
+                    // Editors can save several files, one after the other.
+                    loop {
+                        thread::sleep(INTERVAL / 3);
+                        let next = code.times();
+                        if next == now {
+                            break;
+                        }
+                        now = next;
+                    }
+                    last = now;
+                    preview::tell("the code has changed, building it again");
+                    if !build(&code.project, &arguments) {
+                        preview::tell("the preview goes on with the old code");
+                        continue;
+                    }
+                    // A file that was saved during the build may be missing in it.
+                    if code.times() != last {
+                        continue;
+                    }
+                    if change_time(&program) != start {
+                        is_ready.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                    if let Ok(list) = read_list() {
+                        code.files = source_files(&list);
+                        last = code.times();
+                    }
+                }
+            }
+        });
+        Ok(Self { program, is_ready })
+    }
+
+    /// Whether there is a new program.
+    pub fn is_ready(&self) -> bool {
+        self.is_ready.load(Ordering::Relaxed)
+    }
+
+    /// Replaces this program with the new one. This returns only if it does not work.
+    pub fn replace(&self, state: State) -> anyhow::Error {
+        let mut command = Command::new(&self.program);
+        command
+            .args(env::args_os().skip(1))
+            .env(VARIABLE, state.write());
+        #[cfg(unix)]
+        let error = std::os::unix::process::CommandExt::exec(&mut command);
+        #[cfg(not(unix))]
+        let error = "this system cannot replace programs";
+        anyhow!("could not start the new code: {}", error)
+    }
+}
+
+/// Runs cargo, which prints the errors. Returns whether it worked.
+fn build(project: &Path, arguments: &[OsString]) -> bool {
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let status = Command::new(cargo)
+        .args(["build", "--quiet", "--manifest-path"])
+        .arg(project.join("Cargo.toml"))
+        .args(arguments)
+        .status();
+    match status {
+        Ok(status) => status.success(),
+        Err(e) => {
+            eprintln!("could not start cargo: {}", e);
+            false
+        }
+    }
+}
+
+/// Returns the arguments for `cargo build` that make this program, or nothing if cargo did not make
+/// it. Its path is `target/debug/examples/name`, for example.
+fn arguments(program: &Path) -> Option<Vec<OsString>> {
+    let name = program.file_name()?;
+    let mut folder = program.parent()?;
+    let is_example = folder.ends_with("examples");
+    if is_example {
+        folder = folder.parent()?;
+    }
+    let profile = folder.file_name()?;
+    // With `--target`, there is a folder for the system in between.
+    let mut target = folder.parent()?;
+    let mut system = None;
+    let is_target = |folder: &Path| folder.join("CACHEDIR.TAG").is_file();
+    if !is_target(target) {
+        system = Some(target.file_name()?);
+        target = target.parent()?;
+        if !is_target(target) {
+            return None;
+        }
+    }
+
+    let mut arguments: Vec<OsString> = vec![];
+    let mut add = |option: &str, value: OsString| arguments.extend([option.into(), value]);
+    add(if is_example { "--example" } else { "--bin" }, name.into());
+    add(
+        "--profile",
+        match profile.to_str() {
+            Some("debug") => "dev".into(),
+            _ => profile.into(),
+        },
+    );
+    add("--target-dir", target.into());
+    if let Some(system) = system {
+        add("--target", system.into());
+    }
+    Some(arguments)
+}
+
+struct Code {
+    project: PathBuf,
+    /// What the program was built from.
+    files: Vec<PathBuf>,
+}
+
+impl Code {
+    /// Returns when the files were changed. If a new file has a mistake, it is not in the list of
+    /// cargo yet, so this looks for more Rust files in the same folders.
+    fn times(&self) -> BTreeMap<PathBuf, Option<SystemTime>> {
+        let time = |path: PathBuf| {
+            let time = change_time(&path);
+            (path, time)
+        };
+        let mut times: BTreeMap<_, _> = self.files.iter().cloned().map(time).collect();
+        times.extend([time(self.project.join("Cargo.toml"))]);
+        let mut folders: Vec<_> = self.files.iter().filter_map(|file| file.parent()).collect();
+        folders.sort();
+        folders.dedup();
+        for folder in folders {
+            for path in rust_files(folder) {
+                times.entry(path.clone()).or_insert_with(|| time(path).1);
+            }
+        }
+        times
+    }
+}
+
+/// Returns the Rust files in a folder, and in the ones directly in it.
+fn rust_files(folder: &Path) -> Vec<PathBuf> {
+    let list = |folder: &Path| -> Vec<PathBuf> {
+        let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+        entries.map(|entry| entry.path()).collect()
+    };
+    let is_rust = |path: &PathBuf| path.extension().is_some_and(|end| end == "rs");
+    let (mut files, others): (Vec<_>, Vec<_>) = list(folder).into_iter().partition(is_rust);
+    for folder in others.iter().filter(|path| path.is_dir()) {
+        files.extend(list(folder).into_iter().filter(is_rust));
+    }
+    files
+}
+
+fn change_time(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|data| data.modified()).ok()
+}
+
+/// Reads the list that cargo writes, such as `target/debug/name: src/main.rs src/a\ b.rs`.
+fn source_files(list: &str) -> Vec<PathBuf> {
+    let Some((_, files)) = list.lines().next().and_then(|line| line.split_once(": ")) else {
+        return vec![];
+    };
+    // Spaces in names have a backslash.
+    let files = files.replace("\\ ", "\0");
+    files
+        .split(' ')
+        .filter(|file| !file.is_empty())
+        .map(|file| file.replace('\0', " ").into())
+        .collect()
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn states_are_the_same_after_a_restart() {
+        for position in [None, Some((-1200, 40))] {
+            let state = State {
+                seed: u64::MAX,
+                window: WindowState {
+                    picture: (512, 650),
+                    size: (1024, 1300),
+                    position,
+                    has_focus: true,
+                },
+            };
+            assert_eq!(State::parse(&state.write()), Some(state));
+        }
+        assert_eq!(State::parse("1 2 3"), None);
+    }
+
+    #[test]
+    fn the_files_of_a_program_are_found() {
+        let list = "/a b/target/debug/x: /a\\ b/src/main.rs /a\\ b/src/wave.frag\n\nmore: c\n";
+        assert_eq!(
+            source_files(list),
+            [
+                Path::new("/a b/src/main.rs"),
+                Path::new("/a b/src/wave.frag")
+            ]
+        );
+        assert!(source_files("").is_empty());
+    }
+
+    #[test]
+    fn programs_are_built_with_the_same_arguments() {
+        let target = env::temp_dir().join(format!("accent-paintr-watch-{}", std::process::id()));
+        fs::create_dir_all(&target).unwrap();
+        let text = |program: &str| {
+            let arguments = arguments(&target.join(program))?;
+            let words = arguments.iter().map(|word| word.to_str().unwrap());
+            let folder = target.to_str().unwrap();
+            Some(words.collect::<Vec<_>>().join(" ").replace(folder, "T"))
+        };
+        assert_eq!(text("debug/moon"), None);
+        fs::write(target.join("CACHEDIR.TAG"), "").unwrap();
+        let expected = [
+            ("debug/moon", "--bin moon --profile dev --target-dir T"),
+            (
+                "release/examples/moon",
+                "--example moon --profile release --target-dir T",
+            ),
+            (
+                "aarch64-apple-darwin/fast/moon",
+                "--bin moon --profile fast --target-dir T --target aarch64-apple-darwin",
+            ),
+        ];
+        for (program, arguments) in expected {
+            assert_eq!(text(program).as_deref(), Some(arguments));
+        }
+        fs::remove_dir_all(&target).unwrap();
+    }
+}

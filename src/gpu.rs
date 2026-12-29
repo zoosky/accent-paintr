@@ -8,6 +8,7 @@ use crate::{
     picture::PlacedImage,
     raster::{Method, raster_path},
     uniforms::*,
+    watch::WindowState,
     window::PreviewWindow,
 };
 use anyhow::{anyhow, bail};
@@ -392,8 +393,12 @@ impl Gpu {
 
     /// Opens a window for a picture of this size. It is smaller if the picture does not fit on the
     /// screen.
-    pub(crate) fn with_window(width: u32, height: u32) -> Result<(Self, PreviewWindow)> {
-        PreviewWindow::open(width, height)
+    pub(crate) fn with_window(
+        width: u32,
+        height: u32,
+        old: Option<WindowState>,
+    ) -> Result<(Self, PreviewWindow)> {
+        PreviewWindow::open(width, height, old)
     }
 
     /// Connects to the graphics card, to the one that can show the surface if there is one.
