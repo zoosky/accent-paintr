@@ -37,7 +37,7 @@ examples/               simple.rs, diamonds.rs (+ pattern.frag, red.frag);
 tests/render.rs         paints the documented examples and checks some pixels
 tests/docs.rs           checks the code blocks in docs/content/ against the code
 docs/                   accent CMS documentation site (config.yaml + content/)
-specs/                  (empty — reserved)
+specs/                  accent CMS site with decisions, epics, features, bugs, glossary
 ```
 
 ## Build and test
