@@ -2,7 +2,7 @@
 title: "Fit the preview to the screen"
 uid: 01a2bf4e-235a-72f8-97ec-f39b15776c1e
 alias: f004
-state: "proposed"
+state: "done"
 priority: "medium"
 complexity: "medium"
 epic: "e002"
@@ -11,11 +11,11 @@ lead: "The window is never larger than the screen."
 dependencies: []
 acceptance:
   - text: "A painting of 4000 by 5000 opens completely visible"
-    done: false
+    done: true
   - text: "Resizing keeps the proportions"
-    done: false
+    done: true
   - text: "Paths and shaders look the same as in the export"
-    done: false
+    done: true
 file_refs: ["src/gpu.rs", "src/lib.rs"]
 related: ["f011"]
 ---
@@ -41,4 +41,4 @@ Out of scope:
 
 ## Design
 
-Separate the window size from the output size. The preview texture follows the window; shaders get the output size, so that they look the same.
+Separate the window size from the output size. The preview texture follows the window (with `--keep-paint` it keeps the export size and is scaled). The window can have any shape, and the picture is centered with its own proportions; shaders get the output size, so that they look the same.

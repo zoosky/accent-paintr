@@ -21,6 +21,18 @@ pub fn tell(line: &str) {
     let _ = writeln!(io::stdout(), "{}", line);
 }
 
+/// Returns the largest size with the proportions of the picture that fits into the space.
+pub fn fit(picture: (u32, u32), space: (u32, u32)) -> (u32, u32) {
+    let (width, height) = (f64::from(picture.0), f64::from(picture.1));
+    let scale = (f64::from(space.0) / width).min(f64::from(space.1) / height);
+    let side = |length: f64, space: u32| {
+        let side = (length * scale).round() as u32;
+        // A window has whole pixels, so its proportions can be off by one.
+        if side + 1 >= space { space } else { side }
+    };
+    (side(width, space.0).max(1), side(height, space.1).max(1))
+}
+
 /// Writes a file named after the seed and the frame, and returns its path. It never replaces a file,
 /// but adds a number to the name instead.
 pub fn write_new_file(
@@ -226,6 +238,19 @@ mod test {
         let mut seeds = Seeds::new(u64::MAX);
         assert!(!seeds.next());
         assert_eq!(seeds.current(), u64::MAX);
+    }
+
+    #[test]
+    fn pictures_fit_with_their_proportions() {
+        // Too wide, too high, and just right.
+        assert_eq!(fit((400, 500), (1000, 500)), (400, 500));
+        assert_eq!(fit((400, 500), (200, 900)), (200, 250));
+        assert_eq!(fit((4000, 5000), (800, 1000)), (800, 1000));
+        // Rounding leaves no line at the edge.
+        assert_eq!(fit((512, 650), (301, 383)), (301, 383));
+        // Minimized, or extremely narrow.
+        assert_eq!(fit((4000, 5000), (0, 0)), (1, 1));
+        assert_eq!(fit((10000, 1), (100, 100)), (100, 1));
     }
 
     #[test]

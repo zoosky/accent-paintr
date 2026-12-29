@@ -45,4 +45,4 @@ Out of scope:
 
 Extend the match on keys in `render_frame`. Keep the last seeds, so that the way back also works after R.
 
-The keys were pressed by a script on Linux. macOS does not let a script press keys, so a person has to try them there once.
+The keys were pressed by a script on Linux. On macOS, a person tried them: all work, but Enter had no visible effect, because that painting stands still. The terminal now says that the painting started again. Enter has to be tried once more.

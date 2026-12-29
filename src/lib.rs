@@ -248,9 +248,11 @@ where
             },
         )
     } else {
-        let (gpu, events_loop, (screen_width, screen_height)) =
-            Gpu::with_window(output_width, output_height)?;
-        let window_buffer = || gpu.build_texture(screen_width, screen_height);
+        let (gpu, events_loop) = Gpu::with_window(output_width, output_height)?;
+        let window_buffer = || {
+            let (width, height) = preview::fit((output_width, output_height), gpu.window_size());
+            gpu.build_texture(width, height)
+        };
         let buffer = if options.keep_paint {
             // Paint from earlier frames cannot be painted again for saving, so it is kept in the
             // size of the output. If that is too large, only saving does not work.
@@ -293,9 +295,13 @@ where
         let current_seed = seeds.current();
         if options.output.is_none() {
             gpu.show_seed(current_seed, false);
-            if shown_seed.replace(current_seed) != Some(current_seed) {
-                preview::tell(&format!("seed {}", current_seed));
-            }
+            // Many paintings look the same after a restart, so say that it happened.
+            let again = if shown_seed.replace(current_seed) == Some(current_seed) {
+                ", started again"
+            } else {
+                ""
+            };
+            preview::tell(&format!("seed {}{}", current_seed, again));
         }
 
         let mut rng = StdRng::seed_from_u64(current_seed);

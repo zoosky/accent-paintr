@@ -3,6 +3,7 @@
 use crate::{
     Result,
     multisample::MultisampleFns,
+    preview::fit,
     raster::{Method, raster_path},
     uniforms::*,
 };
@@ -180,17 +181,31 @@ impl Gpu {
         ))
     }
 
-    pub(crate) fn with_window(
-        width: u32,
-        height: u32,
-    ) -> Result<(Self, EventLoop<()>, (u32, u32))> {
+    /// Opens a window for a picture of this size. It is smaller if the picture does not fit on the
+    /// screen.
+    pub(crate) fn with_window(width: u32, height: u32) -> Result<(Self, EventLoop<()>)> {
         let events_loop = EventLoop::new();
+        let monitor = events_loop
+            .primary_monitor()
+            .or_else(|| events_loop.available_monitors().next());
+        let (window_width, window_height) = match monitor {
+            Some(monitor) => {
+                let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+                // Leave space for the title of the window and the bars of the desktop.
+                let space = ((size.width * 0.9) as u32, (size.height * 0.85) as u32);
+                if width > space.0 || height > space.1 {
+                    fit((width, height), space)
+                } else {
+                    (width, height)
+                }
+            }
+            None => (width, height),
+        };
         let wb = winit::window::WindowBuilder::new()
             .with_inner_size(glutin::dpi::LogicalSize {
-                width: width as f64,
-                height: height as f64,
+                width: window_width as f64,
+                height: window_height as f64,
             })
-            .with_resizable(false)
             .with_title("accent-paintr");
         let cb = glium::glutin::ContextBuilder::new()
             .with_srgb(false)
@@ -199,7 +214,6 @@ impl Gpu {
         let window = unsafe { window.make_current() }.map_err(|(_, e)| e)?;
         let multisample = MultisampleFns::load(|name| window.get_proc_address(name))?;
         let display = glium::Display::from_gl_window(window)?;
-        let dimensions = display.get_framebuffer_dimensions();
         let ctx = Rc::new(DisplayFacade(display));
 
         let program = Rc::new(Program::from_source(
@@ -216,12 +230,16 @@ impl Gpu {
                 multisample,
             },
             events_loop,
-            dimensions,
         ))
     }
 
     pub(crate) fn get_frame(&self) -> Option<Frame> {
         self.ctx.get_frame()
+    }
+
+    /// Returns the size of the window in pixels.
+    pub(crate) fn window_size(&self) -> (u32, u32) {
+        self.ctx.get_context().get_framebuffer_dimensions()
     }
 
     /// Shows the seed in the title of the window, if there is one.

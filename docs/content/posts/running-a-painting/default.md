@@ -26,6 +26,8 @@ Without `--output`, the painting opens in a window and runs until you close it. 
 - **Enter** starts again with the same seed
 - **Escape** closes the window
 
+If the painting is too large for the screen, the window is smaller and shows all of it. You can also resize the window. Saved pictures always have the full size.
+
 The title of the window shows the seed, and the terminal lists every seed that you look at. Pass it to `--seed` to paint the picture again.
 
 **S** saves into the folder that you started the painting from. The file is named after the seed and the frame, for example `7_12.png`, and never replaces another file. The terminal shows its path.

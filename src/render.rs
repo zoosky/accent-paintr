@@ -241,19 +241,27 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         struct QuadUniforms {
             texture_in: Texture2dMultisample,
             samples: i32,
-            window_width: f32,
-            window_height: f32,
+            left: i32,
+            top: i32,
+            width: i32,
+            height: i32,
+            window_height: i32,
         }
 
         let mut frame = get_frame();
-        let (window_width, window_height) = frame.get_dimensions();
+        let window = frame.get_dimensions();
+        let (width, height) = preview::fit((self.output_width, self.output_height), window);
 
         let shader = self.gpu.build_shader(
             texture_program.clone(),
             QuadUniforms {
                 samples: buffer.samples() as i32,
-                window_width: window_width as f32,
-                window_height: window_height as f32,
+                // The picture is in the middle of the window.
+                left: (window.0.saturating_sub(width) / 2) as i32,
+                top: (window.1.saturating_sub(height) / 2) as i32,
+                width: width as i32,
+                height: height as i32,
+                window_height: window.1 as i32,
                 texture_in: unsafe {
                     // Create a weak reference to the intermediate buffer, which we will draw
                     // to the frame buffer with a quad.
@@ -346,6 +354,24 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         actions
     }
 
+    /// Paints the next frames in the size of the window, if a person has resized it.
+    fn follow_window(&mut self) {
+        // Older paint would be lost, so it is only scaled.
+        if self.options.keep_paint {
+            return;
+        }
+        let output = (self.output_width, self.output_height);
+        if let RenderStrategy::Screen { buffer, .. } = self.strategy {
+            let (width, height) = preview::fit(output, self.gpu.window_size());
+            // Without a new texture, the old one is scaled.
+            if buffer.dimensions() != (width, height)
+                && let Ok(texture) = self.gpu.build_texture(width, height)
+            {
+                *buffer = texture;
+            }
+        }
+    }
+
     fn render_frame(
         &mut self,
         current_seed: u64,
@@ -353,6 +379,7 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         canvas: &Canvas,
     ) -> Result<()> {
         canvas.check()?;
+        self.follow_window();
 
         let (RenderStrategy::Screen { buffer, .. } | RenderStrategy::File { buffer, .. }) =
             &*self.strategy;

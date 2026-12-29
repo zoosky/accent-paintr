@@ -2,7 +2,7 @@
 title: "Correct pictures and reliable runs"
 uid: 01a2bf4e-228f-7794-b255-ebabaaa4787d
 alias: e001
-state: "done"
+state: "in_progress"
 date: 2026-12-29
 lead: "Fix the 12 bugs from the code review of December 2026."
 related: ["b001", "b002", "b003", "b004", "b005", "b006", "b007", "b008", "b009", "b010", "b011", "b012", "0002"]
