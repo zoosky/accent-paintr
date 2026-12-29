@@ -2,6 +2,11 @@ name: Rust
 
 on: [push]
 
+# With all debug data, the tests and examples need 14 GB, which can fill the disk. Line numbers are
+# enough for error traces.
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   build:
 
