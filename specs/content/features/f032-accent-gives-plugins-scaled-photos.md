@@ -23,7 +23,7 @@ acceptance:
   - text: "Plugins that were built for older versions still load"
     done: false
 file_refs: []
-related: ["f026", "f028", "0004"]
+related: ["f026", "f028", "d004"]
 ---
 
 ## Overview

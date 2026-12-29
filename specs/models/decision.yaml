@@ -4,7 +4,7 @@ description: >-
   (https://adr.github.io/madr/, template
   https://github.com/adr/madr/releases/tag/4.0.0). Captures a significant
   design decision -- its context and problem, the options weighed, and the
-  chosen outcome with consequences. Lives under content/decisions/ in the NNNN
+  chosen outcome with consequences. Lives under content/decisions/ in the dNNN
   namespace.
 
 # Built-in frontmatter (title, status, date, author, lead, tags, menu, ...) is
@@ -28,7 +28,7 @@ description: >-
 uid:
   required: false
 alias:
-  grammar: "{number:4}"
+  grammar: "d{number:3}"
   scope: global
   renumber: retire
   allocation: local
@@ -86,9 +86,9 @@ fields:
     label: Related Pages
     default: []
 
-# Flat ADR filename: NNNN-slug.md (4-digit zero-padded number + slug),
-# e.g. 0001-lorem-ipsum.md.
+# Decision filename: d{number:3}-{slug}.md, e.g. d001-lorem-ipsum.md.
+# `accent new decision` uses it, and `accent validate` refuses other names.
 filename:
   file:
-    pattern: "{number:4}-{slug}.md"
-    description: ADR, 4-digit number + slug.
+    pattern: "d{number:3}-{slug}.md"
+    description: Decision (ADR), d + 3-digit number + slug, e.g. d001-slug.md

@@ -5,7 +5,7 @@ alias: e009
 state: "proposed"
 date: 2026-12-29
 lead: "Describe a picture in the editor of Accent CMS, and an agent writes the script that paints it."
-related: ["f036", "f037", "f038", "f039", "f040", "f041", "0005", "e007", "e008"]
+related: ["f036", "f037", "f038", "f039", "f040", "f041", "d005", "e007", "e008"]
 ---
 
 ## Overview

@@ -8,7 +8,7 @@ complexity: "high"
 epic: "e004"
 date: 2026-12-29
 lead: "Maintained versions of winit and OpenGL, or a new graphics library."
-dependencies: ["0003"]
+dependencies: ["d003"]
 acceptance:
   - text: "All 19 paintings of the rendering test pass on macOS and Ubuntu"
     done: true
@@ -42,7 +42,7 @@ Out of scope:
 
 ## Design
 
-0003 decides between current versions of the same libraries and wgpu. The choice was wgpu, with winit 0.30 for the window.
+d003 decides between current versions of the same libraries and wgpu. The choice was wgpu, with winit 0.30 for the window.
 
 - Exports need no window and no display.
 - `src/glsl.rs` loads shaders with `#include`, in place of `glslwatch`. It adapts their GLSL from OpenGL to wgpu, so the shaders of paintings stay as they are.

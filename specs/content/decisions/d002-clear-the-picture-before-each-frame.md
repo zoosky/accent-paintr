@@ -1,7 +1,7 @@
 ---
 title: "Clear the picture before each frame"
 uid: 01a2bf4e-240c-73c3-9850-0a52763be57f
-alias: '0002'
+alias: 'd002'
 state: "accepted"
 date: 2026-12-29
 lead: "Whether paint stays when a frame does not cover it."

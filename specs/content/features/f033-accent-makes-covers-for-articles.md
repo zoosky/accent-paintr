@@ -23,7 +23,7 @@ acceptance:
   - text: "If the plugin fails, the page is shown without a cover, and `accent build` says why"
     done: false
 file_refs: []
-related: ["f030", "0004"]
+related: ["f030", "d004"]
 ---
 
 ## Overview

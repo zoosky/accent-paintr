@@ -1,12 +1,12 @@
 ---
 title: "A script language for pictures"
 uid: 01a2c3b3-2a3f-754d-a189-81037eeae157
-alias: '0005'
+alias: 'd005'
 state: "proposed"
 date: 2026-12-29
 lead: "Rhai inside of the plugin, with drawing calls of our own."
 epic: "e009"
-related: ["e009", "f036", "f037", "0004"]
+related: ["e009", "f036", "f037", "d004"]
 ---
 
 <!-- MADR 4: https://github.com/adr/madr/releases/tag/4.0.0

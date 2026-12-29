@@ -1,7 +1,7 @@
 ---
 title: "Graphics library for the next versions"
 uid: 01a2bf4e-2417-7109-9390-3d603c05d669
-alias: '0003'
+alias: 'd003'
 state: "accepted"
 date: 2026-12-29
 lead: "Move to wgpu."

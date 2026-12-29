@@ -22,7 +22,8 @@ Information*. The `state` field carries the MADR `status`, because Accent
 keeps the built-in `status` for the publish state of the page. See
 `models/decision.yaml` for the fields.
 
-Files are named `NNNN-slug.md` (4-digit number + slug).
+Files are named `dNNN-slug.md` (d + 3-digit number + slug). The model
+`models/decision.yaml` sets this rule, and `accent validate` checks it.
 
 The tables come from the frontmatter of each page: its `state`, its
 `short_title` or title, and its `lead`. Do not edit them here; set the fields

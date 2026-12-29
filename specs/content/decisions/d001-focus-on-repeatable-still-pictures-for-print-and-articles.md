@@ -1,7 +1,7 @@
 ---
 title: "Focus on repeatable still pictures, for print and articles"
 uid: 01a2bf4e-2402-719f-890a-3ee99a734225
-alias: '0001'
+alias: 'd001'
 state: "accepted"
 date: 2026-12-29
 lead: "Which gaps to close, and which to leave to other tools."

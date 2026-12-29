@@ -25,7 +25,7 @@ acceptance:
   - text: "The desktop tool paints the same file, with `--watch`"
     done: false
 file_refs: []
-related: ["0005", "f020", "f022", "f024", "f037"]
+related: ["d005", "f020", "f022", "f024", "f037"]
 ---
 
 ## Overview
@@ -60,7 +60,7 @@ A painting is Rust code today. That is right for the desktop tool, but an editor
 
 In scope:
 
-- The engine that 0005 chooses, inside of the plugin
+- The engine that d005 chooses, inside of the plugin
 - Limits for work, shapes, memory and the length of the script
 - A way to run a script file with the desktop tool, to see changes at once
 

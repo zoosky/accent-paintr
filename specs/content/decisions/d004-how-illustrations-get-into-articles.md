@@ -1,12 +1,12 @@
 ---
 title: "How illustrations get into articles"
 uid: 01a2c308-b5ab-72c3-afb5-536cfb78e34b
-alias: '0004'
+alias: 'd004'
 state: "proposed"
 date: 2026-12-29
 lead: "One recipe, shown live as SVG in the article and saved by Accent as a JPEG for covers."
 epic: "e008"
-related: ["e008", "f030", "f031", "f032", "f033", "f034", "0001"]
+related: ["e008", "f030", "f031", "f032", "f033", "f034", "d001"]
 ---
 
 <!-- MADR 4: https://github.com/adr/madr/releases/tag/4.0.0
@@ -86,4 +86,4 @@ Replace a photo and change a title: the picture changes in the article, in the l
 
 ## More Information
 
-Measurements are in e007 and e008. 0005 is about the form in which an agent writes a picture. Shaders in the browser were phase 6 of E054. They can come later as an addition to a cover.
+Measurements are in e007 and e008. d005 is about the form in which an agent writes a picture. Shaders in the browser were phase 6 of E054. They can come later as an addition to a cover.

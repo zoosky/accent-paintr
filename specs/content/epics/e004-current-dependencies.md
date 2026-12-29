@@ -5,7 +5,7 @@ alias: e004
 state: "done"
 date: 2026-12-29
 lead: "Replace libraries that are deprecated or far behind."
-related: ["f009", "f010", "f011", "0003"]
+related: ["f009", "f010", "f011", "d003"]
 ---
 
 ## Overview

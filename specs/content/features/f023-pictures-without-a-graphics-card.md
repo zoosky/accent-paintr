@@ -30,7 +30,7 @@ A second painter in the core that needs no graphics card.
 
 ## Motivation
 
-Lists of articles and shared links need an image file, see 0004. Brush strokes from f028 are also too large as SVG: about 420 kB in the test, and 210 kB as JPEG.
+Lists of articles and shared links need an image file, see d004. Brush strokes from f028 are also too large as SVG: about 420 kB in the test, and 210 kB as JPEG.
 
 ## Scope
 

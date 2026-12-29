@@ -9,7 +9,7 @@ epic: "e001"
 date: 2026-12-29
 lead: "The picture is not cleared, although the guide says that each frame starts empty."
 file_refs: ["src/render.rs", "docs/content/posts/01.being-the-illustrator/default.md"]
-related: ["0002"]
+related: ["d002"]
 ---
 
 ## Symptom
@@ -32,4 +32,4 @@ The texture that frames are painted on is created once per run and never cleared
 
 ## Fix
 
-Decide first between clearing and keeping, see 0002. In any case, clear when the seed changes, and make the guide say what happens.
+Decide first between clearing and keeping, see d002. In any case, clear when the seed changes, and make the guide say what happens.

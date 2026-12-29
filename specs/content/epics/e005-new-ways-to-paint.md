@@ -5,12 +5,12 @@ alias: e005
 state: "done"
 date: 2026-12-29
 lead: "SVG, parameters, text and more drawing options."
-related: ["f012", "f013", "f014", "f015", "f016", "f017", "f018", "f019", "f020", "0001"]
+related: ["f012", "f013", "f014", "f015", "f016", "f017", "f018", "f019", "f020", "d001"]
 ---
 
 ## Overview
 
-Features that comparable tools have and accent-paintr lacks. 0001 sets which of them fit the project.
+Features that comparable tools have and accent-paintr lacks. d001 sets which of them fit the project.
 
 ## Problem
 

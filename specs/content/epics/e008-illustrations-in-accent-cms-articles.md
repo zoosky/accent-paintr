@@ -5,14 +5,14 @@ alias: e008
 state: "proposed"
 date: 2026-12-29
 lead: "A plugin that paints pictures for articles, with the title and an uploaded photo."
-related: ["f030", "f031", "f032", "f033", "f034", "f035", "e006", "e007", "0001", "0004", "e009"]
+related: ["f030", "f031", "f032", "f033", "f034", "f035", "e006", "e007", "d001", "d004", "e009"]
 ---
 
 ## Overview
 
 An author writes an article and uploads a photo. Accent CMS shows a picture that is painted from both, in the article, in lists of articles, and when somebody shares the link. If the title changes, the picture changes.
 
-This epic takes over phases 3 and 4 of E054 in the Accent repository, and adds text, photos and covers to it. 0004 compares the ways to get there.
+This epic takes over phases 3 and 4 of E054 in the Accent repository, and adds text, photos and covers to it. d004 compares the ways to get there.
 
 ## Three steps
 
@@ -42,7 +42,7 @@ All tests are from 2026-12-29, with Accent 0.30.0-rc.9 and its limit of 64 MiB f
 
 ## Fit with the direction of the project
 
-0001 sets the focus on repeatable still pictures, for print and articles. This epic serves the part "articles".
+d001 sets the focus on repeatable still pictures, for print and articles. This epic serves the part "articles".
 
 ## Questions for the owner
 

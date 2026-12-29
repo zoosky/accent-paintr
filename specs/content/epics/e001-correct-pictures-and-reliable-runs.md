@@ -5,7 +5,7 @@ alias: e001
 state: "done"
 date: 2026-12-29
 lead: "Fix the 12 bugs from the code review of December 2026."
-related: ["b001", "b002", "b003", "b004", "b005", "b006", "b007", "b008", "b009", "b010", "b011", "b012", "b013", "0002"]
+related: ["b001", "b002", "b003", "b004", "b005", "b006", "b007", "b008", "b009", "b010", "b011", "b012", "b013", "d002"]
 ---
 
 ## Overview
@@ -27,4 +27,4 @@ A saved picture matches the preview and the values in the code. Every bug has a 
 ## Risks
 
 - Pictures change slightly for existing seeds. The gallery images were painted again.
-- Paintings that rely on the paint staying need `--keep-paint` now, see 0002.
+- Paintings that rely on the paint staying need `--keep-paint` now, see d002.

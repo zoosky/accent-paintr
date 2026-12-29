@@ -17,7 +17,7 @@ acceptance:
   - text: "A saved picture can be painted again with its parameters"
     done: true
 file_refs: ["src/parameters.rs", "src/panel.rs", "accent-paintr_derive/src/lib.rs"]
-related: ["f007", "0003"]
+related: ["f007", "d003"]
 ---
 
 ## Overview

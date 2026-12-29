@@ -21,7 +21,7 @@ acceptance:
   - text: "A script that paints over a photo works with f031"
     done: false
 file_refs: []
-related: ["f026", "f027", "0005"]
+related: ["f026", "f027", "d005"]
 ---
 
 ## Overview
