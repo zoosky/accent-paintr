@@ -1,6 +1,11 @@
 name: Rust
 
-on: [push]
+on:
+  push:
+    # No test uses the specs, and specs.yml checks them.
+    paths-ignore:
+    - specs/**
+    - .github/workflows/specs.yml
 
 # With all debug data, the tests and examples need 14 GB, which can fill the disk. Line numbers are
 # enough for error traces.
