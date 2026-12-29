@@ -1,5 +1,6 @@
 //! Paints the documented examples and checks the colors at a few points of the picture. Paints the
-//! gallery and compares it with the published pictures.
+//! gallery and compares it with the published pictures. Saves both as SVG files too, and compares
+//! those with the PNG files.
 //!
 //! It paints with release builds, as the docs recommend.
 //!
@@ -7,7 +8,13 @@
 //! It has its own `main` instead of the test harness, and paints one example at a time.
 
 use image::{DynamicImage, GenericImageView, imageops::FilterType};
-use std::{env, fs, path::Path, process::Command};
+use resvg::{tiny_skia, usvg};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+    thread,
+};
 
 const WHITE: [u8; 3] = [255, 255, 255];
 const RED: [u8; 3] = [255, 0, 0];
@@ -15,6 +22,19 @@ const MAGENTA: [u8; 3] = [255, 0, 255];
 
 /// How far a color channel may be off, because GPUs round differently.
 const TOLERANCE: i32 = 4;
+
+/// Paintings with custom shaders, which SVG files cannot have.
+const WITH_SHADERS: &[&str] = &[
+    "simple",
+    "docs_custom_shaders",
+    "docs_shader_include",
+    "gallery_estuary",
+    "gallery_squall",
+];
+
+/// Paintings with transparent colors. Programs for SVG files mix them in sRGB instead of linear light,
+/// so only the shapes are the same.
+const WITH_OPACITY: &[&str] = &["docs_paint_trait", "gallery_anemone"];
 
 /// How much smaller the gallery pictures are when they are compared.
 const SHRINK: u32 = 8;
@@ -131,14 +151,15 @@ const GALLERY: &[(&str, u64)] = &[
     ("downpour", 0),
 ];
 
-/// Paints the first frame of an example.
-fn paint(
+/// Saves the first frame of an example, and returns the file.
+fn save(
     example: &str,
     directory: &str,
     seed: u64,
     size: (u32, u32),
+    format: &str,
     output: &Path,
-) -> Result<DynamicImage, String> {
+) -> Result<PathBuf, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let output = output.join(example);
     let result = Command::new(env!("CARGO"))
@@ -148,6 +169,7 @@ fn paint(
         .args(["--seed", &seed.to_string()])
         .args(["--width", &size.0.to_string()])
         .args(["--height", &size.1.to_string()])
+        .args(["--format", format])
         .arg("--output")
         .arg(&output)
         .current_dir(root.join(directory))
@@ -160,7 +182,68 @@ fn paint(
             String::from_utf8_lossy(&result.stderr)
         ));
     }
-    image::open(output.join(format!("{}_1.png", seed))).map_err(|e| e.to_string())
+    Ok(output.join(format!("{}_1.{}", seed, format)))
+}
+
+/// Paints the first frame of an example. Without custom shaders, its SVG file has to look the same.
+fn paint(
+    example: &str,
+    directory: &str,
+    seed: u64,
+    size: (u32, u32),
+    output: &Path,
+) -> Result<DynamicImage, String> {
+    let save = |format| save(example, directory, seed, size, format, output);
+    let open = |file: PathBuf| image::open(file).map_err(|e| e.to_string());
+    if WITH_SHADERS.contains(&example) {
+        return open(save("png")?);
+    }
+    let (png, svg) = thread::scope(|scope| {
+        let svg = scope.spawn(|| draw_svg(&save("svg")?));
+        (save("png").and_then(open), svg.join().unwrap())
+    });
+    let png = png?;
+    let share = difference(&png, &svg?)?;
+    let limit = match WITH_OPACITY.contains(&example) {
+        true => 0.2,
+        false => 0.02,
+    };
+    if share > limit {
+        return Err(format!("{:.1}% of the SVG file differs", share * 100.));
+    }
+    Ok(png)
+}
+
+/// Draws an SVG file with another program than this one.
+fn draw_svg(file: &Path) -> Result<DynamicImage, String> {
+    let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let (options, resolvers) = Default::default();
+    let tree = usvg::Tree::from_str(&text, &options, &resolvers).map_err(|e| e.to_string())?;
+    let size = tree.size().to_int_size();
+    let mut pixels = tiny_skia::Pixmap::new(size.width(), size.height()).unwrap();
+    resvg::render(&tree, Default::default(), &mut pixels.as_mut());
+    let png = pixels.encode_png().map_err(|e| e.to_string())?;
+    image::load_from_memory(&png).map_err(|e| e.to_string())
+}
+
+/// Returns the share of the picture that looks different.
+fn difference(a: &DynamicImage, b: &DynamicImage) -> Result<f32, String> {
+    let size = a.dimensions();
+    if b.dimensions() != size {
+        return Err(format!("{:?} pixels, not {:?}", b.dimensions(), size));
+    }
+    // Edges of thin lines are smoothed differently. In a smaller picture this averages out, but
+    // another shape, color or seed does not.
+    let small = |image: &DynamicImage| {
+        image.resize_exact(size.0 / SHRINK, size.1 / SHRINK, FilterType::Triangle)
+    };
+    let (a, b) = (small(a), small(b));
+    let different = a
+        .pixels()
+        .zip(b.pixels())
+        .filter(|((_, _, a), (_, _, b))| !is_close(&a.0, &b.0, 24))
+        .count();
+    Ok(different as f32 / (a.width() * a.height()) as f32)
 }
 
 fn is_close(a: &[u8], b: &[u8], tolerance: i32) -> bool {
@@ -196,26 +279,7 @@ fn check_gallery(name: &str, seed: u64, output: &Path) -> Result<(), String> {
     let published = image::open(published).map_err(|e| e.to_string())?;
     let size = published.dimensions();
     let painted = paint(&format!("gallery_{}", name), ".", seed, size, output)?;
-    if painted.dimensions() != size {
-        return Err(format!(
-            "painted {:?} pixels, not {:?}",
-            painted.dimensions(),
-            size
-        ));
-    }
-
-    // GPUs smooth the edges of thin lines differently. In a smaller picture this averages out, but
-    // another shape, color or seed does not.
-    let small = |image: &DynamicImage| {
-        image.resize_exact(size.0 / SHRINK, size.1 / SHRINK, FilterType::Triangle)
-    };
-    let (published, painted) = (small(&published), small(&painted));
-    let different = published
-        .pixels()
-        .zip(painted.pixels())
-        .filter(|((_, _, a), (_, _, b))| !is_close(&a.0, &b.0, 24))
-        .count();
-    let share = different as f32 / (published.width() * published.height()) as f32;
+    let share = difference(&published, &painted)?;
     if share > 0.01 {
         return Err(format!(
             "{:.1}% of the shrunken picture differs from the published one",

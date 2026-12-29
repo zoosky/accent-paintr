@@ -1,6 +1,6 @@
 //! What a PNG file says about how it was painted.
 
-use crate::Options;
+use crate::{FileFormat, Options};
 use std::{
     cell::Cell,
     env,
@@ -67,6 +67,9 @@ fn arguments(options: &Options, frame: usize) -> String {
     };
     if delay > 0 {
         add("delay", &delay);
+    }
+    if options.format == FileFormat::Svg {
+        text += " --format svg";
     }
     if options.keep_paint {
         text += " --keep-paint";

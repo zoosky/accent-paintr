@@ -40,9 +40,10 @@ pub fn write_new_file(
     folder: &Path,
     seed: u64,
     frame: usize,
+    extension: &str,
     content: &[u8],
 ) -> io::Result<PathBuf> {
-    let mut path = folder.join(format!("{}_{}.png", seed, frame));
+    let mut path = folder.join(format!("{}_{}.{}", seed, frame, extension));
     for number in 2.. {
         match File::options().write(true).create_new(true).open(&path) {
             Ok(mut file) => {
@@ -54,7 +55,7 @@ pub fn write_new_file(
                 break;
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                path = folder.join(format!("{}_{}_{}.png", seed, frame, number));
+                path = folder.join(format!("{}_{}_{}.{}", seed, frame, number, extension));
             }
             Err(e) => return Err(e),
         }
@@ -270,13 +271,13 @@ mod test {
             std::env::temp_dir().join(format!("accent-paintr-free-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         for name in ["7_12.png", "7_12_2.png", "7_12_3.png"] {
-            let file = write_new_file(&folder, 7, 12, name.as_bytes()).unwrap();
+            let file = write_new_file(&folder, 7, 12, "png", name.as_bytes()).unwrap();
             assert_eq!(file, folder.join(name));
         }
         let first = std::fs::read_to_string(folder.join("7_12.png")).unwrap();
         assert_eq!(first, "7_12.png");
         std::fs::remove_dir_all(&folder).unwrap();
-        assert!(write_new_file(&folder, 7, 12, b"").is_err());
+        assert!(write_new_file(&folder, 7, 12, "png", b"").is_err());
     }
 
     #[test]

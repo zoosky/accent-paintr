@@ -392,6 +392,13 @@ impl Gpu {
         })
     }
 
+    /// Whether a shader is the one that paints with the plain color.
+    pub(crate) fn is_default(&self, shader: &Shader) -> bool {
+        self.program
+            .as_ref()
+            .is_some_and(|program| Rc::ptr_eq(program, &shader.program))
+    }
+
     pub(crate) fn default_shader(&self) -> Shader {
         Shader {
             id: random(),

@@ -1,12 +1,13 @@
 //! Canvas rendering.
 
 use crate::{
-    Options, Result, World,
+    FileFormat, Options, Result, World,
     canvas::*,
     gpu::*,
     preview::{self, Action},
     progress::Progress,
     settings::{self, Commit},
+    svg::Svg,
     window::PreviewWindow,
 };
 use palette::{
@@ -56,7 +57,8 @@ pub enum RenderStrategy<F> {
     },
     File {
         output_path: F,
-        sheet: Sheet,
+        /// SVG files need none.
+        sheet: Option<Sheet>,
     },
 }
 
@@ -64,7 +66,7 @@ pub enum RenderStrategy<F> {
 ///
 /// Blending leaves colors multiplied by their opacity, while PNG stores them without it. Opacity is
 /// not a color, so it stays linear. Shaders can produce NaN, which becomes 0.
-fn encode_pixel<T>([red, green, blue, alpha]: [f32; 4]) -> [T; 4]
+pub fn encode_pixel<T>([red, green, blue, alpha]: [f32; 4]) -> [T; 4]
 where
     f32: IntoStimulus<T>,
 {
@@ -111,6 +113,7 @@ pub struct Renderer<'a, F> {
     pub frames: Option<usize>,
     pub commit: Option<&'a Commit>,
     pub progress: &'a mut Progress,
+    pub svg: &'a mut Svg,
     pub rng: &'a mut ChaCha20Rng,
     pub output_width: u32,
     pub output_height: u32,
@@ -255,14 +258,20 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
     }
 
     /// Saves the frame in the window as it would be exported, and returns the file.
-    fn save_preview(&self, frame: usize, canvas: &Canvas) -> Result<PathBuf> {
+    fn save_preview(&mut self, frame: usize, canvas: &Canvas) -> Result<PathBuf> {
         let output = (self.output_width, self.output_height);
-        let png = if self.options.keep_paint {
-            // The canvas has only the paint of this frame, but the sheet has the size of the output.
-            let sheet = self.sheet();
-            if sheet.size() != output {
-                anyhow::bail!("the picture is too large for the graphics card");
+        let content = if self.options.format == FileFormat::Svg {
+            if !self.options.keep_paint {
+                self.svg.clear();
+                self.svg.add(canvas.elements(), self.gpu);
             }
+            self.encode_svg(frame)
+        } else if self.options.keep_paint {
+            // The canvas has only the paint of this frame, but the sheet has the size of the output.
+            let sheet = self.sheet().filter(|sheet| sheet.size() == output);
+            let Some(sheet) = sheet else {
+                anyhow::bail!("the picture is too large for the graphics card");
+            };
             self.encode(sheet, frame)?
         } else {
             let sheet = self
@@ -273,7 +282,15 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         };
         let folder = std::env::current_dir()?;
         let seed = self.options.world.seed;
-        Ok(preview::write_new_file(&folder, seed, frame, &png)?)
+        let extension = self.options.format.extension();
+        let file = preview::write_new_file(&folder, seed, frame, extension, &content)?;
+        Ok(file)
+    }
+
+    /// Returns the collected paths as an SVG file.
+    fn encode_svg(&self, frame: usize) -> Vec<u8> {
+        let texts = settings::describe(&self.options, frame, self.commit);
+        self.svg.file(&texts).into_bytes()
     }
 
     /// Returns a painted sheet as a PNG file.
@@ -319,17 +336,20 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
     }
 
     /// What is painted on.
-    fn sheet(&self) -> &Sheet {
+    fn sheet(&self) -> Option<&Sheet> {
         match &*self.strategy {
-            RenderStrategy::Screen { sheet, .. } | RenderStrategy::File { sheet, .. } => sheet,
+            RenderStrategy::Screen { sheet, .. } => Some(sheet),
+            RenderStrategy::File { sheet, .. } => sheet.as_ref(),
         }
     }
 
     /// Paints on top of what is there, or on an empty sheet with `clear`.
     fn paint(&self, canvas: &Canvas, clear: bool) -> Result<()> {
         let output = (self.output_width, self.output_height);
-        self.gpu
-            .paint(output, canvas.elements(), self.sheet(), clear)
+        match self.sheet() {
+            Some(sheet) => self.gpu.paint(output, canvas.elements(), sheet, clear),
+            None => Ok(()),
+        }
     }
 
     /// Gives the preview the size of the window. Returns whether a person has resized it, so that
@@ -363,14 +383,26 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         self.follow_window();
 
         // Every seed starts with frame 0, so its paint never mixes with that of another seed.
-        self.paint(canvas, frame_number == 0 || !self.options.keep_paint)?;
+        let clear = frame_number == 0 || !self.options.keep_paint;
+        self.paint(canvas, clear)?;
+        // The preview needs the paths only when a frame is saved, or if older ones are kept.
+        let is_file = matches!(&*self.strategy, RenderStrategy::File { .. });
+        if self.options.format == FileFormat::Svg && (is_file || self.options.keep_paint) {
+            if clear {
+                self.svg.clear();
+            }
+            self.svg.add(canvas.elements(), self.gpu);
+        }
 
         if let RenderStrategy::File { output_path, .. } = &*self.strategy
             && frame_number > self.options.delay
         {
             let file = output_path(frame_number, current_seed);
-            let png = self.encode(self.sheet(), frame_number)?;
-            std::fs::write(&file, png)
+            let content = match self.sheet() {
+                Some(sheet) => self.encode(sheet, frame_number)?,
+                None => self.encode_svg(frame_number),
+            };
+            std::fs::write(&file, content)
                 .map_err(|e| anyhow::anyhow!("could not save {}: {}", file.display(), e))?;
             self.progress.finish_one();
         } else if let RenderStrategy::File { .. } = &*self.strategy {

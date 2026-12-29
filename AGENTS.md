@@ -24,6 +24,7 @@ src/                    library source
   paint.rs              Paint trait — how shapes get drawn
   path.rs               Path — held, mutable paths
   raster.rs             Path rasterizer — turns vector paths into GPU vertices
+  svg.rs                saves the paths as SVG files
   gpu.rs                GPU handle (wgpu), painting and reading pictures
   glsl.rs               loads GLSL with #include, and adapts it from OpenGL to wgpu
   window.rs             the preview window (winit)

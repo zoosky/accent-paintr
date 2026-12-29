@@ -504,6 +504,45 @@ fn settings_paint_the_same_picture(output: &Path) {
     assert!(fs::read(again).unwrap() == bytes, "another picture");
 }
 
+fn svg_files_hold_the_paths(output: &Path) {
+    let text = |files: &[PathBuf]| fs::read_to_string(files.last().unwrap()).unwrap();
+    let paths = |text: &str| text.matches("<path ").count();
+
+    // No graphics card can paint this many pixels, but a path has none.
+    let line = save(output, "line", &["--format", "svg", "--scale", "4000"]);
+    assert_eq!(line[0].file_name().unwrap(), "0_1.svg");
+    let line = text(&line);
+    assert!(line.contains("width=\"64\" height=\"64\" viewBox=\"0 0 64 64\""));
+    assert!(
+        line.contains("stroke-width=\"1\" d=\"M0 32L64 32\"/>"),
+        "{}",
+        line
+    );
+    assert_eq!(paths(&line), 2);
+
+    // Frames 0 to 3.
+    let args = "--format svg --keep-paint --delay 2 --frames 1";
+    let kept = text(&save(output, "line", &args.split(' ').collect::<Vec<_>>()));
+    assert_eq!(paths(&kept), 8);
+
+    let settings = kept.lines().find_map(|l| l.strip_prefix("Settings: "));
+    let settings: Vec<_> = settings.unwrap().split(' ').collect();
+    assert!(text(&save(output, "line", &settings)) == kept);
+}
+
+fn svg_files_warn_about_shaders(output: &Path) {
+    let warnings = |name: &str| {
+        let args = ["--format", "svg", "--frames", "3", "--output"];
+        let args = [&args[..], &[output.to_str().unwrap()]].concat();
+        let result = run(name, &args).unwrap();
+        assert!(result.status.success());
+        let text = String::from_utf8(result.stderr).unwrap();
+        text.matches("cannot have custom shaders").count()
+    };
+    assert_eq!(warnings("values"), 1);
+    assert_eq!(warnings("line"), 0);
+}
+
 fn wrong_paper_sizes_give_an_error(output: &Path) {
     let output = output.to_str().unwrap();
     let fails = |args: &[&str], text| {
@@ -545,7 +584,9 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 18] = [
+    let tests: [(&str, Test); 20] = [
+        ("svg_files_hold_the_paths", svg_files_hold_the_paths),
+        ("svg_files_warn_about_shaders", svg_files_warn_about_shaders),
         (
             "settings_paint_the_same_picture",
             settings_paint_the_same_picture,

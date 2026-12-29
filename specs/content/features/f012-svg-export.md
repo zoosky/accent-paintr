@@ -2,7 +2,7 @@
 title: "SVG export"
 uid: 01a2bf4e-23a8-73f4-9fa3-25ceb4495551
 alias: f012
-state: "proposed"
+state: "done"
 priority: "high"
 complexity: "high"
 epic: "e005"
@@ -10,15 +10,15 @@ date: 2026-12-29
 lead: "Save paths as vectors, for plotters and for editing."
 dependencies: []
 acceptance:
-  - text: "The SVG of simple looks like its PNG"
-    done: false
+  - text: "The SVG of the examples without custom shaders looks like their PNG"
+    done: true
   - text: "Curves stay curves"
-    done: false
+    done: true
   - text: "A painting with a custom shader prints a warning"
-    done: false
+    done: true
   - text: "Width and height match the world"
-    done: false
-file_refs: ["src/canvas.rs", "src/raster.rs", "src/render.rs"]
+    done: true
+file_refs: ["src/svg.rs", "src/render.rs"]
 related: []
 ---
 
@@ -46,6 +46,10 @@ Out of scope:
 
 Write the elements of the canvas before they are rasterized. SVG has its origin at the top left, so flip the vertical axis. For a custom shader, use the plain color and print a warning.
 
-## Open Questions
+The check used `simple` at first, but it paints with a custom shader. `tests/render.rs` now compares all examples without one.
 
-- Should there be one layer per color for plotters?
+Transparent colors look different, because programs for SVG files mix them in sRGB and accent-paintr in linear light. The guide says so.
+
+With `--keep-paint`, the file has the paths of all frames.
+
+There are no layers for each color. Paths have to stay in the order they were painted, or the picture changes, and sorting is out of scope.

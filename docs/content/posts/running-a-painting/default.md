@@ -100,6 +100,24 @@ The painting needs the proportions of the paper, because `--size` never changes 
 
 PNG files have 8 bits per color channel. If you want to edit the picture further, add `--bits 16`, so that gradients stay smooth. These files are larger, and not every program reads them.
 
+### Saving Paths as SVG
+
+`--format svg` saves the paths instead of pixels, for plotters and for programs such as Inkscape:
+
+```bash
+cargo run --release -- --format svg --output out
+```
+
+Curves stay curves, and you can change every path afterwards. The file has the width and height of the painting, or of the paper with `--size`. The scale makes no difference. **S** in the preview saves an SVG file too if you start it with `--format svg`.
+
+Some things look different than in a PNG file:
+
+- SVG files cannot have [custom shaders](/posts/custom-shaders). These paths get the color from `set_color`, and the terminal shows a warning
+- Transparent colors come out lighter or darker, because other programs mix them in another way
+- Very pointed corners of lines are cut off a bit shorter
+
+Paths that reach over the edge are stored whole. Programs hide the rest, but a plotter may draw it.
+
 ### Painting a Picture Again
 
 Every PNG file holds the settings it was painted with, so you can rename it without losing the seed. Many image viewers show them, and so does [ExifTool](https://exiftool.org):
@@ -203,7 +221,19 @@ Options:
           [default: 0]
 
   -o, --output <OUTPUT>
-          Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png
+          Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png, or .svg with --format
+          svg
+
+      --format <FORMAT>
+          The kind of files to save. SVG files hold the paths, for plotters and for editing, but no
+          custom shaders. Their width and height are those of the painting, or of the paper with
+          --size
+
+          Possible values:
+          - png: Pixels
+          - svg: Paths
+          
+          [default: png]
 
       --size <SIZE>
           The size for printing, instead of a scale: A0 to A6, letter, legal, tabloid, or a size

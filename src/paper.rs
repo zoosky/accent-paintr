@@ -77,6 +77,18 @@ impl PaperSize {
         valid(self.width) && valid(self.height)
     }
 
+    /// Turns the paper if the world is wider than high, or the other way around.
+    pub(crate) fn turned(self, world: &World) -> Self {
+        if (world.width > world.height) == (self.width > self.height) {
+            self
+        } else {
+            Self {
+                width: self.height,
+                height: self.width,
+            }
+        }
+    }
+
     /// Returns the size of the output in pixels, and the scale that makes the world fill it. Turns
     /// the paper if the world is wider than high, or the other way around.
     pub(crate) fn output(self, world: &World, dpi: f64) -> Result<((u32, u32), f32)> {
@@ -84,14 +96,7 @@ impl PaperSize {
         if !(self.is_valid() && Self { width, height }.is_valid()) {
             anyhow::bail!("the width and height of the painting and the paper must be above 0");
         }
-        let paper = if (width > height) == (self.width > self.height) {
-            self
-        } else {
-            Self {
-                width: self.height,
-                height: self.width,
-            }
-        };
+        let paper = self.turned(world);
 
         let right_height = width * paper.height / paper.width;
         let fits = |height: f64| (height / right_height - 1.).abs() <= TOLERANCE;

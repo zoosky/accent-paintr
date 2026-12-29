@@ -23,7 +23,7 @@ pub enum Method {
 
 /// The longest pointed corner of a line, in line widths. Corners under about 29 degrees would be
 /// longer. They are cut off one line width from the corner, as in lyon_tessellation 0.15.
-const MITER_LIMIT: f32 = 2.;
+pub const MITER_LIMIT: f32 = 2.;
 
 pub fn raster_path(
     path: &Path,

@@ -14,6 +14,7 @@ mod progress;
 mod raster;
 mod render;
 mod settings;
+mod svg;
 mod window;
 
 pub mod attributes;
@@ -74,13 +75,14 @@ use self::{
     raster::Method,
 };
 use anyhow::Error;
-use clap::Args;
+use clap::{Args, ValueEnum};
 use euclid::{Point3D, Size2D, UnknownUnit, Vector2D, Vector3D};
 use lyon_path::math::Point;
 use progress::Progress;
 use render::*;
 use settings::Commit;
 use std::{path::PathBuf, time::Duration};
+use svg::Svg;
 
 /// A two dimensional point.
 pub type P2 = Point;
@@ -131,9 +133,14 @@ pub struct Options {
     #[arg(short = 'd', long = "delay", default_value = "0")]
     pub delay: usize,
 
-    /// Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png
+    /// Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png, or .svg with --format svg
     #[arg(short = 'o', long = "output")]
     pub output: Option<PathBuf>,
+
+    /// The kind of files to save. SVG files hold the paths, for plotters and for editing, but no
+    /// custom shaders. Their width and height are those of the painting, or of the paper with --size.
+    #[arg(long = "format", value_enum, default_value_t = FileFormat::Png)]
+    pub format: FileFormat,
 
     /// The size for printing, instead of a scale: A0 to A6, letter, legal, tabloid, or a size such as
     /// 300x400mm, 30x40cm or 12x16in.
@@ -151,6 +158,24 @@ pub struct Options {
     /// the picture, but the files are larger.
     #[arg(long = "bits", default_value = "8")]
     pub bits: u8,
+}
+
+/// The kind of files that a painting is saved to.
+#[derive(ValueEnum, Debug, Copy, Clone, PartialEq, Eq)]
+pub enum FileFormat {
+    /// Pixels
+    Png,
+    /// Paths
+    Svg,
+}
+
+impl FileFormat {
+    pub(crate) fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Svg => "svg",
+        }
+    }
 }
 
 impl Options {
@@ -300,13 +325,15 @@ where
 
     let (gpu, mut strategy) = if let Some(base_path) = options.output.clone() {
         let gpu = Gpu::new()?;
-        check_size(&options, (output_width, output_height), gpu.largest_side())?;
-        let sheet = gpu.build_sheet(
-            output_width,
-            output_height,
-            Passes::FILE,
-            options.keep_paint,
-        )?;
+        let sheet = match options.format {
+            FileFormat::Svg => None,
+            FileFormat::Png => {
+                let output = (output_width, output_height);
+                check_size(&options, output, gpu.largest_side())?;
+                Some(gpu.build_sheet(output.0, output.1, Passes::FILE, options.keep_paint)?)
+            }
+        };
+        let extension = options.format.extension();
 
         std::fs::create_dir_all(&base_path)
             .map_err(|e| anyhow::anyhow!("could not create {}: {}", base_path.display(), e))?;
@@ -318,7 +345,7 @@ where
                 output_path: move |frame_number: usize, seed: u64| {
                     let mut base_path = base_path.clone();
                     base_path.push(format!(
-                        "{}_{number:>0width$}.png",
+                        "{}_{number:>0width$}.{extension}",
                         seed,
                         number = frame_number,
                         width = number_width
@@ -353,7 +380,8 @@ where
         )
     };
 
-    if !gpu.is_precise() && (options.bits == 16 || options.keep_paint) {
+    let has_pixels = options.output.is_none() || options.format == FileFormat::Png;
+    if has_pixels && !gpu.is_precise() && (options.bits == 16 || options.keep_paint) {
         eprintln!(
             "This graphics card calculates colors with 11 bits. Fine gradients can have steps, and \
              very thin layers of paint can get lost."
@@ -371,6 +399,7 @@ where
         None => 0,
     };
     let mut progress = Progress::new(total, options.delay);
+    let mut svg = Svg::new(&options.world, options.size);
     loop {
         let current_seed = seeds.current();
         if let RenderStrategy::Screen { window, .. } = &strategy {
@@ -400,6 +429,7 @@ where
             },
             commit: commit.as_ref(),
             progress: &mut progress,
+            svg: &mut svg,
             rng: &mut rng,
             output_width,
             output_height,
