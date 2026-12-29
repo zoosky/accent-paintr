@@ -43,7 +43,7 @@ pub fn raster_path(
                     &FillOptions::default().with_tolerance(0.05),
                     &mut buffers_builder,
                 )
-                .map_err(|e| failure::format_err!("could not fill a path: {:?}", e))?;
+                .map_err(|e| anyhow::anyhow!("could not fill a path: {:?}", e))?;
 
             Ok((
                 buffers
@@ -79,7 +79,7 @@ pub fn raster_path(
                         .with_tolerance(0.05),
                     &mut buffers_builder,
                 )
-                .map_err(|e| failure::format_err!("could not stroke a path: {:?}", e))?;
+                .map_err(|e| anyhow::anyhow!("could not stroke a path: {:?}", e))?;
 
             Ok((
                 buffers

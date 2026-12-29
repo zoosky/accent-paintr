@@ -42,7 +42,7 @@ impl MultisampleFns {
         let get = |name: &str| {
             let function = load(name);
             if function.is_null() {
-                Err(failure::format_err!("OpenGL function {} is missing", name))
+                Err(anyhow::anyhow!("OpenGL function {} is missing", name))
             } else {
                 Ok(function)
             }
@@ -76,7 +76,7 @@ impl MultisampleFns {
                 .exec_in_context(move || self.create(width as c_int, height as c_int, max_samples))
         };
         let (id, samples) = created.map_err(|error| {
-            failure::format_err!(
+            anyhow::anyhow!(
                 "Failed to create a {}x{} multisampled texture; OpenGL error: {:#x}",
                 width,
                 height,

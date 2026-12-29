@@ -15,11 +15,10 @@ members = ["accent-paintr_derive"]
 [dependencies]
 glium = "0.32"
 glutin = "0.29"
-structopt = "0.3.0"
+clap = { version = "4.6", features = ["derive", "wrap_help"] }
 rand = "0.7.0"
 itertools = "0.8.0"
-failure = "0.1.5"
-failure_derive = "0.1.5"
+anyhow = "1.0"
 png = "0.18"
 lyon_path = "1.0"
 lyon_tessellation = "1.0"

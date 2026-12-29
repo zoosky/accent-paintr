@@ -2,7 +2,7 @@
 title: "Current dependencies"
 uid: 01a2bf4e-22ad-71e7-9d79-8903c5cef9a6
 alias: e004
-state: "proposed"
+state: "in_progress"
 date: 2026-12-29
 lead: "Replace libraries that are deprecated or far behind."
 related: ["f009", "f010", "f011", "0003"]
@@ -21,6 +21,8 @@ related: ["f009", "f010", "f011", "0003"]
 ## Target
 
 `cargo audit` reports no vulnerabilities, and the window and graphics libraries are maintained versions.
+
+Every library is maintained. If there is no maintained one, its code moves into this repository and is maintained here.
 
 ## Risks
 

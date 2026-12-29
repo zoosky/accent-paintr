@@ -2,9 +2,9 @@
 title: "Graphics library for the next versions"
 uid: 01a2bf4e-2417-7109-9390-3d603c05d669
 alias: '0003'
-state: "proposed"
+state: "accepted"
 date: 2026-12-29
-lead: "Update glium and winit, or move to wgpu."
+lead: "Move to wgpu."
 related: ["f011", "f013", "e004"]
 ---
 
@@ -30,18 +30,19 @@ The window and graphics libraries are old, see f011. Apple has deprecated OpenGL
 
 ## Decision Outcome
 
-Proposed option: "Update glium, glutin and winit first", because it removes the old versions with less risk, and keeps custom shaders as they are. A move to wgpu can follow on its own. This is a recommendation; the decision is still open.
+Chosen option: "Move to wgpu now". All libraries of accent-paintr have to be maintained, or their code moves into this repository. The last release of glium is from October 2024, so it does not qualify, while wgpu has a release every few months.
 
 ### Consequences
 
-- Good, because shaders and pictures should stay the same
-- Good, because the update can be checked with the existing rendering test
-- Bad, because OpenGL on macOS remains a risk
-- Bad, because part of the work is lost if wgpu follows
+- Good, because it uses Metal on macOS and Vulkan on Linux, which are not deprecated
+- Good, because the multisampling code for macOS is no longer needed
+- Good, because user interface libraries for the sliders in f013 work with wgpu
+- Bad, because nearly all graphics code changes
+- Bad, because custom GLSL shaders need a conversion
 
 ### Confirmation
 
-Before the decision, build a small trial with each option: one path, one custom shader, and a headless export on macOS and Ubuntu.
+Before the change, build a small trial: one path, one custom shader with `#include`, and a headless export on macOS and Ubuntu.
 
 ## Pros and Cons of the Options
 

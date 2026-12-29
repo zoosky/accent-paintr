@@ -56,7 +56,7 @@ impl FromStr for PaperSize {
         });
         size.filter(Self::is_valid).ok_or_else(|| {
             let names: Vec<_> = NAMES.iter().map(|(name, ..)| *name).collect();
-            failure::format_err!(
+            anyhow::anyhow!(
                 "use {}, or a size such as 300x400mm, 30x40cm or 12x16in",
                 names.join(", ")
             )
@@ -82,7 +82,7 @@ impl PaperSize {
     pub(crate) fn output(self, world: &World, dpi: f64) -> Result<((u32, u32), f32)> {
         let (width, height) = (f64::from(world.width), f64::from(world.height));
         if !(self.is_valid() && Self { width, height }.is_valid()) {
-            failure::bail!("the width and height of the painting and the paper must be above 0");
+            anyhow::bail!("the width and height of the painting and the paper must be above 0");
         }
         let paper = if (width > height) == (self.width > self.height) {
             self
@@ -101,7 +101,7 @@ impl PaperSize {
                 .map(|digits| format!("{:.*}", digits, right_height))
                 .find(|height| height.parse().is_ok_and(fits))
                 .unwrap_or_else(|| right_height.to_string());
-            failure::bail!(
+            anyhow::bail!(
                 "the painting of {} by {} does not have the proportions of the paper, {}. \
                  With --height {} it does",
                 width,
@@ -114,7 +114,7 @@ impl PaperSize {
         let pixels = |mm: f64| (mm / MM_PER_INCH * dpi).round();
         let output = (pixels(paper.width), pixels(paper.height));
         if output.0 < 1. || output.1 < 1. {
-            failure::bail!("{} at {} dpi is less than a pixel", paper, dpi);
+            anyhow::bail!("{} at {} dpi is less than a pixel", paper, dpi);
         }
         // The larger scale leaves no gap at the edge.
         let scale = (output.0 / width).max(output.1 / height);
@@ -125,13 +125,14 @@ impl PaperSize {
 #[cfg(test)]
 mod test {
     use super::*;
-    use structopt::StructOpt;
+    use crate::Options;
+    use clap::Parser;
 
     fn world(width: f32, height: f32) -> World {
         World {
             width,
             height,
-            ..World::from_iter(["test"])
+            ..Options::parse_from(["test"]).world
         }
     }
 

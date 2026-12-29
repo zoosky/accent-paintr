@@ -265,7 +265,7 @@ fn arcs_can_start_at_their_center(output: &Path) {
 
 fn help_has_its_short_form(_: &Path) {
     let help = run("half", &["-h"]).unwrap();
-    assert!(String::from_utf8_lossy(&help.stdout).contains("USAGE"));
+    assert!(String::from_utf8_lossy(&help.stdout).contains("Usage"));
 }
 
 fn one_frame_is_saved_by_default(output: &Path) {

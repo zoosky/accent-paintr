@@ -41,7 +41,7 @@ impl Canvas {
     /// Returns an error if a path with invalid numbers was painted.
     pub(crate) fn check(&self) -> Result<()> {
         match &self.problem {
-            Some(problem) => Err(failure::format_err!(
+            Some(problem) => Err(anyhow::anyhow!(
                 "cannot paint a path with {}, because the number is not finite",
                 problem
             )),

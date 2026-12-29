@@ -113,78 +113,100 @@ ffmpeg -framerate 24 -i out/0_%03d.png -pix_fmt yuv420p painting.mp4
 
 ### All Options
 
-`-h` or `--help` prints this list.
+`--help` prints this list, and `-h` a short version.
 
 ```
-accent-paintr 0.0.20
-Command line options for a painting run.
+A brush for generative art.
 
-Construct with `Options::from_args()` to run the CLI.
+Usage: simple [OPTIONS]
 
-USAGE:
-    simple [FLAGS] [OPTIONS]
+Options:
+  -e, --seed <SEED>
+          The RNG seed for this painting
+          
+          [default: 0]
 
-FLAGS:
-    -b, --brainstorm    
-            In brainstorm mode:
-            
-            * When rendering a limited number of frames to screen, the preview will not close.
-            
-            * When rendering to file, every frame will be rendered with a different seed.
-    -h, --help          
-            Prints help information
+  -w, --width <WIDTH>
+          The width in coordinate space of the painting.
+          
+          Coordinate space may differ from output space. If width is 500 but scale is 10, the
+          painting will have a coordinate space width of 500, but the final output will have a width
+          of 5000 pixels.
+          
+          [default: 512]
 
-        --keep-paint    
-            Keep the paint of the frame before, to build up a picture over many frames. Without this, each frame starts
-            empty. A new seed always starts empty
-    -V, --version       
-            Prints version information
+      --height <HEIGHT>
+          The height in coordinate space of the painting.
+          
+          Coordinate space may differ from output space. If height is 500 but scale is 10, the
+          painting will have a coordinate space height of 500, but the final output will have a
+          height of 5000 pixels.
+          
+          [default: 650]
 
+  -s, --scale <SCALE>
+          The scale of the output.
+          
+          The final output space is (width*scale)x(height*scale). This value is useful for painting
+          and doing work at one quickly rendering resolution, and later exporting at a much higher
+          resolution while preserving the composition exactly.
+          
+          This value may be needed when writing shaders or using other raster graphics, to adjust
+          them for the real output size. Vector painting such as with paths should not need to
+          consider this.
+          
+          [default: 1.0]
 
-OPTIONS:
-        --bits <bits>                      
-            The bits per color channel in PNG files, 8 or 16. With 16, gradients stay smooth when you edit the picture,
-            but the files are larger [default: 8]
-    -d, --delay <delay>                    
-            The number of frames to delay saving to file. For example, if delay=100, 100 frames will be rendered
-            silently and then the 101st and those after it will be saved to file [default: 0]
-        --dpi <dpi>                        
-            The dots per inch for printing. PNG files store it, so that other programs show the size on paper. With a
-            paper size, it is 300 if it is not set, and also sets the number of pixels
-    -r, --frames_per_second <framerate>    
-            The number of frames (to try) to render per second [default: 24]
+  -f, --frames <FRAMES>
+          The total number of frames in this painting. If it is not set, the preview runs until you
+          close it, and one frame is saved to file
 
-    -f, --frames <frames>                  
-            The total number of frames in this painting. If it is not set, the preview runs until you close it, and one
-            frame is saved to file
-        --height <height>                  
-            The height in coordinate space of the painting.
-            
-            Coordinate space may differ from output space. If height is 500 but scale is 10, the painting will have a
-            coordinate space height of 500, but the final output will have a height of 5000 pixels. [default: 650]
-    -o, --output <output>                  
-            Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png
+  -r, --frames_per_second <FRAMERATE>
+          The number of frames (to try) to render per second
+          
+          [default: 24]
 
-    -s, --scale <scale>                    
-            The scale of the output.
-            
-            The final output space is (width*scale)x(height*scale). This value is useful for painting and doing work at
-            one quickly rendering resolution, and later exporting at a much higher resolution while preserving the
-            composition exactly.
-            
-            This value may be needed when writing shaders or using other raster graphics, to adjust them for the real
-            output size. Vector painting such as with paths should not need to consider this. [default: 1.0]
-    -e, --seed <seed>                      
-            The RNG seed for this painting [default: 0]
+  -b, --brainstorm
+          Compare seeds, or repeat the preview.
+          
+          * When rendering a limited number of frames to screen, the preview will not close.
+          
+          * When rendering to file, every frame will be rendered with a different seed.
 
-        --size <size>                      
-            The size for printing, instead of a scale: A0 to A6, letter, legal, tabloid, or a size such as 300x400mm,
-            30x40cm or 12x16in.
-            
-            The paper is turned to match the painting. If its proportions are different, there is an error.
-    -w, --width <width>                    
-            The width in coordinate space of the painting.
-            
-            Coordinate space may differ from output space. If width is 500 but scale is 10, the painting will have a
-            coordinate space width of 500, but the final output will have a width of 5000 pixels. [default: 512]
+      --keep-paint
+          Keep the paint of the frame before, to build up a picture over many frames. Without this,
+          each frame starts empty. A new seed always starts empty
+
+  -d, --delay <DELAY>
+          The number of frames to delay saving to file. For example, if delay=100, 100 frames will
+          be rendered silently and then the 101st and those after it will be saved to file
+          
+          [default: 0]
+
+  -o, --output <OUTPUT>
+          Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png
+
+      --size <SIZE>
+          The size for printing, instead of a scale: A0 to A6, letter, legal, tabloid, or a size
+          such as 300x400mm, 30x40cm or 12x16in.
+          
+          The paper is turned to match the painting. If its proportions are different, there is an
+          error.
+
+      --dpi <DPI>
+          The dots per inch for printing. PNG files store it, so that other programs show the size
+          on paper. With a paper size, it is 300 if it is not set, and also sets the number of
+          pixels
+
+      --bits <BITS>
+          The bits per color channel in PNG files, 8 or 16. With 16, gradients stay smooth when you
+          edit the picture, but the files are larger
+          
+          [default: 8]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
 ```

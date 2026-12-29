@@ -6,6 +6,7 @@
 //! fixing the docs fails here.
 
 use accent_paintr::prelude::*;
+use clap::CommandFactory;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -130,10 +131,13 @@ fn find(code: &str, sources: &[(String, String)]) -> std::result::Result<(), Str
 }
 
 fn help() -> String {
-    // The usage line in the docs comes from `cargo run --example simple -- --help`.
-    Options::from_iter_safe(&["simple", "--help"])
-        .unwrap_err()
-        .message
+    // The usage line in the docs comes from `cargo run --example simple -- --help`. The text has the
+    // width that it gets without a terminal.
+    Options::command()
+        .bin_name("simple")
+        .term_width(100)
+        .render_long_help()
+        .to_string()
 }
 
 fn without_trailing_space(text: &str) -> Vec<&str> {

@@ -311,7 +311,7 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
             // The canvas has only the paint of this frame, but the buffer has the size of the output.
             let buffer = self.buffer();
             if buffer.dimensions() != (self.output_width, self.output_height) {
-                failure::bail!("the picture is too large for the graphics card");
+                anyhow::bail!("the picture is too large for the graphics card");
             }
             self.encode(buffer)?
         } else {

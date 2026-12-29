@@ -33,12 +33,12 @@ pub mod prelude {
     pub use noise_traits::*;
     pub use rayon::{self, prelude::*};
 
+    pub use clap::Parser;
     pub use palette::{
         self, Alpha, Blend, ComponentWise, Hue, IntoColor, LinSrgb, LinSrgba, Saturate,
         encoding::Srgb, *,
     };
     pub use rand::{self, Rng, SeedableRng, rngs::StdRng};
-    pub use structopt::StructOpt;
 
     pub use std::f32::consts::PI;
 }
@@ -56,8 +56,9 @@ use self::{
     preview::{Action, Seeds},
     raster::Method,
 };
+use anyhow::Error;
+use clap::Args;
 use euclid::{Point3D, Size2D, UnknownUnit, Vector2D, Vector3D};
-use failure::Error;
 use lyon_path::math::Point;
 use render::*;
 use std::{path::PathBuf, time::Duration};
@@ -89,72 +90,79 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Command line options for a painting run.
 ///
 /// Construct with `Options::from_args()` to run the CLI.
-#[derive(StructOpt, Debug, Clone)]
-#[structopt(name = "accent-paintr")]
+#[derive(Parser, Debug, Clone)]
+#[command(name = "accent-paintr", version, about, long_about = None)]
 pub struct Options {
-    #[structopt(flatten)]
+    #[command(flatten)]
     pub world: World,
 
-    /// In brainstorm mode:
+    /// Compare seeds, or repeat the preview.
     ///
     ///   * When rendering a limited number of frames to screen, the preview will not close.
     ///
     ///   * When rendering to file, every frame will be rendered with a different seed.
-    #[structopt(short = "b", long = "brainstorm")]
+    #[arg(short = 'b', long = "brainstorm")]
     pub brainstorm: bool,
 
     /// Keep the paint of the frame before, to build up a picture over many frames. Without this, each
     /// frame starts empty. A new seed always starts empty.
-    #[structopt(long = "keep-paint")]
+    #[arg(long = "keep-paint")]
     pub keep_paint: bool,
 
     /// The number of frames to delay saving to file. For example, if delay=100,
     /// 100 frames will be rendered silently and then the 101st and those after it
     /// will be saved to file.
-    #[structopt(short = "d", long = "delay", default_value = "0")]
+    #[arg(short = 'd', long = "delay", default_value = "0")]
     pub delay: usize,
 
     /// Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png
-    #[structopt(short = "o", long = "output", parse(from_os_str))]
+    #[arg(short = 'o', long = "output")]
     pub output: Option<PathBuf>,
 
     /// The size for printing, instead of a scale: A0 to A6, letter, legal, tabloid, or a size such as
     /// 300x400mm, 30x40cm or 12x16in.
     ///
     /// The paper is turned to match the painting. If its proportions are different, there is an error.
-    #[structopt(long = "size", conflicts_with = "scale")]
+    #[arg(long = "size", conflicts_with = "scale")]
     pub size: Option<PaperSize>,
 
     /// The dots per inch for printing. PNG files store it, so that other programs show the size on
     /// paper. With a paper size, it is 300 if it is not set, and also sets the number of pixels.
-    #[structopt(long = "dpi")]
+    #[arg(long = "dpi")]
     pub dpi: Option<f64>,
 
     /// The bits per color channel in PNG files, 8 or 16. With 16, gradients stay smooth when you edit
     /// the picture, but the files are larger.
-    #[structopt(long = "bits", default_value = "8")]
+    #[arg(long = "bits", default_value = "8")]
     pub bits: u8,
 }
 
+impl Options {
+    /// Reads the options from the command line. Ends the program if they are wrong, or to show the
+    /// help.
+    pub fn from_args() -> Self {
+        Self::parse()
+    }
+}
+
 /// The world in which the painting takes place.
-#[derive(StructOpt, Debug, Copy, Clone)]
-#[structopt(name = "world")]
+#[derive(Args, Debug, Copy, Clone)]
 pub struct World {
     /// The RNG seed for this painting.
-    #[structopt(short = "e", long = "seed", default_value = "0")]
+    #[arg(short = 'e', long = "seed", default_value = "0")]
     pub seed: u64,
 
     /// The width in coordinate space of the painting.
     ///
     /// Coordinate space may differ from output space. If width is 500 but scale is 10, the painting
     /// will have a coordinate space width of 500, but the final output will have a width of 5000 pixels.
-    #[structopt(short = "w", long = "width", default_value = "512")]
+    #[arg(short = 'w', long = "width", default_value = "512")]
     pub width: f32,
     /// The height in coordinate space of the painting.
     ///
     /// Coordinate space may differ from output space. If height is 500 but scale is 10, the painting
     /// will have a coordinate space height of 500, but the final output will have a height of 5000 pixels.
-    #[structopt(long = "height", default_value = "650")]
+    #[arg(long = "height", default_value = "650")]
     pub height: f32,
 
     /// The scale of the output.
@@ -165,16 +173,16 @@ pub struct World {
     ///
     /// This value may be needed when writing shaders or using other raster graphics, to adjust them
     /// for the real output size. Vector painting such as with paths should not need to consider this.
-    #[structopt(short = "s", long = "scale", default_value = "1.0")]
+    #[arg(short = 's', long = "scale", default_value = "1.0")]
     pub scale: f32,
 
     /// The total number of frames in this painting. If it is not set, the preview runs until you
     /// close it, and one frame is saved to file.
-    #[structopt(short = "f", long = "frames")]
+    #[arg(short = 'f', long = "frames")]
     pub frames: Option<usize>,
 
     /// The number of frames (to try) to render per second.
-    #[structopt(short = "r", long = "frames_per_second", default_value = "24")]
+    #[arg(short = 'r', long = "frames_per_second", default_value = "24")]
     pub framerate: usize,
 }
 
@@ -234,12 +242,12 @@ where
         options.world.frames.get_or_insert(1);
     }
     if ![8, 16].contains(&options.bits) {
-        failure::bail!("--bits must be 8 or 16, but it is {}", options.bits);
+        anyhow::bail!("--bits must be 8 or 16, but it is {}", options.bits);
     }
     if let Some(dpi) = options.dpi
         && !(dpi.is_finite() && dpi > 0.)
     {
-        failure::bail!("--dpi must be above 0, but it is {}", dpi);
+        anyhow::bail!("--dpi must be above 0, but it is {}", dpi);
     }
     let (output_width, output_height) = if let Some(size) = options.size {
         let dpi = *options.dpi.get_or_insert(paper::DEFAULT_DPI);
@@ -267,7 +275,7 @@ where
         let buffer = gpu.build_texture(output_width, output_height)?;
 
         std::fs::create_dir_all(&base_path)
-            .map_err(|e| failure::format_err!("could not create {}: {}", base_path.display(), e))?;
+            .map_err(|e| anyhow::anyhow!("could not create {}: {}", base_path.display(), e))?;
 
         (
             gpu,
@@ -378,7 +386,7 @@ where
             && render_count + 1 < options.world.frames.unwrap_or(usize::MAX)
         {
             if !seeds.next() {
-                failure::bail!("there is no seed after {}", current_seed);
+                anyhow::bail!("there is no seed after {}", current_seed);
             }
         } else if report.explicit_quit || !options.brainstorm || options.output.is_some() {
             break;
