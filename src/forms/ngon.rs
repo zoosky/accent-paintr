@@ -1,6 +1,6 @@
 // Regular ngons.
 
-use crate::{Angle, Canvas, FlatIterPath, Paint, Rotate, Scale, Translate, P2, V2};
+use crate::{Angle, Canvas, FlatIterPath, P2, Paint, Rotate, Scale, Translate, V2};
 
 #[derive(Copy, Clone, Debug)]
 pub struct Ngon {

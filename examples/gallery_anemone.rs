@@ -74,7 +74,7 @@ fn thread(world: World, fbm: &Fbm, rng: &mut StdRng) -> Vec<Piece> {
 
 fn main() -> Result<()> {
     run_fn(Options::from_args(), |_gpu, world, rng| {
-        let fbm = Fbm::new().set_seed(rng.gen());
+        let fbm = Fbm::new().set_seed(rng.r#gen());
         let unit = world.width.min(world.height);
 
         let mut threads: Vec<Vec<Piece>> = (0..THREADS).map(|_| thread(world, &fbm, rng)).collect();

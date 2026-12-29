@@ -1,9 +1,9 @@
 //! Fragment shader API.
 
 use crate::{
+    Result,
     gpu::{Gpu, Shader},
     uniforms::OwnedUniforms,
-    Result,
 };
 use glium::Program;
 use glslwatch::GLSLTree;

@@ -40,7 +40,7 @@ where
                         last,
                         first,
                         close: self.closed,
-                    })
+                    });
                 }
                 _ => return None,
             },

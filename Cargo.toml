@@ -1,8 +1,8 @@
 [package]
 name = "accent-paintr"
-version = "0.2.12"
-authors = ["Zoo Sky <zooksy@gmail.com>"]
-edition = "2018"
+version = "0.0.20"
+authors = ["Zoo Sky <zoosky@gmail.com>"]
+edition = "2024"
 description = "A brush for generative art."
 license = "MIT"
 homepage = "https://github.com/zoosky/accent-paintr"

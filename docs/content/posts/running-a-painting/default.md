@@ -82,7 +82,7 @@ ffmpeg -framerate 24 -i out/0_%03d.png -pix_fmt yuv420p painting.mp4
 `--help` prints this list. Note that `-h` is short for `--height`, not for help.
 
 ```
-accent-paintr 0.2.12
+accent-paintr 0.0.20
 Command line options for a painting run.
 
 Construct with `Options::from_args()` to run the CLI.

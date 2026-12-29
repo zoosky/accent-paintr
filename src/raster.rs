@@ -1,6 +1,6 @@
 //! Path rasterization.
 
-use crate::{gpu::GpuVertex, Result, P2};
+use crate::{P2, Result, gpu::GpuVertex};
 use lyon_path::Builder;
 use lyon_tessellation::{
     BuffersBuilder, FillAttributes, FillOptions, FillTessellator, LineJoin, StrokeAttributes,

@@ -94,7 +94,7 @@ fn island(center: P2, radius: f32, fbm: &Fbm, rng: &mut StdRng) -> Island {
 
 fn main() -> Result<()> {
     run_fn(Options::from_args(), |_gpu, world, rng| {
-        let fbm = Fbm::new().set_seed(rng.gen());
+        let fbm = Fbm::new().set_seed(rng.r#gen());
         let unit = world.width.min(world.height);
 
         // Place large islands first, then fill the gaps with smaller ones.

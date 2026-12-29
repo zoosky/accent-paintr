@@ -1,4 +1,4 @@
-use crate::{Canvas, Center, Ellipse, FlatIterPath, Paint, Scale, Translate, P2, V2};
+use crate::{Canvas, Center, Ellipse, FlatIterPath, P2, Paint, Scale, Translate, V2};
 use arrayvec::ArrayVec;
 use float_ord::FloatOrd;
 
@@ -37,7 +37,7 @@ impl Rect {
         }
     }
 
-    pub fn vertices(&self) -> impl DoubleEndedIterator<Item = P2> + Clone {
+    pub fn vertices(&self) -> impl DoubleEndedIterator<Item = P2> + Clone + use<> {
         ArrayVec::from([
             self.bottom_left,
             self.bottom_left.translate(V2::new(0., self.height)),

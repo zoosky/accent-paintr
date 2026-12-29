@@ -1,7 +1,7 @@
 //! Ellipses
 
-use crate::{transforms::Scale, Angle, Canvas, Paint, Rotate, Translate, P2, PI, V2};
-use rand::{distributions::Distribution, Rng};
+use crate::{Angle, Canvas, P2, PI, Paint, Rotate, Translate, V2, transforms::Scale};
+use rand::{Rng, distributions::Distribution};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ellipse {

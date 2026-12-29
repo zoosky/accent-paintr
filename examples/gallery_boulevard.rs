@@ -35,7 +35,7 @@ fn divide(
 
     // Stay away from the middle, because even divisions look like a table.
     let mut ratio = rng.gen_range(0.2, 0.4);
-    if rng.gen() {
+    if rng.r#gen() {
         ratio = 1. - ratio;
     }
     let at = (longest * ratio).max(smallest).min(longest - smallest);

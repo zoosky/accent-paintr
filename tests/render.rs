@@ -7,7 +7,7 @@
 //! This needs OpenGL 4.0, and on Linux also a display; `xvfb-run` provides one. It has its own
 //! `main` instead of the test harness, and paints one example at a time.
 
-use image::{imageops::FilterType, DynamicImage, GenericImageView};
+use image::{DynamicImage, GenericImageView, imageops::FilterType};
 use std::{env, fs, path::Path, process::Command};
 
 const WHITE: [u8; 3] = [255, 255, 255];

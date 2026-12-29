@@ -1,16 +1,16 @@
 //! Canvas rendering.
 
-use crate::{canvas::*, gpu::*, paint::*, uniforms::*, Options, Result, World};
+use crate::{Options, Result, World, canvas::*, gpu::*, paint::*, uniforms::*};
 use glium::{
-    glutin::event_loop::{ControlFlow, EventLoop},
-    texture::{texture2d_multisample::Texture2dMultisample, Dimensions, MipmapsOption},
     Frame, GlObject, Program,
+    glutin::event_loop::{ControlFlow, EventLoop},
+    texture::{Dimensions, MipmapsOption, texture2d_multisample::Texture2dMultisample},
 };
 use glutin::platform::run_return::EventLoopExtRunReturn;
 use image::{ImageBuffer, Rgba};
 use palette::{
-    encoding::{srgb::Srgb, TransferFn},
     Component,
+    encoding::{TransferFn, srgb::Srgb},
 };
 use rand::{random, rngs::StdRng};
 use rayon::prelude::*;

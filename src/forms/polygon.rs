@@ -1,8 +1,8 @@
 //! Polygon.
 
 use crate::{
-    Angle, Canvas, Center, Ellipse, FlatIterPath, Paint, Rect, Rotate, Scale, Subdivide, Translate,
-    P2, V2,
+    Angle, Canvas, Center, Ellipse, FlatIterPath, P2, Paint, Rect, Rotate, Scale, Subdivide,
+    Translate, V2,
 };
 use arrayvec::ArrayVec;
 use itertools::Itertools;

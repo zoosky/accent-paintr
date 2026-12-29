@@ -4,10 +4,10 @@
 //! `GL_ARB_texture_storage`. macOS has the extension but not that function, so glium panics there.
 //! glium also does not report a sample count the driver rejects, which leaves every frame empty.
 
-use crate::{gpu::TEXTURE_FORMAT, Result};
+use crate::{Result, gpu::TEXTURE_FORMAT};
 use glium::{
     backend::Facade,
-    texture::{texture2d_multisample::Texture2dMultisample, Dimensions, MipmapsOption},
+    texture::{Dimensions, MipmapsOption, texture2d_multisample::Texture2dMultisample},
 };
 use std::{
     mem::transmute,
@@ -104,36 +104,38 @@ impl MultisampleFns {
         height: c_int,
         max_samples: u32,
     ) -> std::result::Result<(c_uint, u32), c_uint> {
-        let (mut previous, mut supported, mut id) = (0, 0, 0);
-        (self.get_integer)(TEXTURE_BINDING_2D_MULTISAMPLE, &mut previous);
-        (self.get_integer)(MAX_COLOR_TEXTURE_SAMPLES, &mut supported);
-        (self.gen_textures)(1, &mut id);
-        (self.bind_texture)(TEXTURE_2D_MULTISAMPLE, id);
-        // Drop an earlier error, so that it is not blamed on the texture.
-        (self.get_error)();
+        unsafe {
+            let (mut previous, mut supported, mut id) = (0, 0, 0);
+            (self.get_integer)(TEXTURE_BINDING_2D_MULTISAMPLE, &mut previous);
+            (self.get_integer)(MAX_COLOR_TEXTURE_SAMPLES, &mut supported);
+            (self.gen_textures)(1, &mut id);
+            (self.bind_texture)(TEXTURE_2D_MULTISAMPLE, id);
+            // Drop an earlier error, so that it is not blamed on the texture.
+            (self.get_error)();
 
-        // A format may support fewer samples than the general limit, so try lower counts too.
-        let mut samples = max_samples.min(supported.max(1) as u32);
-        let result = loop {
-            (self.tex_image_2d_multisample)(
-                TEXTURE_2D_MULTISAMPLE,
-                samples as c_int,
-                RGBA32F,
-                width,
-                height,
-                TRUE,
-            );
-            match (self.get_error)() {
-                NO_ERROR => break Ok((id, samples)),
-                error if samples == 1 => break Err(error),
-                _ => samples /= 2,
+            // A format may support fewer samples than the general limit, so try lower counts too.
+            let mut samples = max_samples.min(supported.max(1) as u32);
+            let result = loop {
+                (self.tex_image_2d_multisample)(
+                    TEXTURE_2D_MULTISAMPLE,
+                    samples as c_int,
+                    RGBA32F,
+                    width,
+                    height,
+                    TRUE,
+                );
+                match (self.get_error)() {
+                    NO_ERROR => break Ok((id, samples)),
+                    error if samples == 1 => break Err(error),
+                    _ => samples /= 2,
+                }
+            };
+
+            (self.bind_texture)(TEXTURE_2D_MULTISAMPLE, previous as c_uint);
+            if result.is_err() {
+                (self.delete_textures)(1, &id);
             }
-        };
-
-        (self.bind_texture)(TEXTURE_2D_MULTISAMPLE, previous as c_uint);
-        if result.is_err() {
-            (self.delete_textures)(1, &id);
+            result
         }
-        result
     }
 }

@@ -1,6 +1,6 @@
 //! A painting surface.
 
-use crate::{gpu::Shader, paint::Paint, Angle, Element, Method, P2, V2};
+use crate::{Angle, Element, Method, P2, V2, gpu::Shader, paint::Paint};
 use lyon_path::Builder;
 use palette::{Alpha, IntoColor, LinSrgb, LinSrgba};
 

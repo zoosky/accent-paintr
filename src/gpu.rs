@@ -1,26 +1,26 @@
 //! GPU handle and types.
 
 use crate::{
-    multisample::MultisampleFns,
-    raster::{raster_path, Method},
-    uniforms::*,
     Result,
+    multisample::MultisampleFns,
+    raster::{Method, raster_path},
+    uniforms::*,
 };
 use glium::{
+    Blend, BlendingFunction, DrawParameters, Frame, IndexBuffer, LinearBlendingFactor, Program,
+    Surface, VertexBuffer,
     backend::{
-        glutin::{headless::Headless, Display},
         Context, Facade,
+        glutin::{Display, headless::Headless},
     },
     glutin::event_loop::EventLoop,
     implement_vertex,
     index::PrimitiveType,
     texture::{
-        texture2d::Texture2d, texture2d_multisample::Texture2dMultisample, MipmapsOption,
-        RawImage2d, UncompressedFloatFormat,
+        MipmapsOption, RawImage2d, UncompressedFloatFormat, texture2d::Texture2d,
+        texture2d_multisample::Texture2dMultisample,
     },
     uniforms::{MagnifySamplerFilter, UniformValue, Uniforms},
-    Blend, BlendingFunction, DrawParameters, Frame, IndexBuffer, LinearBlendingFactor, Program,
-    Surface, VertexBuffer,
 };
 use glutin::dpi::PhysicalSize;
 use itertools::Itertools;

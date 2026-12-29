@@ -3,7 +3,7 @@ use itertools::iproduct;
 
 fn main() -> Result<()> {
     run_fn(Options::from_args(), |_gpu, world, rng| {
-        let fbm = Fbm::new().set_seed(rng.gen());
+        let fbm = Fbm::new().set_seed(rng.r#gen());
 
         Ok(move |ctx: Context, canvas: &mut Canvas| {
             canvas.set_color(LinSrgb::new(1., 1., 1.));

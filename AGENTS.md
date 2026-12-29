@@ -7,7 +7,8 @@ You write visual compositions as code; the crate renders them to an image,
 frame by frame, with repeatable RNG seeds and per-path GLSL shaders.
 
 - Crate name: `accent-paintr` (lib name `accent_paintr`)
-- Version: 0.2.12
+- Version: 0.0.20
+- Rust: edition 2024, with the release and tools from `rust-toolchain.toml`
 - Workspace member: `accent-paintr_derive` (proc-macro crate, path dependency)
 - License: MIT
 
@@ -46,6 +47,8 @@ cargo build                      # debug build
 cargo test                       # run the test suite
 cargo check --all --features=ci  # CI-style check (deny(warnings))
 cargo build --all --features=ci  # full build with CI lints
+cargo fmt --all                  # format; CI checks this
+cargo clippy --all --all-targets # lints; not part of CI
 cargo run --example simple       # run an example (opens a window)
 ```
 

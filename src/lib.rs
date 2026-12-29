@@ -32,10 +32,10 @@ pub mod prelude {
     pub use rayon::{self, prelude::*};
 
     pub use palette::{
-        self, encoding::Srgb, Alpha, Blend, ComponentWise, Hue, IntoColor, LinSrgb, LinSrgba,
-        Saturate, *,
+        self, Alpha, Blend, ComponentWise, Hue, IntoColor, LinSrgb, LinSrgba, Saturate,
+        encoding::Srgb, *,
     };
-    pub use rand::{self, rngs::StdRng, Rng, SeedableRng};
+    pub use rand::{self, Rng, SeedableRng, rngs::StdRng};
     pub use structopt::StructOpt;
 
     pub use std::f32::consts::PI;
