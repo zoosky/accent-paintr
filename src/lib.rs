@@ -251,6 +251,11 @@ where
         let (gpu, events_loop, (screen_width, screen_height)) =
             Gpu::with_window(output_width, output_height)?;
         let buffer = gpu.build_texture(screen_width, screen_height)?;
+        let output_buffer = if options.keep_paint {
+            Some(gpu.build_texture(output_width, output_height)?)
+        } else {
+            None
+        };
 
         let frame_time = Duration::from_secs_f64(1. / options.world.framerate as f64);
         let gpu_clone = gpu.clone();
@@ -263,6 +268,7 @@ where
             RenderStrategy::Screen {
                 events_loop,
                 keys: Default::default(),
+                output_buffer,
                 frame_time,
                 buffer,
                 texture_program,

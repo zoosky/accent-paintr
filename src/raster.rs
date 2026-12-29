@@ -1,7 +1,7 @@
 //! Path rasterization.
 
 use crate::{P2, Result, gpu::GpuVertex};
-use lyon_path::Builder;
+use lyon_path::Path;
 use lyon_tessellation::{
     BuffersBuilder, FillAttributes, FillOptions, FillTessellator, LineJoin, StrokeAttributes,
     StrokeOptions, StrokeTessellator, VertexBuffers,
@@ -22,7 +22,7 @@ pub enum Method {
 }
 
 pub fn raster_path(
-    builder: Builder,
+    path: &Path,
     method: Method,
     color: LinSrgba,
 ) -> Result<(Vec<GpuVertex>, Vec<u32>)> {
@@ -35,7 +35,7 @@ pub fn raster_path(
             let mut tessellator = FillTessellator::new();
             tessellator
                 .tessellate_path(
-                    &builder.build(),
+                    path,
                     &FillOptions::default().with_tolerance(0.05),
                     &mut buffers_builder,
                 )
@@ -66,7 +66,7 @@ pub fn raster_path(
             let mut tessellator = StrokeTessellator::new();
             tessellator
                 .tessellate_path(
-                    &builder.build(),
+                    path,
                     &StrokeOptions::default()
                         .with_line_join(LineJoin::MiterClip)
                         .with_line_width(width)

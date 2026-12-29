@@ -2,7 +2,7 @@
 title: "Save the picture from the preview"
 uid: 01a2bf4e-2344-72c7-8843-afc93284cc81
 alias: f002
-state: "proposed"
+state: "done"
 priority: "high"
 complexity: "medium"
 epic: "e002"
@@ -11,13 +11,13 @@ lead: "Press S to keep the picture on screen."
 dependencies: ["b001", "f001"]
 acceptance:
   - text: "S saves the frame that is on screen"
-    done: false
+    done: true
   - text: "The file has the size of width and height times scale"
-    done: false
+    done: true
   - text: "A second S does not overwrite the first file"
-    done: false
+    done: true
   - text: "The terminal shows where the file is"
-    done: false
+    done: true
 file_refs: ["src/render.rs"]
 related: []
 ---
@@ -44,9 +44,9 @@ Out of scope:
 
 ## Design
 
-Paint the frame again into a texture of export size, because the preview texture has the size of the window. This needs the state of the random numbers from the start of the frame. The preview reads its colors differently, so share the conversion from b001.
+Draw the shapes of the frame again into a texture of export size, because the preview texture has the size of the window. The painting function does not run again, so random numbers and the painting's own state do not matter. With `--keep-paint`, the preview keeps a second texture in export size. The preview reads its colors differently, so share the conversion from b001.
 
-## Open Questions
+## Answered Questions
 
-- Which folder is used without `--output`?
-- How is a painting that keeps its own state painted again for the same frame?
+- The file goes into the folder that the painting was started from.
+- A painting that keeps its own state is not run again. Only its shapes are drawn again.

@@ -24,7 +24,7 @@ use glium::{
 };
 use glutin::dpi::PhysicalSize;
 use itertools::Itertools;
-use lyon_path::Builder;
+use lyon_path::Path;
 use palette::LinSrgba;
 use rand::random;
 use std::rc::Rc;
@@ -91,7 +91,7 @@ pub struct Shader {
 
 /// A rasterable element in a composition.
 pub struct Element {
-    pub path: Builder,
+    pub path: Path,
     pub color: LinSrgba,
     pub raster_method: Method,
     pub shader: Shader,
@@ -227,6 +227,15 @@ impl Gpu {
         self.ctx.get_frame()
     }
 
+    /// Returns a handle that paints for a file, where the first row is the top one. In a window it is
+    /// the bottom one.
+    pub(crate) fn for_files(&self) -> Self {
+        Self {
+            height_sign: 1.,
+            ..self.clone()
+        }
+    }
+
     /// Shows the seed in the title of the window, if there is one.
     pub(crate) fn show_seed(&self, seed: u64, paused: bool) {
         let paused = if paused { ", paused" } else { "" };
@@ -306,11 +315,10 @@ impl Gpu {
         &self,
         width: u32,
         height: u32,
-        elements: impl IntoIterator<Item = Element>,
+        elements: &[Element],
         target: &mut impl Surface,
     ) -> Result<()> {
-        let elements = elements.into_iter();
-        for (_id, batch) in &elements.group_by(|e| e.shader.id) {
+        for (_id, batch) in &elements.iter().group_by(|e| e.shader.id) {
             let mut batch = batch.peekable();
             let mut first = if let Some(first) = batch.peek() {
                 first.shader.clone()
@@ -337,7 +345,7 @@ impl Gpu {
                     (0, vec![], vec![]),
                     |(idx, mut vertices, mut indices), element| {
                         let (mut new_vertices, new_indices) =
-                            raster_path(element.path, element.raster_method, element.color)?;
+                            raster_path(&element.path, element.raster_method, element.color)?;
                         vertices.append(&mut new_vertices);
                         indices.extend(new_indices.into_iter().map(|i| i + idx));
                         Ok((vertices.len() as u32, vertices, indices))

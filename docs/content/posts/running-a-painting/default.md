@@ -21,11 +21,14 @@ Without `--output`, the painting opens in a window and runs until you close it. 
 
 - **Right** goes to the next seed, **Left** goes back to the one before
 - **R** picks a random seed. **Left** also leads back from there
+- **S** saves the current frame as a PNG file, in the size that `--output` would give it
 - **Space** pauses and continues
 - **Enter** starts again with the same seed
 - **Escape** closes the window
 
 The title of the window shows the seed, and the terminal lists every seed that you look at. Pass it to `--seed` to paint the picture again.
+
+**S** saves into the folder that you started the painting from. The file is named after the seed and the frame, for example `7_12.png`, and never replaces another file. The terminal shows its path.
 
 `--frames 48` closes the window after 48 frames. Add `--brainstorm`, and the painting starts over instead of closing.
 

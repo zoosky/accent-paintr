@@ -43,6 +43,11 @@ impl Canvas {
         }
     }
 
+    /// What was painted so far.
+    pub(crate) fn elements(&self) -> &[Element] {
+        &self.elements
+    }
+
     /// Whether all numbers are finite. If not, remembers the problem for `check`.
     fn accept(&mut self, what: &str, numbers: &[f32]) -> bool {
         let valid = numbers.iter().all(|n| n.is_finite());
@@ -169,19 +174,10 @@ impl Canvas {
         }
 
         self.elements.push(Element {
-            path,
+            path: path.build(),
             color: self.color,
             shader: self.shader.clone(),
             raster_method,
         });
-    }
-}
-
-impl IntoIterator for Canvas {
-    type Item = Element;
-    type IntoIter = std::vec::IntoIter<Self::Item>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.elements.into_iter()
     }
 }

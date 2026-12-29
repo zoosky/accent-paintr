@@ -4,22 +4,36 @@ use glium::glutin::event::{
     ElementState, KeyboardInput, ModifiersState, VirtualKeyCode, WindowEvent,
 };
 use rand::random;
-use std::{collections::HashSet, io::Write};
+use std::{
+    collections::HashSet,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 /// The keys of the preview, for the terminal.
 pub const KEYS: &str = "\
 Keys: Left and Right for the previous and next seed, R for a random seed,
-      Space to pause, Enter to start again, Escape to close";
+      S to save, Space to pause, Enter to start again, Escape to close";
 
 /// Prints a line in the terminal. It does not matter if nobody reads it.
 pub fn tell(line: &str) {
     let _ = writeln!(std::io::stdout(), "{}", line);
 }
 
+/// Returns a file in the folder that does not exist yet, named after the seed and the frame.
+pub fn free_file(folder: &Path, seed: u64, frame: usize) -> PathBuf {
+    let name = format!("{}_{}", seed, frame);
+    std::iter::once(folder.join(format!("{}.png", name)))
+        .chain((2..).map(|n| folder.join(format!("{}_{}.png", name, n))))
+        .find(|file| !file.exists())
+        .expect("the numbers do not end")
+}
+
 /// Something that a person asks for with a key.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub enum Action {
     Quit,
+    Save,
     Pause,
     Restart,
     PreviousSeed,
@@ -31,6 +45,7 @@ impl Action {
     pub fn from_key(key: VirtualKeyCode) -> Option<Self> {
         match key {
             VirtualKeyCode::Escape => Some(Self::Quit),
+            VirtualKeyCode::S => Some(Self::Save),
             VirtualKeyCode::Space => Some(Self::Pause),
             VirtualKeyCode::Return | VirtualKeyCode::NumpadEnter => Some(Self::Restart),
             VirtualKeyCode::Left => Some(Self::PreviousSeed),
@@ -151,7 +166,7 @@ impl Seeds {
             }
             // Half the possible length keeps the number easy to type.
             Action::RandomSeed => self.jump(random::<u32>().into()),
-            Action::Quit | Action::Pause | Action::Restart => {}
+            Action::Quit | Action::Save | Action::Pause | Action::Restart => {}
         }
     }
 }
@@ -191,6 +206,19 @@ mod test {
         let mut seeds = Seeds::new(u64::MAX);
         assert!(!seeds.next());
         assert_eq!(seeds.current(), u64::MAX);
+    }
+
+    #[test]
+    fn saving_never_overwrites() {
+        let folder =
+            std::env::temp_dir().join(format!("accent-paintr-free-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in ["7_12.png", "7_12_2.png", "7_12_3.png"] {
+            let file = free_file(&folder, 7, 12);
+            assert_eq!(file, folder.join(name));
+            std::fs::write(file, "").unwrap();
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
