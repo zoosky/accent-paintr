@@ -44,6 +44,8 @@ Out of scope:
 
 Write PNG text chunks. Do not store folder or user names, because people publish these files.
 
-The text `Settings` has all options for the command line that paint the same picture again. A frame that was saved from the preview gets a `--delay`, so that it is painted with the same number. Only frame 0 cannot be painted again, because exports start with frame 1.
+The text `Settings` has all options for the command line that paint the same picture again. A frame that was saved from the preview gets a `--delay`, so that it is painted with the same number. Only frame 0 has no settings, because exports start with frame 1.
+
+Paintings now get the same number of frames in the setup, in each frame and in the preview. Without `--frames`, it is `None`, also when saving to file.
 
 The commit is stored by default, because it says nothing about a person. It is only there if the painting was started with cargo, which says where its project is. The current folder can belong to another project.

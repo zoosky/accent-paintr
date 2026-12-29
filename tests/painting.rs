@@ -53,6 +53,12 @@ fn paint(name: &str, ctx: Context, canvas: &mut Canvas) {
                 Ellipse::new(world.center(), V2::new(28., 10.)).with_phase(Angle::degrees(60.)),
             ));
         }
+        // Shows the number of frames that the painting knows.
+        "progress" => {
+            let light = world.frames.map_or(0.5, |frames| 1. / frames as f32);
+            canvas.set_color(LinSrgb::new(light, light, light));
+            canvas.paint(Filled(world));
+        }
         "slope" => {
             canvas.move_to(P2::new(0., 0.));
             canvas.line_to(P2::new(64., 0.));
@@ -472,6 +478,15 @@ fn settings_paint_the_same_picture(output: &Path) {
     for private in [folder.to_str().unwrap(), env!("CARGO_MANIFEST_DIR")] {
         assert!(!texts.iter().any(|(_, text)| text.contains(private)));
     }
+
+    // What the painting knows does not depend on how it is saved.
+    let light = |args: &[&str]| {
+        let file = &save(output, "progress", args)[0];
+        image::open(file).unwrap().get_pixel(30, 30).0[0]
+    };
+    assert_eq!(light(&[]), 188);
+    assert_eq!(light(&["--frames", "4"]), 137);
+    assert_eq!(light(&["--frames", "4", "--brainstorm"]), 137);
 
     let settings: Vec<_> = get("Settings").split(' ').collect();
     let again = save(output, "slope", &settings);

@@ -77,6 +77,7 @@ use clap::Args;
 use euclid::{Point3D, Size2D, UnknownUnit, Vector2D, Vector3D};
 use lyon_path::math::Point;
 use render::*;
+use settings::Commit;
 use std::{path::PathBuf, time::Duration};
 
 /// A two dimensional point.
@@ -254,9 +255,6 @@ where
     F: FnMut(Context, &mut Canvas),
 {
     let mut options = options;
-    if options.output.is_some() {
-        options.world.frames.get_or_insert(1);
-    }
     if ![8, 16].contains(&options.bits) {
         anyhow::bail!("--bits must be 8 or 16, but it is {}", options.bits);
     }
@@ -278,13 +276,13 @@ where
     };
     let options = options;
 
-    let number_width = options
-        .world
-        .frames
-        .unwrap_or(0)
-        .to_string()
-        .chars()
-        .count();
+    // One frame is saved if there is no number. The painting still gets none, as in the preview.
+    let frames = match options.output {
+        Some(_) => options.world.frames.or(Some(1)),
+        None => options.world.frames,
+    };
+    let commit = Commit::find();
+    let number_width = frames.unwrap_or(0).to_string().chars().count();
 
     let (gpu, mut strategy) = if let Some(base_path) = options.output.clone() {
         let gpu = Gpu::new()?;
@@ -373,15 +371,14 @@ where
             strategy: &mut strategy,
             gpu: &gpu,
             options: Options {
-                world: World {
-                    frames: match (options.brainstorm, options.output.as_ref()) {
-                        (true, Some(_)) => Some(1),
-                        _ => options.world.frames,
-                    },
-                    ..world
-                },
+                world,
                 ..options.clone()
             },
+            frames: match (options.brainstorm, options.output.as_ref()) {
+                (true, Some(_)) => Some(1),
+                _ => frames,
+            },
+            commit: commit.as_ref(),
             rng: &mut rng,
             output_width,
             output_height,
@@ -399,7 +396,7 @@ where
             }
         } else if options.brainstorm
             && options.output.is_some()
-            && render_count + 1 < options.world.frames.unwrap_or(usize::MAX)
+            && render_count + 1 < frames.unwrap_or(usize::MAX)
         {
             if !seeds.next() {
                 anyhow::bail!("there is no seed after {}", current_seed);

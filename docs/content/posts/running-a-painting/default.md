@@ -115,7 +115,9 @@ cargo run --release -- --seed 7 --width 512 --height 650 --scale 1 --bits 8 \
   --frames_per_second 24 --delay 29 --output again
 ```
 
-The file also has the version of accent-paintr. If you run the painting with `cargo` in a git repository, `Commit` is the version of your code. It ends with `-dirty` if there were changes that you had not committed. No names of people or folders are stored.
+Only frame 0, which you can save from the preview, has no `Settings`, because exports start with frame 1.
+
+The file also has the version of accent-paintr. If you run the painting with `cargo` in a git repository, `Commit` is the version of your code. It ends with `-dirty` if there was code that you had not committed. No names of people or folders are stored.
 
 ### Making a Video
 

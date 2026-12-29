@@ -5,7 +5,7 @@ use crate::{
     canvas::*,
     gpu::*,
     preview::{self, Action},
-    settings,
+    settings::{self, Commit},
     window::PreviewWindow,
 };
 use palette::{
@@ -106,6 +106,9 @@ pub struct Renderer<'a, F> {
     pub strategy: &'a mut RenderStrategy<F>,
     pub gpu: &'a Gpu,
     pub options: Options,
+    /// How many frames to render after the delay. The options say what the painting knows.
+    pub frames: Option<usize>,
+    pub commit: Option<&'a Commit>,
     pub rng: &'a mut ChaCha20Rng,
     pub output_width: u32,
     pub output_height: u32,
@@ -122,7 +125,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
 
         let mut next_frame = None;
         let mut shown: Option<(usize, Canvas)> = None;
-        let end_frame = self.options.world.frames.map(|f| f + self.options.delay);
+        let end_frame = self.frames.map(|f| f + self.options.delay);
         for frame in std::iter::successors(Some(0), move |last| {
             if let Some(end_frame) = end_frame {
                 if *last < end_frame {
@@ -296,7 +299,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         // Some programs take files with 16 bits as linear light if they do not say what they hold.
         encoder.set_source_srgb(SrgbRenderingIntent::Perceptual);
         encoder.set_pixel_dims(self.options.dpi.map(pixel_dimensions));
-        for (name, text) in settings::describe(&self.options, frame, settings::commit()) {
+        for (name, text) in settings::describe(&self.options, frame, self.commit) {
             encoder.add_text_chunk(name.to_string(), text)?;
         }
         let mut writer = encoder.write_header()?;
