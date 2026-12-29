@@ -1,0 +1,89 @@
+// The opening of the home page: what the project is, beside a picture.
+
+@use 'variables' as *;
+
+.home-hero {
+    display: grid;
+    gap: 32px;
+    margin-bottom: clamp(56px, 8vw, 96px);
+
+    h1 {
+        font-size: clamp(38px, 6.4vw, 64px);
+        line-height: 1.02;
+        letter-spacing: -0.03em;
+    }
+}
+
+.home-hero-lead {
+    max-width: 30em;
+    margin-top: 20px;
+    color: var(--secondary);
+    font-size: clamp(18px, 2.2vw, 21px);
+    line-height: 1.5;
+    text-wrap: pretty;
+}
+
+.home-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 28px;
+
+    a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 48px;
+        padding: 0 20px;
+        font-size: 17px;
+        font-weight: 600;
+        border: 1px solid var(--tertiary);
+        border-radius: var(--radius);
+
+        &:hover {
+            border-color: var(--primary);
+        }
+
+        &:first-child {
+            color: var(--theme);
+            background: var(--primary);
+            border-color: var(--primary);
+
+            &:hover {
+                background: var(--accent);
+                border-color: var(--accent);
+            }
+        }
+    }
+}
+
+.home-hero-picture {
+    img {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1;
+        object-fit: cover;
+        border-radius: 4px;
+    }
+
+    figcaption {
+        margin-top: 10px;
+        color: var(--secondary);
+        font-size: 15px;
+    }
+}
+
+.home-body {
+    max-width: var(--main-width);
+}
+
+@media screen and (min-width: $breakpoint-md) {
+    .home-hero {
+        grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+        align-items: center;
+        gap: clamp(32px, 5vw, 64px);
+    }
+
+    .home-hero-picture img {
+        aspect-ratio: 4 / 5;
+    }
+}

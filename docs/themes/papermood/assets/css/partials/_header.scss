@@ -1,36 +1,35 @@
 // Site header: logo, theme toggle, language switch, menu.
 
+.header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: var(--theme);
+    border-bottom: 1px solid var(--border);
+}
+
 .header-nav {
     display: flex;
     flex-wrap: wrap;
-    justify-content: space-between;
+    align-items: center;
     max-width: calc(var(--nav-width) + var(--gap) * 2);
+    min-height: var(--header-height);
     margin: auto;
-    line-height: var(--header-height);
     padding: 0 var(--gap);
-    column-gap: var(--gap);
-
-    a {
-        display: block;
-    }
-}
-
-.logo,
-.menu {
-    display: flex;
+    column-gap: 12px;
 }
 
 .logo {
-    align-items: center;
-    column-gap: 0.55rem;
-    flex-wrap: wrap;
+    margin-inline-end: auto;
 
     a {
-        font-size: 24px;
-        font-weight: 700;
         display: flex;
         align-items: center;
         column-gap: 0.55rem;
+        min-height: 44px;
+        font-size: 19px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
 
         img,
         svg {
@@ -41,9 +40,17 @@
 }
 
 .theme-toggle {
-    padding: 0 0.4rem;
+    width: 44px;
+    height: 44px;
+    margin-inline-end: -13px;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    color: var(--secondary);
+
+    &:hover {
+        color: var(--primary);
+    }
 }
 
 [data-theme="dark"] .moon {
@@ -98,23 +105,27 @@
 }
 
 .menu {
+    display: flex;
     list-style: none;
-    word-break: keep-all;
     overflow-x: auto;
     white-space: nowrap;
-    column-gap: var(--gap);
 
     a {
-        font-size: 16px;
         display: flex;
         align-items: center;
         column-gap: 4px;
+        min-height: 44px;
+        padding: 0 12px;
+        font-size: 16px;
+        color: var(--secondary);
+
+        &:hover {
+            color: var(--primary);
+        }
     }
 
     .active {
-        font-weight: 500;
-        text-decoration: underline;
-        text-underline-offset: 0.3rem;
-        text-decoration-thickness: 2px;
+        font-weight: 600;
+        color: var(--primary);
     }
 }

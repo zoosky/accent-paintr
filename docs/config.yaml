@@ -28,22 +28,27 @@ site:
       show_backlinks: true  # "Pages linking here" from [[wiki links]]
       posts_prefix: /posts  # scope the home feed and archives to one section
       home_limit: 0         # the home page lists the chapters itself
+      hide_list_meta: true  # the chapters all have the same author and date
       home_info:
-        title: "accent-paintr"
-        # The card body comes from content/home/default.md (and its
-        # translations). This plain-text string is the fallback for a
-        # home page without a body.
+        title: "A brush for generative fine illustrations"
         content: >-
-          A brush for generative fine illustrations.
+          Write a composition in Rust. accent-paintr paints it in a window or
+          saves it as images, for print and web.
+        image: /content-media/posts/gallery/gallery-downpour.png
+        image_alt: "Downpour: a dense tangle of black, white and colored paint on raw canvas."
+        image_caption: "Downpour, painted with accent-paintr"
+        buttons:
+          - name: Start painting
+            url: "#your-first-painting"
+          - name: See the gallery
+            url: /posts/gallery
       menu:
         - name: Docs
           url: /posts
-        - name: Archives
-          url: /archives
+        - name: Gallery
+          url: /posts/gallery
         - name: Search
           url: /search
-        - name: Tags
-          url: /tags
       social:
         - name: rss
           url: /feed.xml

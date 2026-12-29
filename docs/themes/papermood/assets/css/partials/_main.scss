@@ -1,15 +1,29 @@
 // Main column, page header, pagination, social icons, code copy button.
 
+@use 'variables' as *;
+
 .main {
     position: relative;
     min-height: calc(100vh - var(--header-height) - var(--footer-height));
-    max-width: calc(var(--main-width) + var(--gap) * 2);
+    max-width: calc(var(--nav-width) + var(--gap) * 2);
     margin: auto;
-    padding: var(--gap);
+    padding: clamp(32px, 5vw, 64px) var(--gap) clamp(64px, 8vw, 104px);
+}
+
+// Text keeps a readable width; only the home page opening uses all of it.
+.page-header,
+.post-entry,
+.archive-year,
+.searchbox,
+.terms-tags,
+.main > .page-footer,
+.main > .post-content {
+    max-width: var(--main-width);
 }
 
 .page-header h1 {
-    font-size: 40px;
+    font-size: clamp(34px, 5vw, 44px);
+    line-height: 1.1;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -53,24 +67,40 @@ code {
     direction: ltr;
 }
 
+// Holds a code block and its copy button, which stays put when the code scrolls.
+.code-frame,
 pre {
     position: relative;
 }
 
 .copy-code {
-    display: none;
+    opacity: 0;
     position: absolute;
-    top: 4px;
-    right: 4px;
-    color: rgba(255, 255, 255, 0.8);
-    background: rgba(78, 78, 78, 0.8);
-    border-radius: var(--radius);
-    padding: 0 5px;
-    font-size: 14px;
+    top: 8px;
+    right: 8px;
+    color: rgb(237, 239, 239);
+    background: rgb(62, 69, 72);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-family: $font-family;
+    font-size: 13px;
+    line-height: 20px;
     user-select: none;
 }
 
-pre:hover .copy-code,
+.code-frame:hover > .copy-code,
 .copy-code:focus-visible {
-    display: block;
+    opacity: 1;
+}
+
+// Touch screens have no hover: the button is always there, on a row of its own.
+@media (hover: none) {
+    .copy-code {
+        opacity: 1;
+        min-height: 32px;
+    }
+
+    .md-content .code-frame pre {
+        padding-top: 48px;
+    }
 }

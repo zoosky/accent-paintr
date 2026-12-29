@@ -12,10 +12,6 @@
         transform: scale(0.85);
     }
 
-    .first-entry {
-        min-height: 260px;
-    }
-
     .archive-month {
         flex-direction: column;
     }
@@ -24,29 +20,60 @@
         margin-top: 20px;
     }
 
-    .footer {
-        padding: calc((var(--footer-height) - var(--gap) - 10px) / 2) var(--gap);
+    body {
+        font-size: 17px;
     }
 
-    .post-title,
-    .page-header h1,
+    // Name, menu and theme button share one row down to 360px.
+    .header-nav {
+        column-gap: 0;
+    }
+
+    .logo a {
+        font-size: 18px;
+    }
+
+    .menu a {
+        padding: 0 7px;
+        font-size: 15px;
+    }
+
     .md-content h1 {
         font-size: 32px;
     }
+
+    // Code runs to the edges of the screen, so longer lines fit.
+    .md-content pre {
+        margin-inline: calc(var(--gap) * -1);
+        padding: 16px var(--gap);
+        border-radius: 0;
+        font-size: 13.5px;
+    }
 }
 
-@include below($breakpoint-lg) {
-    .list .top-link {
-        transform: translateY(-5rem);
+@include below(380px) {
+    .menu a {
+        padding: 0 5px;
+    }
+
+    .theme-toggle {
+        width: 40px;
+    }
+}
+
+@include below(350px) {
+    .menu {
+        order: 1;
+        width: 100%;
+        margin-inline-start: -5px;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .terms-tags a:active,
     .button:active,
-    .post-entry,
-    .post-entry:hover,
-    .post-entry:focus-within,
+    .post-entry h2,
+    .paginav a,
     .top-link,
     .acms-search-result,
     .acms-search-result:hover,

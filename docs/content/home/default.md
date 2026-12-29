@@ -5,14 +5,12 @@ menu:
   visible: false
 ---
 
-[accent-paintr](https://github.com/zoosky/accent-paintr) is a brush for generative fine illustrations. You write a composition in Rust, and accent-paintr paints it in a window or saves it as images, for print and web. Your compositions
+Compositions made with [accent-paintr](https://github.com/zoosky/accent-paintr)
 
 - are repeatable, because every random number comes from a seed
 - can be exported at any resolution without changing the picture
 - use precise, type-safe colors, thanks to [palette](https://docs.rs/palette/0.5.0/palette/)
 - are painted by your graphics card, with a different shader for each path if you like
-
-See the [gallery](/posts/gallery) for what it can do.
 
 ### What You Need
 

@@ -63,20 +63,37 @@
 {% set limit = pm.home_limit | default(10) %}
 
 {% if pm.home_info %}
-{#- The card text: the markdown body of the home page when it has one
-    (links work, and a `default.<lang>.md` translates the card), otherwise
-    the plain `home_info.content` string from the config. -#}
-<article class="first-entry home-info">
-    <header class="entry-header">
-        <h1>{{ pm.home_info.title | default(site.name) }}</h1>
-    </header>
-    <div class="entry-content md-content">
-        {% if page.content | trim %}{{ page.content | safe }}{% else %}<p>{{ pm.home_info.content }}</p>{% endif %}
+{#- The opening: title, lead, buttons and a picture from `home_info`. The
+    markdown body of the home page follows it. -#}
+{% set info = pm.home_info %}
+<section class="home-hero">
+    <div>
+        <h1>{{ info.title | default(site.name) }}</h1>
+        {% if info.content %}
+        <p class="home-hero-lead">{{ info.content }}</p>
+        {% endif %}
+        {% if info.buttons %}
+        <div class="home-hero-actions">
+            {% for b in info.buttons %}
+            <a href="{{ b.url if '://' in b.url or b.url is startingwith('#') else url(b.url) }}">{{ b.name }}</a>
+            {% endfor %}
+        </div>
+        {% endif %}
     </div>
-    <footer class="entry-footer">
-        {% include "partials/social-icons.html.jinja" %}
-    </footer>
-</article>
+    {% if info.image %}
+    <figure class="home-hero-picture">
+        <img src="{{ info.image if '://' in info.image else url(info.image) }}" alt="{{ info.image_alt | default('') }}">
+        {% if info.image_caption %}
+        <figcaption>{{ info.image_caption }}</figcaption>
+        {% endif %}
+    </figure>
+    {% endif %}
+</section>
+{% if page.content | trim %}
+<div class="home-body post-content md-content">
+    {{ page.content | safe }}
+</div>
+{% endif %}
 {% elif page.content | trim %}
 <div class="post-content md-content">
     {{ page.content | safe }}
@@ -93,7 +110,7 @@
 {% endif %}
 {% endfor %}
 
-{% if posts | length > limit %}
+{% if limit > 0 and posts | length > limit %}
 <footer class="page-footer">
     <nav class="pagination">
         <a class="next" href="{{ url(pm.all_posts_url | default(pm.posts_prefix | default('/archives'))) }}">{{ t(lang, 'all_posts') }}&nbsp;&raquo;</a>

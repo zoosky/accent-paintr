@@ -20,7 +20,7 @@
     {%- if (pm.show_author is not defined or pm.show_author) and p.author -%}
         {%- set parts = parts + ['<span>' ~ p.author ~ '</span>'] -%}
     {%- endif -%}
-    {{- parts | join('&nbsp;&middot;&nbsp;') | safe -}}
+    {{- parts | join('<span class="meta-sep">&middot;</span>') | safe -}}
 {%- endmacro -%}
 
 {%- macro entry(p, pm, lang, class="post-entry", heading="h2") -%}
@@ -47,9 +47,11 @@
         <p>{{ summary | truncate(200) }}</p>
     </div>
     {%- endif %}
+    {%- if not pm.hide_list_meta %}
     <footer class="entry-footer">
         {{ meta_line(p, pm, lang) }}
     </footer>
+    {%- endif %}
     <a class="entry-link" aria-label="{{ p.title }}" href="{{ p.url }}"></a>
 </article>
 {%- endmacro -%}

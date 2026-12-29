@@ -18,7 +18,8 @@ Layers of warped noise, cut into flat colors like water over sandbanks. A single
 ![Flowing bands of flat color, like water over sandbanks.](gallery-estuary.png)
 
 ```bash
-cargo run --release --example gallery_estuary -- --width 800 --height 1000 --seed 0 --frames 1 --output out
+cargo run --release --example gallery_estuary -- \
+  --width 800 --height 1000 --seed 0 --frames 1 --output out
 ```
 
 ### Anemone
@@ -28,7 +29,8 @@ cargo run --release --example gallery_estuary -- --width 800 --height 1000 --see
 ![Thousands of fine threads that spread out from a ring.](gallery-anemone.png)
 
 ```bash
-cargo run --release --example gallery_anemone -- --width 800 --height 1000 --seed 0 --frames 1 --output out
+cargo run --release --example gallery_anemone -- \
+  --width 800 --height 1000 --seed 0 --frames 1 --output out
 ```
 
 ### Strata
@@ -38,7 +40,8 @@ Islands of layered rock, with contour lines around them. [Source](https://github
 ![Layered islands surrounded by contour lines.](gallery-strata.png)
 
 ```bash
-cargo run --release --example gallery_strata -- --width 800 --height 1000 --seed 0 --frames 1 --output out
+cargo run --release --example gallery_strata -- \
+  --width 800 --height 1000 --seed 0 --frames 1 --output out
 ```
 
 ### Boulevard
@@ -48,7 +51,8 @@ A canvas divided again and again by black lines, in the style of Piet Mondrian. 
 ![Black lines on white, with a few red, blue and yellow fields.](gallery-boulevard.png)
 
 ```bash
-cargo run --release --example gallery_boulevard -- --width 800 --height 1000 --seed 0 --frames 1 --output out
+cargo run --release --example gallery_boulevard -- \
+  --width 800 --height 1000 --seed 0 --frames 1 --output out
 ```
 
 ### Two Faces
@@ -58,7 +62,8 @@ A portrait seen from the front and from the side at once, in the style of Pablo 
 ![A cubist portrait made of flat, angular planes.](gallery-two-faces.png)
 
 ```bash
-cargo run --release --example gallery_two_faces -- --width 800 --height 1000 --seed 0 --frames 1 --output out
+cargo run --release --example gallery_two_faces -- \
+  --width 800 --height 1000 --seed 0 --frames 1 --output out
 ```
 
 ### Squall
@@ -68,7 +73,8 @@ Fishing boats dissolve in mist and light, in the style of J. M. W. Turner's late
 ![Fishing boats in a stormy sea, almost lost in golden mist.](gallery-squall.png)
 
 ```bash
-cargo run --release --example gallery_squall -- --width 800 --height 1000 --seed 2 --frames 1 --output out
+cargo run --release --example gallery_squall -- \
+  --width 800 --height 1000 --seed 2 --frames 1 --output out
 ```
 
 ### Downpour
@@ -78,5 +84,6 @@ Paint poured and flung over raw canvas, in the style of Jackson Pollock's drip p
 ![A dense tangle of black, white and colored paint on raw canvas.](gallery-downpour.png)
 
 ```bash
-cargo run --release --example gallery_downpour -- --width 800 --height 1000 --seed 0 --frames 1 --output out
+cargo run --release --example gallery_downpour -- \
+  --width 800 --height 1000 --seed 0 --frames 1 --output out
 ```

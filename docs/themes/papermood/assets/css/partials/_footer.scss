@@ -4,15 +4,14 @@
 
 .footer,
 .top-link {
-    font-size: 12px;
+    font-size: 14px;
     color: var(--secondary);
 }
 
 .footer {
-    max-width: calc(var(--main-width) + var(--gap) * 2);
+    max-width: calc(var(--nav-width) + var(--gap) * 2);
     margin: auto;
-    padding: calc((var(--footer-height) - var(--gap)) / 2) var(--gap);
-    text-align: center;
+    padding: 32px var(--gap);
     line-height: 24px;
 
     span {
@@ -33,12 +32,13 @@
 
 .top-link {
     position: fixed;
-    bottom: 4rem;
-    right: 2rem;
+    bottom: 24px;
+    right: 24px;
     z-index: 99;
-    background: var(--tertiary);
-    width: 2.5rem;
-    height: 2.5rem;
+    background: var(--theme);
+    border: 1px solid var(--tertiary);
+    width: 44px;
+    height: 44px;
     padding: 10px;
     border-radius: 64px;
     transition: visibility .3s, opacity .3s cubic-bezier(0.4, 0, 1, 1);

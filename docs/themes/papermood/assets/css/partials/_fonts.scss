@@ -1,0 +1,10 @@
+// Instrument Sans, SIL Open Font License; see fonts/instrument-sans/OFL.txt.
+// The file holds the Latin letters. Others fall back to the system font.
+
+@font-face {
+    font-family: 'Instrument Sans';
+    font-weight: 400 700;
+    font-style: normal;
+    font-display: swap;
+    src: url('../fonts/instrument-sans/latin.woff2') format('woff2');
+}
