@@ -18,7 +18,7 @@ use palette::{
     Component,
     encoding::{TransferFn, srgb::Srgb},
 };
-use png::{BitDepth, ColorType, Encoder, PixelDimensions, Unit};
+use png::{BitDepth, ColorType, Encoder, PixelDimensions, SrgbRenderingIntent, Unit};
 use rand::rngs::StdRng;
 use rayon::prelude::*;
 use std::{
@@ -350,6 +350,8 @@ impl<'a, F1: Fn() -> Frame + 'a, F2: Fn(usize, u64) -> PathBuf> Renderer<'a, F1,
         let mut encoder = Encoder::new(&mut png, raw.width, raw.height);
         encoder.set_color(ColorType::Rgba);
         encoder.set_depth(depth);
+        // Some programs take files with 16 bits as linear light if they do not say what they hold.
+        encoder.set_source_srgb(SrgbRenderingIntent::Perceptual);
         encoder.set_pixel_dims(self.options.dpi.map(pixel_dimensions));
         let mut writer = encoder.write_header()?;
         writer.write_image_data(&pixels)?;

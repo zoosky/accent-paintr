@@ -157,6 +157,7 @@ fn read_16_bits(file: &Path) -> Vec<[u16; 4]> {
         reader.output_color_type(),
         (png::ColorType::Rgba, png::BitDepth::Sixteen)
     );
+    assert!(reader.info().srgb.is_some());
     let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
     reader.next_frame(&mut bytes).unwrap();
     let channel = |p: &[u8], i: usize| u16::from_be_bytes([p[2 * i], p[2 * i + 1]]);
