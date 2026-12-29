@@ -30,6 +30,7 @@ const WITH_SHADERS: &[&str] = &[
     "docs_shader_include",
     "gallery_estuary",
     "gallery_squall",
+    "gallery_vesper",
 ];
 
 /// Paintings with transparent colors. Programs for SVG files mix them in sRGB instead of linear light,
@@ -220,6 +221,7 @@ const GALLERY: &[(&str, u64)] = &[
     ("two_faces", 0),
     ("squall", 2),
     ("downpour", 0),
+    ("vesper", 6),
 ];
 
 /// Saves the first frame of an example, and returns the file.

@@ -1,7 +1,7 @@
 ---
 title: Gallery
 date: 2026-12-28
-lead: Seven illustrations, with the code that paints them.
+lead: Eight illustrations, with the code that paints them.
 tags: [docs, gallery]
 cover: gallery-downpour.png
 cover_alt: "A dense tangle of black, white and colored paint on raw canvas."
@@ -91,4 +91,15 @@ Paint poured and flung over raw canvas, in the style of Jackson Pollock's drip p
 ```bash
 cargo run --release --example gallery_downpour -- \
   --width 800 --height 1000 --seed 0 --frames 1 --output out
+```
+
+### Vesper
+
+Soft fields of color that float on a ground of sand, in the style of Mark Rothko's color field paintings. A fragment shader brushes them on in thin coats and leaves traces of pencil, and other seeds bring other colors and grounds. [Source](https://github.com/zoosky/accent-paintr/tree/main/examples/gallery_vesper)
+
+![Soft-edged fields of orange, yellow and dark plum on a sand-colored ground.](gallery-vesper.png)
+
+```bash
+cargo run --release --example gallery_vesper -- \
+  --width 800 --height 1000 --seed 6 --frames 1 --output out
 ```
