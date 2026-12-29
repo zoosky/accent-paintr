@@ -2,6 +2,7 @@
 
 use crate::{
     Result,
+    canvas::BlendMode,
     glsl::{self, Fragment},
     gradient::Gradient,
     picture::PlacedImage,
@@ -15,21 +16,22 @@ use itertools::Itertools;
 use lyon_path::Path;
 use palette::LinSrgba;
 use rand::random;
-use std::{collections::HashMap, rc::Rc};
+use std::{cell::OnceCell, collections::HashMap, ops::Range, rc::Rc};
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingResource, BindingType, BlendComponent, BlendFactor,
     BlendOperation, BlendState, Buffer, BufferBindingType, BufferDescriptor, BufferUsages, Color,
-    ColorTargetState, ColorWrites, Device, DeviceDescriptor, ErrorFilter, Extent3d, Features,
-    FilterMode, FragmentState, IndexFormat, Instance, InstanceDescriptor, LoadOp, MapMode,
-    MipmapFilterMode, MultisampleState, Operations, Origin3d, PipelineLayout,
-    PipelineLayoutDescriptor, PollType, Queue, RenderPassColorAttachment, RenderPassDescriptor,
-    RenderPipeline, RenderPipelineDescriptor, RequestAdapterOptions, SamplerBindingType,
-    SamplerDescriptor, ShaderModule, ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp,
-    Surface, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture,
-    TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureFormatFeatureFlags,
-    TextureSampleType, TextureUsages, TextureView, TextureViewDimension, VertexBufferLayout,
-    VertexState, VertexStepMode,
+    ColorTargetState, ColorWrites, CompareFunction, DepthStencilState, Device, DeviceDescriptor,
+    ErrorFilter, Extent3d, Features, FilterMode, FragmentState, IndexFormat, Instance,
+    InstanceDescriptor, LoadOp, MapMode, MipmapFilterMode, MultisampleState, Operations, Origin3d,
+    PipelineLayout, PipelineLayoutDescriptor, PollType, Queue, RenderPassColorAttachment,
+    RenderPassDepthStencilAttachment, RenderPassDescriptor, RenderPipeline,
+    RenderPipelineDescriptor, RequestAdapterOptions, SamplerBindingType, SamplerDescriptor,
+    ShaderModule, ShaderModuleDescriptor, ShaderSource, ShaderStages, StencilFaceState,
+    StencilOperation, StencilState, StoreOp, Surface, TexelCopyBufferInfo, TexelCopyBufferLayout,
+    TexelCopyTextureInfo, Texture, TextureAspect, TextureDescriptor, TextureDimension,
+    TextureFormat, TextureFormatFeatureFlags, TextureSampleType, TextureUsages, TextureView,
+    TextureViewDimension, VertexBufferLayout, VertexState, VertexStepMode,
     naga::ShaderStage,
     util::{BufferInitDescriptor, DeviceExt},
 };
@@ -54,10 +56,91 @@ const SAMPLES: u32 = 4;
 /// Memory for reading a picture. Large ones are read in parts.
 const READ_BYTES: u64 = 1 << 28;
 
+/// Has the number of clips that a sample is inside of.
+const CLIP_FORMAT: TextureFormat = TextureFormat::Stencil8;
+
+/// The new color, as it is in all shaders, is multiplied with its opacity. So is the one below.
+const fn mix(src_factor: BlendFactor, dst_factor: BlendFactor) -> BlendState {
+    BlendState {
+        color: BlendComponent {
+            src_factor,
+            dst_factor,
+            operation: BlendOperation::Add,
+        },
+        // More than 1 would be wrong, also for `Add`.
+        alpha: BlendComponent::OVER,
+    }
+}
+
+/// The steps to paint a path. The first list has one for each blend mode, in their order.
+const STEPS: [(BlendState, ColorWrites); 5] = [
+    (BlendState::PREMULTIPLIED_ALPHA_BLENDING, ColorWrites::ALL),
+    // `Multiply` has a second step, because only two factors are possible at once. This one is right
+    // where the paint below is opaque.
+    (
+        mix(BlendFactor::Dst, BlendFactor::OneMinusSrcAlpha),
+        ColorWrites::COLOR,
+    ),
+    (
+        mix(BlendFactor::One, BlendFactor::OneMinusSrc),
+        ColorWrites::ALL,
+    ),
+    (mix(BlendFactor::One, BlendFactor::One), ColorWrites::ALL),
+    // Adds the new color where there is no paint below.
+    (
+        mix(BlendFactor::OneMinusDstAlpha, BlendFactor::One),
+        ColorWrites::ALL,
+    ),
+];
+
+fn steps(blend: BlendMode) -> &'static [usize] {
+    match blend {
+        BlendMode::Normal => &[0],
+        BlendMode::Multiply => &[1, 4],
+        BlendMode::Screen => &[2],
+        BlendMode::Add => &[3],
+    }
+}
+
 /// A compiled fragment shader.
 pub struct Program {
-    pipeline: RenderPipeline,
+    /// For each of `STEPS`. Most paintings need only the first.
+    pipelines: [OnceCell<RenderPipeline>; STEPS.len()],
+    shader: ShaderModule,
+    layout: PipelineLayout,
     fragment: Fragment,
+}
+
+/// A shape that paint is limited to.
+pub struct Clip {
+    pub outer: Option<Rc<Clip>>,
+    /// How many clips there are, with this one and the outer ones.
+    pub level: u32,
+    pub shapes: Vec<Element>,
+}
+
+impl Clip {
+    /// The largest number in `CLIP_FORMAT`.
+    pub const MAX_LEVEL: u32 = 255;
+
+    /// Returns the outer clips and this one, from the outermost.
+    pub fn chain(clip: Option<&Rc<Self>>) -> Vec<Rc<Self>> {
+        let mut chain: Vec<_> =
+            std::iter::successors(clip.cloned(), |clip| clip.outer.clone()).collect();
+        chain.reverse();
+        chain
+    }
+}
+
+/// Returns how many clips at the start are the same.
+pub fn count_same<'a>(
+    a: impl IntoIterator<Item = &'a Rc<Clip>>,
+    b: impl IntoIterator<Item = &'a Rc<Clip>>,
+) -> usize {
+    a.into_iter()
+        .zip(b)
+        .take_while(|(a, b)| Rc::ptr_eq(a, b))
+        .count()
 }
 
 /// A shader which can be used to shade paths. See `ShaderProgram` for construction.
@@ -77,6 +160,8 @@ pub struct Element {
     pub raster_method: Method,
     pub shader: Shader,
     pub brush: Brush,
+    pub blend: BlendMode,
+    pub clip: Option<Rc<Clip>>,
 }
 
 /// What an element is painted with. The shader has the values for it.
@@ -156,6 +241,8 @@ pub struct Sheet {
     /// What the passes are painted on. If the paint is kept, each has its own, or else they share
     /// one.
     layers: Vec<Layer>,
+    /// The passes share it.
+    clips: TextureView,
     /// The mean of the passes.
     picture: Texture,
 }
@@ -186,6 +273,9 @@ pub struct Gpu {
     uniform_layout: BindGroupLayout,
     paint_layout: PipelineLayout,
     vertex_shader: ShaderModule,
+    /// For the shapes of clips.
+    enter: Option<RenderPipeline>,
+    leave: Option<RenderPipeline>,
     average_layout: BindGroupLayout,
     average: RenderPipeline,
     program: Option<Rc<Program>>,
@@ -194,14 +284,31 @@ pub struct Gpu {
     image: Option<Rc<Program>>,
 }
 
-/// Triangles with the same shader.
-struct Batch {
-    program: Rc<Program>,
-    uniforms: BindGroup,
-    image: Option<BindGroup>,
+struct Triangles {
     vertices: Buffer,
     indices: Buffer,
-    count: u32,
+    /// The indices of each element.
+    parts: Vec<Range<u32>>,
+}
+
+/// Elements with the same shader, blend mode and clip.
+struct Batch {
+    pipelines: Vec<RenderPipeline>,
+    uniforms: BindGroup,
+    image: Option<BindGroup>,
+    triangles: Triangles,
+    /// How many clips there are around it.
+    level: u32,
+}
+
+enum Step {
+    Paint(Batch),
+    /// Changes the number of clips for the samples in a shape that have this number.
+    Clip {
+        triangles: Rc<Triangles>,
+        level: u32,
+        enter: bool,
+    },
 }
 
 /// Waits for a result. There is no window or network behind it, so it does not take long.
@@ -383,6 +490,8 @@ impl Gpu {
             uniform_layout,
             paint_layout,
             vertex_shader,
+            enter: None,
+            leave: None,
             average_layout,
             average,
             program: None,
@@ -390,6 +499,8 @@ impl Gpu {
             image_layout,
             image: None,
         };
+        gpu.enter = Some(gpu.build_clip_pipeline(StencilOperation::IncrementClamp)?);
+        gpu.leave = Some(gpu.build_clip_pipeline(StencilOperation::DecrementClamp)?);
         gpu.program = Some(gpu.compile_glsl(FRAGMENT_SHADER)?);
         gpu.gradient = Some(gpu.compile_glsl(GRADIENT_SHADER)?);
         gpu.image = Some(gpu.compile_image_shader()?);
@@ -483,21 +594,99 @@ impl Gpu {
         let fragment = Fragment::new(source)?;
         // The graphics library does not say what is wrong with a shader.
         glsl::check(&fragment.glsl)?;
-        let pipeline = self.check(|| {
-            let shader = self.device.create_shader_module(ShaderModuleDescriptor {
+        let shader = self.check(|| {
+            self.device.create_shader_module(ShaderModuleDescriptor {
                 label: Some("shader"),
                 source: ShaderSource::Glsl {
                     shader: fragment.glsl.as_str().into(),
                     stage: ShaderStage::Fragment,
                     defines: &[],
                 },
-            });
-            self.build_pipeline(&shader, &self.paint_layout)
+            })
         })?;
-        Ok(Rc::new(Program { pipeline, fragment }))
+        self.build_program(shader, self.paint_layout.clone(), fragment)
     }
 
-    fn build_pipeline(&self, shader: &ShaderModule, layout: &PipelineLayout) -> RenderPipeline {
+    fn build_program(
+        &self,
+        shader: ShaderModule,
+        layout: PipelineLayout,
+        fragment: Fragment,
+    ) -> Result<Rc<Program>> {
+        let program = Program {
+            pipelines: Default::default(),
+            shader,
+            layout,
+            fragment,
+        };
+        // Shows errors in the shader now.
+        self.pipeline(&program, 0)?;
+        Ok(Rc::new(program))
+    }
+
+    /// Returns the pipeline for one of `STEPS`.
+    fn pipeline(&self, program: &Program, step: usize) -> Result<RenderPipeline> {
+        let known = &program.pipelines[step];
+        if let Some(pipeline) = known.get() {
+            return Ok(pipeline.clone());
+        }
+        let (blend, write_mask) = STEPS[step];
+        let pipeline = self.check(|| {
+            self.build_pipeline(
+                &program.shader,
+                "main",
+                &program.layout,
+                ColorTargetState {
+                    format: self.format,
+                    blend: Some(blend),
+                    write_mask,
+                },
+                StencilOperation::Keep,
+            )
+        })?;
+        Ok(known.get_or_init(|| pipeline).clone())
+    }
+
+    /// The shapes of a clip can overlap. Only the first one changes a sample, because it has another
+    /// number then.
+    fn build_clip_pipeline(&self, change: StencilOperation) -> Result<RenderPipeline> {
+        self.check(|| {
+            let layout = self
+                .device
+                .create_pipeline_layout(&PipelineLayoutDescriptor {
+                    label: Some("clip"),
+                    bind_group_layouts: &[Some(&self.uniform_layout)],
+                    immediate_size: 0,
+                });
+            self.build_pipeline(
+                &self.vertex_shader,
+                "nothing",
+                &layout,
+                ColorTargetState {
+                    format: self.format,
+                    blend: None,
+                    write_mask: ColorWrites::empty(),
+                },
+                change,
+            )
+        })
+    }
+
+    /// The pipeline paints samples that are inside of as many clips as the pass says.
+    fn build_pipeline(
+        &self,
+        shader: &ShaderModule,
+        entry_point: &str,
+        layout: &PipelineLayout,
+        target: ColorTargetState,
+        change: StencilOperation,
+    ) -> RenderPipeline {
+        let clips = StencilFaceState {
+            compare: CompareFunction::Equal,
+            fail_op: StencilOperation::Keep,
+            depth_fail_op: StencilOperation::Keep,
+            pass_op: change,
+        };
         self.device
             .create_render_pipeline(&RenderPipelineDescriptor {
                 label: Some("paint"),
@@ -513,20 +702,27 @@ impl Gpu {
                     })],
                 },
                 primitive: Default::default(),
-                depth_stencil: None,
+                depth_stencil: Some(DepthStencilState {
+                    format: CLIP_FORMAT,
+                    depth_write_enabled: None,
+                    depth_compare: None,
+                    stencil: StencilState {
+                        front: clips,
+                        back: clips,
+                        read_mask: 0xff,
+                        write_mask: 0xff,
+                    },
+                    bias: Default::default(),
+                }),
                 multisample: MultisampleState {
                     count: SAMPLES,
                     ..Default::default()
                 },
                 fragment: Some(FragmentState {
                     module: shader,
-                    entry_point: Some("main"),
+                    entry_point: Some(entry_point),
                     compilation_options: Default::default(),
-                    targets: &[Some(ColorTargetState {
-                        format: self.format,
-                        blend: Some(BlendState::ALPHA_BLENDING),
-                        write_mask: ColorWrites::ALL,
-                    })],
+                    targets: &[Some(target)],
                 }),
                 multiview_mask: None,
                 cache: None,
@@ -535,7 +731,7 @@ impl Gpu {
 
     fn compile_image_shader(&self) -> Result<Rc<Program>> {
         let fragment = Fragment::new(IMAGE_VALUES)?;
-        let pipeline = self.check(|| {
+        let (shader, layout) = self.check(|| {
             let shader = self
                 .device
                 .create_shader_module(wgpu::include_wgsl!("shaders/image.wgsl"));
@@ -550,9 +746,9 @@ impl Gpu {
                     ],
                     immediate_size: 0,
                 });
-            self.build_pipeline(&shader, &layout)
+            (shader, layout)
         })?;
-        Ok(Rc::new(Program { pipeline, fragment }))
+        self.build_program(shader, layout, fragment)
     }
 
     /// Returns a shader for an image, which still needs the values for its place. The versions of
@@ -700,7 +896,7 @@ impl Gpu {
                 limit
             );
         }
-        let texture = |samples, usage| {
+        let texture = |samples, format, usage| {
             self.device.create_texture(&TextureDescriptor {
                 label: Some("sheet"),
                 size: Extent3d {
@@ -711,8 +907,8 @@ impl Gpu {
                 mip_level_count: 1,
                 sample_count: samples,
                 dimension: TextureDimension::D2,
-                format: self.format,
-                usage: usage | TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+                format,
+                usage: usage | TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             })
@@ -720,8 +916,8 @@ impl Gpu {
         self.check(|| {
             let layers = (0..if keep_paint { passes.0.len() } else { 1 })
                 .map(|_| {
-                    let view =
-                        texture(SAMPLES, TextureUsages::empty()).create_view(&Default::default());
+                    let view = texture(SAMPLES, self.format, TextureUsages::TEXTURE_BINDING)
+                        .create_view(&Default::default());
                     let group = self.device.create_bind_group(&BindGroupDescriptor {
                         label: Some("samples"),
                         layout: &self.average_layout,
@@ -738,7 +934,13 @@ impl Gpu {
                 height,
                 passes,
                 layers,
-                picture: texture(1, TextureUsages::COPY_SRC),
+                clips: texture(SAMPLES, CLIP_FORMAT, TextureUsages::empty())
+                    .create_view(&Default::default()),
+                picture: texture(
+                    1,
+                    self.format,
+                    TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
+                ),
             }
         })
     }
@@ -753,12 +955,7 @@ impl Gpu {
         clear: bool,
     ) -> Result<()> {
         let output = [output.0 as f32, output.1 as f32];
-        let batches: Vec<_> = elements
-            .iter()
-            .chunk_by(|e| e.shader.id)
-            .into_iter()
-            .map(|(_, elements)| self.build_batch(output, elements))
-            .collect::<Result<_>>()?;
+        let steps = self.build_steps(output, elements)?;
 
         let passes = sheet.passes.0;
         let part = 1. / passes.len() as f64;
@@ -773,18 +970,54 @@ impl Gpu {
                 let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                     label: Some("paint"),
                     color_attachments: &[attachment(&layer.view, transparent)],
+                    depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                        view: &sheet.clips,
+                        depth_ops: None,
+                        stencil_ops: Some(Operations {
+                            load: LoadOp::Clear(0),
+                            store: StoreOp::Discard,
+                        }),
+                    }),
                     ..Default::default()
                 });
                 pass.set_bind_group(0, &view, &[]);
-                for batch in batches.iter().flatten() {
-                    pass.set_pipeline(&batch.program.pipeline);
-                    pass.set_bind_group(1, &batch.uniforms, &[]);
-                    if let Some(image) = &batch.image {
-                        pass.set_bind_group(2, image, &[]);
+                for step in &steps {
+                    let triangles = match step {
+                        Step::Paint(batch) => &batch.triangles,
+                        Step::Clip { triangles, .. } => triangles,
+                    };
+                    pass.set_vertex_buffer(0, triangles.vertices.slice(..));
+                    pass.set_index_buffer(triangles.indices.slice(..), IndexFormat::Uint32);
+                    let all = 0..triangles.parts.last().map_or(0, |part| part.end);
+                    match step {
+                        Step::Clip { level, enter, .. } => {
+                            let pipeline = if *enter { &self.enter } else { &self.leave };
+                            pass.set_pipeline(
+                                pipeline.as_ref().expect("it is set in the constructor"),
+                            );
+                            pass.set_stencil_reference(*level);
+                            pass.draw_indexed(all, 0, 0..1);
+                        }
+                        Step::Paint(batch) => {
+                            pass.set_stencil_reference(batch.level);
+                            pass.set_bind_group(1, &batch.uniforms, &[]);
+                            if let Some(image) = &batch.image {
+                                pass.set_bind_group(2, image, &[]);
+                            }
+                            if let [pipeline] = &batch.pipelines[..] {
+                                pass.set_pipeline(pipeline);
+                                pass.draw_indexed(all, 0, 0..1);
+                                continue;
+                            }
+                            // Each element needs all steps before the next one.
+                            for part in &triangles.parts {
+                                for pipeline in &batch.pipelines {
+                                    pass.set_pipeline(pipeline);
+                                    pass.draw_indexed(part.clone(), 0, 0..1);
+                                }
+                            }
+                        }
                     }
-                    pass.set_vertex_buffer(0, batch.vertices.slice(..));
-                    pass.set_index_buffer(batch.indices.slice(..), IndexFormat::Uint32);
-                    pass.draw_indexed(0..batch.count, 0, 0..1);
                 }
                 drop(pass);
 
@@ -811,26 +1044,52 @@ impl Gpu {
         Ok(())
     }
 
-    /// Returns nothing if there is nothing to paint.
-    fn build_batch<'a>(
-        &self,
-        output: [f32; 2],
-        elements: impl Iterator<Item = &'a Element>,
-    ) -> Result<Option<Batch>> {
-        let mut shader = None;
-        let mut vertices: Vec<GpuVertex> = vec![];
-        let mut indices: Vec<u32> = vec![];
-        for element in elements {
-            shader.get_or_insert(&element.shader);
-            let start = vertices.len() as u32;
-            let (new_vertices, new_indices) =
-                raster_path(&element.path, element.raster_method, element.color)?;
-            vertices.extend(new_vertices);
-            indices.extend(new_indices.into_iter().map(|i| i + start));
+    fn build_steps(&self, output: [f32; 2], elements: &[Element]) -> Result<Vec<Step>> {
+        let mut steps = vec![];
+        // The clips around the current element, with their triangles.
+        let mut open: Vec<(Rc<Clip>, Option<Rc<Triangles>>)> = vec![];
+        let batches = elements
+            .iter()
+            .chunk_by(|e| (e.shader.id, e.blend, e.clip.as_ref().map(Rc::as_ptr)));
+        for (_, batch) in &batches {
+            let batch: Vec<_> = batch.collect();
+            let clips = Clip::chain(batch[0].clip.as_ref());
+            let same = count_same(open.iter().map(|(clip, _)| clip), &clips);
+            for (clip, triangles) in open.drain(same..).rev() {
+                steps.extend(triangles.map(|triangles| Step::Clip {
+                    triangles,
+                    level: clip.level,
+                    enter: false,
+                }));
+            }
+            for clip in &clips[same..] {
+                let triangles = self.build_triangles(&clip.shapes)?.map(Rc::new);
+                steps.extend(triangles.clone().map(|triangles| Step::Clip {
+                    triangles,
+                    level: clip.level - 1,
+                    enter: true,
+                }));
+                open.push((clip.clone(), triangles));
+            }
+            // Nothing is inside of a clip without a shape.
+            if open.iter().all(|(_, triangles)| triangles.is_some()) {
+                steps.extend(self.build_batch(output, &batch)?.map(Step::Paint));
+            }
         }
-        let Some(shader) = shader.filter(|_| !indices.is_empty()) else {
+        Ok(steps)
+    }
+
+    /// Returns nothing if there is nothing to paint.
+    fn build_batch(&self, output: [f32; 2], elements: &[&Element]) -> Result<Option<Batch>> {
+        let Some(triangles) = self.build_triangles(elements.iter().copied())? else {
             return Ok(None);
         };
+        let Element {
+            shader,
+            blend,
+            clip,
+            ..
+        } = elements[0];
 
         // TODO: reconcile conflicts between user uniforms and the defaults
         let mut values = shader.uniforms.as_ref().clone();
@@ -845,10 +1104,46 @@ impl Gpu {
             );
         }
         let uniforms = shader.program.fragment.encode(&values)?;
-        let (vertices, count) = (bytemuck::cast_slice(&vertices), indices.len() as u32);
-        let indices = bytemuck::cast_slice(&indices);
+        let pipelines = steps(*blend)
+            .iter()
+            .map(|step| self.pipeline(&shader.program, *step))
+            .collect::<Result<_>>()?;
+        let uniforms = self.check(|| self.uniform_group(&uniforms))?;
+        Ok(Some(Batch {
+            pipelines,
+            uniforms,
+            image: shader.image.clone(),
+            triangles,
+            level: clip.as_ref().map_or(0, |clip| clip.level),
+        }))
+    }
+
+    /// Returns nothing if there are none.
+    fn build_triangles<'a>(
+        &self,
+        elements: impl IntoIterator<Item = &'a Element>,
+    ) -> Result<Option<Triangles>> {
+        let mut vertices: Vec<GpuVertex> = vec![];
+        let mut indices: Vec<u32> = vec![];
+        let mut parts = vec![];
+        for element in elements {
+            let start = vertices.len() as u32;
+            let first = indices.len() as u32;
+            let (new_vertices, new_indices) =
+                raster_path(&element.path, element.raster_method, element.color)?;
+            vertices.extend(new_vertices);
+            indices.extend(new_indices.into_iter().map(|i| i + start));
+            parts.push(first..indices.len() as u32);
+        }
+        if indices.is_empty() {
+            return Ok(None);
+        }
+        let (vertices, indices) = (
+            bytemuck::cast_slice(&vertices),
+            bytemuck::cast_slice(&indices),
+        );
         let limit = self.device.limits().max_buffer_size;
-        if vertices.len().max(indices.len()) as u64 > limit {
+        if <[u8]>::len(vertices).max(<[u8]>::len(indices)) as u64 > limit {
             bail!(
                 "the painting has more shapes in a row with the same shader than the graphics card can paint at once"
             );
@@ -865,13 +1160,10 @@ impl Gpu {
                 self.queue.write_buffer(&buffer, 0, contents);
                 buffer
             };
-            Some(Batch {
-                program: shader.program.clone(),
-                uniforms: self.uniform_group(&uniforms),
-                image: shader.image.clone(),
+            Some(Triangles {
                 vertices: buffer(vertices, BufferUsages::VERTEX),
                 indices: buffer(indices, BufferUsages::INDEX),
-                count,
+                parts,
             })
         })
     }

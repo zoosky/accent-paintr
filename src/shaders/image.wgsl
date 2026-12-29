@@ -57,8 +57,5 @@ fn main(@location(0) v_position: vec2f, @location(1) v_color: vec4f) -> Paint {
     } else {
         color = textureSampleGrad(image, shrinking_sampler, middle, vec2f(step.x, 0.), vec2f(0., step.y));
     }
-    if color.a <= 0. {
-        return Paint(vec4f(0.), samples);
-    }
-    return Paint(vec4f(color.rgb / color.a, color.a), samples);
+    return Paint(color, samples);
 }

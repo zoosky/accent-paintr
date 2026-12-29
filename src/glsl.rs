@@ -190,6 +190,9 @@ pub struct Fragment {
     /// The start values of global variables, for `main`. They may need uniforms, which have no
     /// values before.
     starts: String,
+    /// Lines for the end of `main`. The colors of the shader are not multiplied with their opacity, but
+    /// blending needs that.
+    ends: String,
     /// How many macros there are for conditions.
     conditions: usize,
 }
@@ -219,6 +222,7 @@ impl Fragment {
             glsl: String::new(),
             uniforms: vec![],
             starts: String::new(),
+            ends: String::new(),
             conditions: 0,
         };
         let mut has_output = false;
@@ -247,7 +251,9 @@ impl Fragment {
                     if let Some(condition) = condition
                         && (fragment.uniforms.iter())
                             .any(|uniform| uniform.condition.as_ref() == Some(&condition))
-                            | fragment.starts.contains(&format!("{}\n", condition))
+                            | [&fragment.starts, &fragment.ends]
+                                .iter()
+                                .any(|lines| lines.contains(&format!("{}\n", condition)))
                     {
                         fragment.glsl += &format!("\n#define {}\n", condition);
                     }
@@ -358,6 +364,8 @@ impl Fragment {
                         );
                     }
                     write!(new, "layout(location = 0) out vec4 {}; ", name)?;
+                    let line = format!("{}.rgb *= {}.a;\n", name, name);
+                    self.ends += &with_condition(condition, &line);
                 }
             }
         }
@@ -456,8 +464,8 @@ impl Fragment {
             );
         }
         self.glsl += &format!(
-            "\nvoid main() {{\n{}{}_paintr_main();\n}}\n",
-            copies, self.starts
+            "\nvoid main() {{\n{}{}_paintr_main();\n{}}}\n",
+            copies, self.starts, self.ends
         );
     }
 
@@ -730,6 +738,7 @@ mod test {
                 "a = _paintr_1.x;",
                 "b = _paintr_2.x;",
                 "_paintr_main();",
+                "frag.rgb *= frag.a;",
                 "}",
             ]
         );
@@ -836,6 +845,20 @@ mod test {
         assert_eq!(
             shader.glsl.lines().nth(3),
             Some("layout(location = 0) out vec4 frag; ")
+        );
+    }
+
+    #[test]
+    fn outputs_can_have_conditions() {
+        let shader = "#define A\n#ifdef A\nout vec4 one;\n#else\nout vec4 two;\n#endif\n\
+                      void main() {\n#ifdef A\none = vec4(1.);\n#else\ntwo = vec4(1.);\n#endif\n}\n";
+        let shader = Fragment::new(shader).unwrap();
+        check(&shader.glsl).unwrap();
+        assert!(shader.glsl.contains("#define _PAINTR_1\n"));
+        assert!(
+            shader
+                .glsl
+                .contains("#ifdef _PAINTR_1\none.rgb *= one.a;\n#endif")
         );
     }
 

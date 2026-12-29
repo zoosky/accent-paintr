@@ -2,7 +2,7 @@
 
 use crate::{
     Angle, Element, Gradient, Method, P2, PlacedImage, Result, V2,
-    gpu::{Brush, Shader},
+    gpu::{Brush, Clip, Shader},
     paint::Paint,
     raster::Line,
     transforms::Rotate,
@@ -36,6 +36,21 @@ pub enum LineCorners {
     Cut,
 }
 
+/// How new paint is mixed with the paint below. Colors are mixed as light, with values from 0 to 1.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
+pub enum BlendMode {
+    /// The new paint covers what is below.
+    #[default]
+    Normal,
+    /// Darker, like colored glass. White changes nothing.
+    Multiply,
+    /// Lighter, like the light of two projectors. Black changes nothing, and nothing gets lighter
+    /// than white.
+    Screen,
+    /// The sum of both. Bright colors become white quickly.
+    Add,
+}
+
 /// A painting surface.
 pub struct Canvas {
     path: WithSvg<BuilderImpl>,
@@ -49,6 +64,9 @@ pub struct Canvas {
     stroke_width: f32,
     line_ends: LineEnds,
     line_corners: LineCorners,
+    blend: BlendMode,
+    /// The shape that paint is limited to.
+    clip: Option<Rc<Clip>>,
     /// Whether parts of the current path that lie on top of each other are filled, instead of being
     /// holes.
     joins_overlaps: bool,
@@ -73,6 +91,8 @@ impl Canvas {
             stroke_width: scale,
             line_ends: LineEnds::default(),
             line_corners: LineCorners::default(),
+            blend: BlendMode::default(),
+            clip: None,
             joins_overlaps: false,
             elements: vec![],
             path_problem: None,
@@ -143,6 +163,45 @@ impl Canvas {
             return;
         }
         self.brush = Some((Brush::Image(image.clone()), image.shader(self.scale)));
+    }
+
+    /// Sets how the next paths are mixed with the paint below.
+    pub fn set_blend_mode(&mut self, blend: BlendMode) {
+        self.blend = blend;
+    }
+
+    /// Shows only what is inside of the shape, for everything that the function paints.
+    ///
+    /// The shape can be a path, which is filled, or anything that can be painted, such as `Stroked`
+    /// lines. Its colors do not matter. Inside of another `clip`, only the part in both shapes is
+    /// shown.
+    pub fn clip(&mut self, shape: impl Paint, paint: impl FnOnce(&mut Self)) {
+        let outer = self.clip.take();
+        let start = self.elements.len();
+        self.clear_path();
+        shape.paint(self);
+        if self.started || self.path_problem.is_some() {
+            self.fill();
+        }
+        let shapes = self.elements.split_off(start);
+        self.clip = outer.clone();
+
+        let level = outer.as_ref().map_or(0, |clip| clip.level) + 1;
+        let problem = if shapes.iter().any(|shape| shape.clip.is_some()) {
+            "the shape of a clip cannot use clip itself"
+        } else if level > Clip::MAX_LEVEL {
+            "there are too many clips inside of each other"
+        } else {
+            self.clip = Some(Rc::new(Clip {
+                outer: outer.clone(),
+                level,
+                shapes,
+            }));
+            paint(self);
+            self.clip = outer;
+            return;
+        };
+        self.problem.get_or_insert(problem.to_string());
     }
 
     /// Starts a new path at the given point. An unfinished path is dropped. A path without `move_to`
@@ -317,6 +376,8 @@ impl Canvas {
             color: self.color,
             shader,
             brush,
+            blend: self.blend,
+            clip: self.clip.clone(),
             raster_method,
         });
     }

@@ -2,8 +2,8 @@
 
 use crate::{
     Gpu, Gradient, Image, P2, PaperSize, PlacedImage, Result, World,
-    canvas::{LineCorners, LineEnds},
-    gpu::{Brush, Element},
+    canvas::{BlendMode, LineCorners, LineEnds},
+    gpu::{Brush, Clip, Element, count_same},
     gradient::Shape,
     raster::Method,
     render::encode_pixel,
@@ -36,6 +36,11 @@ pub struct Svg {
     places: usize,
     /// The last image and its place.
     place: Option<PlacedImage>,
+    /// The clips around the last path, with the attributes that use them, and how many there are.
+    clips: Vec<(Rc<Clip>, String)>,
+    clip_count: usize,
+    /// Whether a group with the last clip is open.
+    in_group: bool,
     /// The most bytes of paths. With `--keep-paint`, a preview could collect them for hours.
     limit: usize,
     /// Whether there were more paths than that.
@@ -70,6 +75,9 @@ impl Svg {
             images: vec![],
             places: 0,
             place: None,
+            clips: vec![],
+            clip_count: 0,
+            in_group: false,
             limit: 1_000_000_000,
             is_full: false,
             warned: false,
@@ -83,6 +91,9 @@ impl Svg {
         self.images.clear();
         self.places = 0;
         self.place = None;
+        self.clips.clear();
+        self.clip_count = 0;
+        self.in_group = false;
         self.is_full = false;
     }
 
@@ -97,24 +108,111 @@ impl Svg {
                 );
                 self.warned = true;
             }
+            if self.is_full {
+                return Ok(());
+            }
+            self.enter_clip(element.clip.as_ref());
             match &element.brush {
                 Brush::Gradient(gradient) => {
                     self.add_gradient(gradient);
                     let paint = format!("url(#gradient-{})", self.gradients);
-                    self.add_path(&element.path, &paint, 1., element.raster_method);
+                    self.add_element(element, &paint, 1.);
                 }
                 Brush::Image(image) => {
                     self.add_image(image)?;
                     let paint = format!("url(#place-{})", self.places);
-                    self.add_path(&element.path, &paint, 1., element.raster_method);
+                    self.add_element(element, &paint, 1.);
                 }
                 Brush::Color => {
                     let (paint, alpha) = encode(element.color);
-                    self.add_path(&element.path, &paint, alpha, element.raster_method);
+                    self.add_element(element, &paint, alpha);
                 }
             }
         }
+        self.enter_clip(None);
         Ok(())
+    }
+
+    /// Adds the clips around the next path, if they are not the same as before.
+    fn enter_clip(&mut self, clip: Option<&Rc<Clip>>) {
+        let clips = Clip::chain(clip);
+        let same = count_same(self.clips.iter().map(|(clip, _)| clip), &clips);
+        if same == self.clips.len() && same == clips.len() {
+            return;
+        }
+        self.leave_group();
+        self.clips.truncate(same);
+        for clip in &clips[same..] {
+            self.clip_count += 1;
+            let outer = self.clips.last().map(|(_, look)| look.clone());
+            let outer = outer.unwrap_or_default();
+            // Programs that cut or print paths can use a `clipPath`, but it cannot have lines.
+            let is_filled = |e: &Element| matches!(e.raster_method, Method::Fill(_));
+            let look = if clip.shapes.iter().all(is_filled) && !outer.contains("mask") {
+                let _ = writeln!(
+                    self.paths,
+                    "<clipPath id=\"clip-{}\"{}>",
+                    self.clip_count, outer
+                );
+                for shape in &clip.shapes {
+                    let rule = match shape.raster_method {
+                        Method::Fill(FillRule::EvenOdd) => "evenodd",
+                        _ => "nonzero",
+                    };
+                    let look = format!("clip-rule=\"{}\"", rule);
+                    self.write_path(&look, &shape.path);
+                }
+                self.paths += "</clipPath>\n";
+                format!(" clip-path=\"url(#clip-{})\"", self.clip_count)
+            } else {
+                let _ = writeln!(
+                    self.paths,
+                    "<mask id=\"clip-{}\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" \
+                     width=\"{}\" height=\"{}\"><g{}>",
+                    self.clip_count,
+                    round(self.view.0, self.digits),
+                    round(self.view.1, self.digits),
+                    outer
+                );
+                for shape in &clip.shapes {
+                    self.add_path(&shape.path, "#fff", 1., shape.raster_method, "");
+                }
+                self.paths += "</g></mask>\n";
+                format!(" mask=\"url(#clip-{})\"", self.clip_count)
+            };
+            self.clips.push((clip.clone(), look));
+        }
+    }
+
+    fn leave_group(&mut self) {
+        if std::mem::take(&mut self.in_group) {
+            self.paths += "</g>\n";
+        }
+    }
+
+    fn add_element(&mut self, element: &Element, paint: &str, alpha: f32) {
+        let clip = self.clips.last().map(|(_, look)| look.clone());
+        let mut look = String::new();
+        let mode = match element.blend {
+            BlendMode::Normal => None,
+            BlendMode::Multiply => Some("multiply"),
+            BlendMode::Screen => Some("screen"),
+            BlendMode::Add => Some("plus-lighter"),
+        };
+        match (mode, clip) {
+            // In a group, a path would not be mixed with the paint below the group.
+            (Some(mode), clip) => {
+                self.leave_group();
+                look = clip.unwrap_or_default();
+                let _ = write!(look, " style=\"mix-blend-mode:{}\"", mode);
+            }
+            (None, Some(clip)) if !self.in_group => {
+                let _ = writeln!(self.paths, "<g{}>", clip);
+                self.in_group = true;
+            }
+            _ => {}
+        }
+        self.add_path(&element.path, paint, alpha, element.raster_method, &look);
     }
 
     /// Adds an image at its place. Each image is stored once.
@@ -216,15 +314,13 @@ impl Svg {
         );
     }
 
-    fn add_path(&mut self, path: &Path, paint: &str, alpha: f32, method: Method) {
-        if self.is_full {
-            return;
-        }
+    /// The look has more attributes, with a space before each.
+    fn add_path(&mut self, path: &Path, paint: &str, alpha: f32, method: Method, more: &str) {
         let opacity = |name: &str| match alpha {
             1. => String::new(),
             _ => format!(" {}-opacity=\"{}\"", name, round(alpha.into(), 5)),
         };
-        let look = match method {
+        let mut look = match method {
             Method::Fill(rule) => format!(
                 "fill=\"{}\"{}{}",
                 paint,
@@ -251,6 +347,14 @@ impl Svg {
                 opacity("stroke")
             ),
         };
+        look += more;
+        self.write_path(&look, path);
+    }
+
+    fn write_path(&mut self, look: &str, path: &Path) {
+        if self.is_full {
+            return;
+        }
         let _ = writeln!(self.paths, "<path {} d=\"{}\"/>", look, self.outline(path));
         if self.paths.len() > self.limit {
             self.is_full = true;
@@ -391,12 +495,13 @@ mod test {
                 ends: LineEnds::Flat,
                 corners: LineCorners::Pointed,
             }),
+            "",
         );
         let look = "fill=\"none\" stroke=\"#ff00bc\" stroke-width=\"1.5\" stroke-opacity=\"0.25\"";
         assert!(svg.paths.contains(look), "{}", svg.paths);
         svg.clear();
         let (paint, alpha) = encode(LinSrgba::new(f32::NAN, 9., -1., 2.));
-        svg.add_path(&path, &paint, alpha, Method::Fill(FillRule::EvenOdd));
+        svg.add_path(&path, &paint, alpha, Method::Fill(FillRule::EvenOdd), "");
         assert!(
             svg.paths.starts_with("<path fill=\"#00ff00\" d="),
             "{}",
@@ -430,10 +535,10 @@ mod test {
         let path = path.build();
         let mut svg = svg("--width 10");
         svg.limit = 100;
-        svg.add_path(&path, "#ffffff", 1., Method::Fill(FillRule::EvenOdd));
+        svg.add_path(&path, "#ffffff", 1., Method::Fill(FillRule::EvenOdd), "");
         assert!(svg.file(&[]).is_ok());
         for _ in 0..5 {
-            svg.add_path(&path, "#ffffff", 1., Method::Fill(FillRule::EvenOdd));
+            svg.add_path(&path, "#ffffff", 1., Method::Fill(FillRule::EvenOdd), "");
         }
         assert!(svg.file(&[]).is_err());
         assert!(svg.paths.is_empty());

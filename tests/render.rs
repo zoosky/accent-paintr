@@ -109,6 +109,21 @@ const PAINTINGS: &[Painting] = &[
         ],
     },
     Painting {
+        example: "docs_clipping",
+        directory: ".",
+        points: &[
+            // A stripe, next to the circle in the same row, and between two stripes.
+            ((256, 192), [39, 63, 124]),
+            ((90, 192), WHITE),
+            ((256, 60), WHITE),
+            // Cyan, magenta, yellow, and all three.
+            ((150, 440), [0, 203, 243]),
+            ((360, 440), [243, 63, 170]),
+            ((256, 600), [255, 231, 0]),
+            ((256, 500), [0, 41, 0]),
+        ],
+    },
+    Painting {
         example: "docs_image",
         directory: ".",
         points: &[

@@ -2,7 +2,7 @@
 title: "Clipping and blend modes"
 uid: 01a2bf4e-23da-7180-a86d-f0b7e8209df3
 alias: f017
-state: "proposed"
+state: "done"
 priority: "low"
 complexity: "high"
 epic: "e005"
@@ -11,12 +11,12 @@ lead: "Paint inside a shape, and mix colors in other ways."
 dependencies: []
 acceptance:
   - text: "Paint outside the clip path does not appear"
-    done: false
+    done: true
   - text: "Each blend mode has a test with known colors"
-    done: false
+    done: true
   - text: "Edges of the clip path are smooth"
-    done: false
-file_refs: ["src/gpu.rs", "src/canvas.rs"]
+    done: true
+file_refs: ["src/gpu.rs", "src/canvas.rs", "src/svg.rs", "src/glsl.rs"]
 related: []
 ---
 
@@ -42,3 +42,5 @@ Out of scope:
 ## Design
 
 Use the stencil buffer for clipping. Multiply, screen and add work with the blending of the graphics card. Both split the drawing into more steps.
+
+The stencil buffer counts the clips around each sample, so clips can be inside of each other, and their edges are as smooth as those of paths. Multiply needs two steps to be right on transparent paper too.

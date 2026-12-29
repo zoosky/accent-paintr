@@ -103,6 +103,53 @@ canvas.paint(Filled(Ellipse::circle(P2::new(256., 260.), 200.)));
 
 The points belong to the painting and not to the path, so several shapes can share one gradient. It also works for lines. The next `set_color` or `set_shader` ends it. A gradient has up to 16 colors.
 
+### Clipping
+
+`clip` limits everything that a function paints to a shape. This paints stripes, but only inside of a circle:
+
+```rust
+let moon = Ellipse::circle(P2::new(256., 460.), 150.);
+canvas.clip(moon, |canvas| {
+    for i in 0..16 {
+        canvas.paint(Filled(Rect {
+            bottom_left: P2::new(0., 310. + i as f32 * 20.),
+            width: 512.,
+            height: 2. + i as f32,
+        }));
+    }
+});
+```
+
+The shape can also be text, or lines with `Stroked`. Its own color does not matter. A `clip` inside of another one shows only what is in both shapes.
+
+### Blend Modes
+
+A blend mode sets how new paint is mixed with the paint below:
+
+- `Normal` covers it
+- `Multiply` makes it darker, like colored glass or printed ink
+- `Screen` makes it lighter, like the light of two projectors
+- `Add` adds the light of both colors, so bright places become white quickly
+
+It is used until you set another one:
+
+```rust
+canvas.set_blend_mode(BlendMode::Multiply);
+for (x, y, color) in [
+    (206., 190., LinSrgb::new(0., 0.6, 0.9)),
+    (306., 190., LinSrgb::new(0.9, 0.05, 0.4)),
+    (256., 110., LinSrgb::new(1., 0.8, 0.)),
+] {
+    canvas.set_color(color);
+    canvas.paint(Filled(Ellipse::circle(P2::new(x, y), 90.)));
+}
+canvas.set_blend_mode(BlendMode::Normal);
+```
+
+![Blue stripes in the shape of a circle. Below, circles in cyan, magenta and yellow lie on top of each other and mix to blue, green, red and almost black.](clipping.png)
+
+Colors are mixed as light. Programs for SVG files mix their sRGB values, so mixed colors can look a bit different there. Not all programs know `Add` in SVG files.
+
 ### The Paint Trait
 
 You rarely have to work at this low level. Any type that implements [Paint](https://github.com/zoosky/accent-paintr/blob/main/src/paint.rs) knows how to draw its own path, and the shapes in accent-paintr do. Wrap a shape in `Filled` or `Stroked` to paint it. This strokes an equilateral triangle:

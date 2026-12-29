@@ -21,6 +21,8 @@ fn paint(name: &str, ctx: Context, canvas: &mut Canvas) {
     let white = LinSrgb::new(1., 1., 1.);
     let black = LinSrgb::new(0., 0., 0.);
     match name {
+        "blends" => paint_blends(ctx, canvas),
+        "clips" => paint_clips(ctx, canvas),
         // Stripes from 0 to 2 percent of light.
         "dark" => {
             for x in 0..SIZE {
@@ -674,6 +676,170 @@ fn sharp_edges_in_gradients_are_smooth(output: &Path) {
     );
 }
 
+const MODES: [BlendMode; 4] = [
+    BlendMode::Normal,
+    BlendMode::Multiply,
+    BlendMode::Screen,
+    BlendMode::Add,
+];
+/// Paint, with its opacity. Without opacity, there is nothing.
+const BELOW: [[f32; 4]; 3] = [[0.5, 0.2, 0.9, 1.], [0.5, 0.2, 0.9, 0.5], [0., 0., 0., 0.]];
+const ABOVE: [[f32; 4]; 2] = [[0.4, 0.5, 0.05, 1.], [0.4, 0.5, 0.05, 0.6]];
+
+fn color_pairs() -> impl Iterator<Item = ([f32; 4], [f32; 4])> {
+    BELOW
+        .into_iter()
+        .flat_map(|below| ABOVE.into_iter().map(move |above| (below, above)))
+}
+
+fn to_srgb(light: f32) -> f32 {
+    match light <= 0.003_130_8 {
+        true => light * 12.92,
+        false => 1.055 * light.powf(1. / 2.4) - 0.055,
+    }
+}
+
+/// A column for each blend mode, and a row for each pair of colors.
+fn paint_blends(ctx: Context, canvas: &mut Canvas) {
+    let column = ctx.world.width / MODES.len() as f32;
+    let set_color = |canvas: &mut Canvas, [red, green, blue, alpha]: [f32; 4]| {
+        canvas.set_color_alpha(LinSrgb::new(red, green, blue), alpha);
+    };
+    for (row, (below, above)) in color_pairs().enumerate() {
+        for (i, blend) in MODES.into_iter().enumerate() {
+            let rect = Rect {
+                bottom_left: P2::new(i as f32 * column, row as f32 * 10.),
+                width: column,
+                height: 10.,
+            };
+            set_color(canvas, below);
+            canvas.set_blend_mode(BlendMode::Normal);
+            canvas.paint(Filled(rect));
+            set_color(canvas, above);
+            canvas.set_blend_mode(blend);
+            canvas.paint(Filled(rect));
+        }
+    }
+}
+
+fn blend_modes_have_the_right_colors(output: &Path) {
+    let picture = image::open(&save(output, "blends", &[])[0]).unwrap();
+    for (row, (below, above)) in color_pairs().enumerate() {
+        for (i, blend) in MODES.into_iter().enumerate() {
+            let (a, b) = (above[3], below[3]);
+            let alpha = a + b - a * b;
+            let mut expected = [0., 0., 0., alpha];
+            for c in 0..3 {
+                let (new, old) = (above[c], below[c]);
+                // The formula of the W3C, for paint on transparent paper.
+                let mixed = match blend {
+                    BlendMode::Normal => new,
+                    BlendMode::Multiply => new * old,
+                    BlendMode::Screen => new + old - new * old,
+                    // Its opacity is different there.
+                    BlendMode::Add => new + old,
+                };
+                let light = a * (1. - b) * new + b * (1. - a) * old + a * b * mixed;
+                expected[c] = to_srgb((light / alpha).min(1.));
+            }
+            let place = (i as u32 * 16 + 8, SIZE - 1 - (row as u32 * 10 + 5));
+            let painted = picture.get_pixel(place.0, place.1).0;
+            for (painted, expected) in painted.into_iter().zip(expected) {
+                assert!(
+                    (f32::from(painted) - expected * 255.).abs() <= 1.1,
+                    "{:?} of {:?} on {:?}: {:?}",
+                    blend,
+                    above,
+                    below,
+                    picture.get_pixel(place.0, place.1)
+                );
+            }
+        }
+    }
+}
+
+fn paint_clips(ctx: Context, canvas: &mut Canvas) {
+    let square = |x: f32, y: f32, side: f32| Rect {
+        bottom_left: P2::new(x, y),
+        width: side,
+        height: side,
+    };
+    let everything = |canvas: &mut Canvas| canvas.paint(Filled(ctx.world));
+    canvas.set_color(LinSrgb::new(1., 0., 0.));
+    canvas.clip(square(4.25, 4.75, 20.), |canvas| {
+        canvas.paint(Filled(ctx.world));
+        canvas.set_color(LinSrgb::new(0., 1., 0.));
+        // Only the part in both.
+        canvas.clip(square(14., 14., 30.), |canvas| {
+            canvas.paint(Filled(ctx.world))
+        });
+        canvas.set_color(LinSrgb::new(0., 0., 1.));
+        canvas.paint(Filled(square(0., 0., 8.)));
+    });
+    // Two shapes that overlap, one of them a line.
+    let shapes = Shapes(square(40., 8., 12.), square(44., 12., 12.));
+    canvas.clip(shapes, everything);
+    // Nothing is inside of these.
+    canvas.clip(Nothing, everything);
+    canvas.clip(square(1., 1., 0.), everything);
+    canvas.clip(square(4., 40., 8.), |canvas| {
+        canvas.clip(square(20., 40., 8.), everything);
+    });
+    canvas.paint(Filled(square(50., 50., 8.)));
+}
+
+struct Nothing;
+
+impl Paint for Nothing {
+    fn paint(&self, _: &mut Canvas) {}
+}
+
+struct Shapes(Rect, Rect);
+
+impl Paint for Shapes {
+    fn paint(&self, canvas: &mut Canvas) {
+        canvas.paint(Filled(self.0));
+        canvas.paint(Stroked {
+            element: self.1,
+            width: 2.,
+        });
+    }
+}
+
+fn clips_limit_the_paint(output: &Path) {
+    let picture = image::open(&save(output, "clips", &[])[0]).unwrap();
+    for (x, y, color, part) in [
+        (10, 20, [255, 0, 0], 1.),
+        (20, 20, [0, 255, 0], 1.),
+        (6, 6, [0, 0, 255], 1.),
+        (30, 20, [0, 0, 0], 0.),
+        // Edges between two pixels.
+        (4, 20, [255, 0, 0], 0.75),
+        (24, 10, [255, 0, 0], 0.25),
+        (12, 4, [255, 0, 0], 0.25),
+        (12, 24, [255, 0, 0], 0.75),
+        // The first shape, both, only the line, and the inside of the line.
+        (42, 10, [0, 0, 255], 1.),
+        (44, 13, [0, 0, 255], 1.),
+        (55, 20, [0, 0, 255], 1.),
+        (53, 21, [0, 0, 0], 0.),
+        // The clips without a common part.
+        (6, 44, [0, 0, 0], 0.),
+        (24, 44, [0, 0, 0], 0.),
+        (54, 54, [0, 0, 255], 1.),
+        (1, 62, [0, 0, 0], 0.),
+    ] {
+        let [red, green, blue, alpha] = picture.get_pixel(x, SIZE - 1 - y).0;
+        let is_right = (f32::from(alpha) - part * 255.).abs() < 20.
+            && (part == 0. || [red, green, blue] == color);
+        assert!(is_right, "{}, {}: {:?}", x, y, [red, green, blue, alpha]);
+    }
+
+    let svg = fs::read_to_string(&save(output, "clips", &["--format", "svg"])[0]).unwrap();
+    assert_eq!(svg.matches("<g").count(), svg.matches("</g>").count());
+    assert!(svg.contains("<clipPath") && svg.contains("<mask"));
+}
+
 fn images_keep_their_colors(output: &Path) {
     let open = |name: &str| image::open(&save(output, name, &[])[0]).unwrap();
     for name in ["image", "image_colors"] {
@@ -819,7 +985,12 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 23] = [
+    let tests: [(&str, Test); 25] = [
+        (
+            "blend_modes_have_the_right_colors",
+            blend_modes_have_the_right_colors,
+        ),
+        ("clips_limit_the_paint", clips_limit_the_paint),
         ("images_keep_their_colors", images_keep_their_colors),
         (
             "sharp_edges_in_gradients_are_smooth",

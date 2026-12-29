@@ -22,3 +22,9 @@ fn main(@location(0) position: vec2f, @location(1) color: vec4f) -> Corner {
     let place = position / view.size * 2. - 1. + view.shift;
     return Corner(vec4f(place, 0., 1.), position, color);
 }
+
+// For the shapes of clips, which have no color.
+@fragment
+fn nothing() -> @location(0) vec4f {
+    return vec4f(0.);
+}
