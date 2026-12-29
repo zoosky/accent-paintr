@@ -31,7 +31,7 @@ fn color_at(t: f32) -> LinSrgb {
         rgb(0xf26b4e),
         rgb(0xd93a7c),
     ];
-    let position = t.max(0.).min(0.999) * (stops.len() - 1) as f32;
+    let position = t.clamp(0., 0.999) * (stops.len() - 1) as f32;
     let index = position as usize;
     stops[index].mix(&stops[index + 1], position.fract())
 }

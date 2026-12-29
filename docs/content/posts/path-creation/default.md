@@ -30,7 +30,7 @@ You can also describe the path with a value that you can keep, change and paint 
 
 ```rust
 let triangle = Ngon::triangle(world.center(), 200.);
-let repeated = std::iter::successors(Some(triangle), |t| Some(t.clone().scale(0.9)));
+let repeated = std::iter::successors(Some(triangle), |t| Some(t.scale(0.9)));
 
 for triangle in repeated.take(15) {
     canvas.paint(Stroked {

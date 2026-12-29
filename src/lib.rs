@@ -199,8 +199,8 @@ where
     F: FnMut(Context, &mut Canvas),
 {
     let (output_width, output_height) = (
-        (options.world.width as f32 * options.world.scale) as u32,
-        (options.world.height as f32 * options.world.scale) as u32,
+        (options.world.width * options.world.scale) as u32,
+        (options.world.height * options.world.scale) as u32,
     );
 
     let number_width = options
@@ -216,7 +216,7 @@ where
         let buffer = gpu.build_texture(output_width, output_height)?;
 
         std::fs::create_dir_all(&base_path)
-            .expect(&format!("To create save directory {}", base_path.display()));
+            .unwrap_or_else(|e| panic!("could not create {}: {}", base_path.display(), e));
 
         (
             gpu,
@@ -285,8 +285,8 @@ where
                 ..options.clone()
             },
             rng: &mut rng,
-            output_width: output_width,
-            output_height: output_height,
+            output_width,
+            output_height,
         };
 
         let report = renderer.render_frames(|ctx, canvas| paint_fn(ctx, canvas))?;

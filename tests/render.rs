@@ -143,12 +143,12 @@ fn paint(
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let output = output.join(example);
     let result = Command::new(env!("CARGO"))
-        .args(&["run", "--release", "--quiet", "--manifest-path"])
+        .args(["run", "--release", "--quiet", "--manifest-path"])
         .arg(root.join("Cargo.toml"))
-        .args(&["--example", example, "--", "--frames", "1"])
-        .args(&["--seed", &seed.to_string()])
-        .args(&["--width", &size.0.to_string()])
-        .args(&["--height", &size.1.to_string()])
+        .args(["--example", example, "--", "--frames", "1"])
+        .args(["--seed", &seed.to_string()])
+        .args(["--width", &size.0.to_string()])
+        .args(["--height", &size.1.to_string()])
         .arg("--output")
         .arg(&output)
         .current_dir(root.join(directory))

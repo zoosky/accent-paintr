@@ -30,7 +30,7 @@ fn immediate(canvas: &mut Canvas) {
 
 fn held(world: World, canvas: &mut Canvas) {
     let triangle = Ngon::triangle(world.center(), 200.);
-    let repeated = std::iter::successors(Some(triangle), |t| Some(t.clone().scale(0.9)));
+    let repeated = std::iter::successors(Some(triangle), |t| Some(t.scale(0.9)));
 
     for triangle in repeated.take(15) {
         canvas.paint(Stroked {

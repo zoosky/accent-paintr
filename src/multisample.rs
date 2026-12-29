@@ -34,6 +34,10 @@ pub struct MultisampleFns {
 
 impl MultisampleFns {
     /// Loads the functions. The context that `load` belongs to must be current.
+    #[expect(
+        clippy::missing_transmute_annotations,
+        reason = "the fields above state the types"
+    )]
     pub fn load(load: impl Fn(&str) -> *const c_void) -> Result<Self> {
         let get = |name: &str| {
             let function = load(name);

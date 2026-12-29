@@ -29,7 +29,7 @@ fn read_files(dir: &Path, extension: &str) -> Vec<(String, String)> {
         let path = entry.unwrap().path();
         if path.is_dir() {
             files.extend(read_files(&path, extension));
-        } else if path.extension().map_or(false, |e| e == extension) {
+        } else if path.extension().is_some_and(|e| e == extension) {
             let name = path.strip_prefix(root()).unwrap().display().to_string();
             files.push((name, fs::read_to_string(&path).unwrap()));
         }

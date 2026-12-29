@@ -81,9 +81,7 @@ fn pour(world: World, pour: &Pour, rng: &mut StdRng) -> Vec<Mark> {
             // A flick of the wrist.
             turn += rng.gen_range(-0.32, 0.32) * pour.curl;
         }
-        speed = (speed + rng.gen_range(-0.11, 0.11) + (1. - speed) * 0.02)
-            .max(0.25)
-            .min(2.4);
+        speed = (speed + rng.gen_range(-0.11, 0.11) + (1. - speed) * 0.02).clamp(0.25, 2.4);
         angle += turn;
 
         // Come back when the arm leaves the canvas.

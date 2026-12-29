@@ -17,6 +17,8 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y pkg-config libfreetype-dev libfontconfig-dev xvfb libgl1-mesa-dri libgl1 libegl1 libx11-xcb1 libxcursor1 libxi6 libxrandr2
     - name: Run Cargo check
       run: cargo check --features=ci
+    - name: Run Clippy
+      run: cargo clippy --all --all-targets -- -D warnings
     - name: Build
       run: cargo build --verbose --all
     - name: Run tests
