@@ -8,6 +8,7 @@ use crate::{
     progress::Progress,
     settings::{self, Commit},
     svg::Svg,
+    video::Video,
     window::PreviewWindow,
 };
 use palette::{
@@ -114,6 +115,8 @@ pub struct Renderer<'a, F> {
     pub commit: Option<&'a Commit>,
     pub progress: &'a mut Progress,
     pub svg: &'a mut Svg,
+    /// Gets the frames instead of the output path.
+    pub video: &'a mut Option<Video>,
     pub rng: &'a mut ChaCha20Rng,
     pub output_width: u32,
     pub output_height: u32,
@@ -287,7 +290,11 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         };
         let folder = std::env::current_dir()?;
         let seed = self.options.world.seed;
-        let extension = self.options.format.extension();
+        let extension = match self.options.format {
+            FileFormat::Svg => "svg",
+            // A single frame is no video.
+            _ => "png",
+        };
         let file = preview::write_new_file(&folder, seed, frame, extension, &content)?;
         Ok(file)
     }
@@ -330,6 +337,24 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         writer.write_image_data(&pixels)?;
         writer.finish()?;
         Ok(png)
+    }
+
+    fn add_to_video(&mut self) -> Result<()> {
+        let mut pixels: Vec<u8> = vec![];
+        if let Some(sheet) = self.sheet() {
+            self.gpu.read(sheet, |part| {
+                // Videos are not transparent. As in the preview, there is black behind the paint.
+                let encode = |[red, green, blue, _]: [f32; 4]| {
+                    let [red, green, blue, _] = encode_pixel::<u8>([red, green, blue, 1.]);
+                    [red, green, blue]
+                };
+                pixels.par_extend(part.par_iter().copied().flat_map_iter(encode));
+            })?;
+        }
+        match self.video {
+            Some(video) => video.add(&pixels),
+            None => Ok(()),
+        }
     }
 
     /// Returns what the person asked for since the last call, and in the time to wait.
@@ -402,13 +427,17 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         if let RenderStrategy::File { output_path, .. } = &*self.strategy
             && frame_number > self.options.delay
         {
-            let file = output_path(frame_number, current_seed);
-            let content = match self.sheet() {
-                Some(sheet) => self.encode(sheet, frame_number)?,
-                None => self.encode_svg(frame_number)?,
-            };
-            std::fs::write(&file, content)
-                .map_err(|e| anyhow::anyhow!("could not save {}: {}", file.display(), e))?;
+            if self.video.is_some() {
+                self.add_to_video()?;
+            } else {
+                let file = output_path(frame_number, current_seed);
+                let content = match self.sheet() {
+                    Some(sheet) => self.encode(sheet, frame_number)?,
+                    None => self.encode_svg(frame_number)?,
+                };
+                std::fs::write(&file, content)
+                    .map_err(|e| anyhow::anyhow!("could not save {}: {}", file.display(), e))?;
+            }
             self.progress.finish_one();
         } else if let RenderStrategy::File { .. } = &*self.strategy {
             self.progress.skip(frame_number, self.options.delay);

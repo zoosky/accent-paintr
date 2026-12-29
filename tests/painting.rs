@@ -24,6 +24,29 @@ fn paint(name: &str, ctx: Context, canvas: &mut Canvas) {
         "blends" => paint_blends(ctx, canvas),
         "clips" => paint_clips(ctx, canvas),
         "crossings" => paint_crossings(ctx, canvas),
+        // Red and green in the first half of the frames, then blue.
+        "movie" => {
+            canvas.set_color(if ctx.frame <= 60 {
+                LinSrgb::new(0.8, 0., 0.)
+            } else {
+                LinSrgb::new(0., 0., 0.8)
+            });
+            canvas.paint(Filled(world));
+            if ctx.frame > 60 {
+                return;
+            }
+            canvas.clip(
+                Rect {
+                    bottom_left: P2::new(32., 0.),
+                    width: 32.,
+                    height: 64.,
+                },
+                |canvas| {
+                    canvas.set_color(LinSrgb::new(0.1, 0.7, 0.2));
+                    canvas.paint(Filled(world));
+                },
+            );
+        }
         // Stripes from 0 to 2 percent of light.
         "dark" => {
             for x in 0..SIZE {
@@ -916,6 +939,106 @@ fn crossings_are_mixed_once(output: &Path) {
     }
 }
 
+const MOVIE: [&str; 4] = ["--frames", "120", "--format", "gif"];
+
+fn gif_files_have_all_frames(output: &Path) {
+    let files = save(output, "movie", &MOVIE);
+    assert_eq!(files, [output.join("0.gif")]);
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut gif = options
+        .read_info(fs::File::open(&files[0]).unwrap())
+        .unwrap();
+    let (mut frames, mut length) = (0, 0);
+    while let Some(frame) = gif.read_next_frame().unwrap() {
+        frames += 1;
+        length += u32::from(frame.delay);
+        let color = |x: usize| &frame.buffer[(30 * 64 + x) * 4..][..4];
+        let expected = |red, green, blue| {
+            [red, green, blue]
+                .map(|light| (to_srgb(light) * 255.).round() as u8)
+                .into_iter()
+                .chain([255])
+                .collect::<Vec<_>>()
+        };
+        let (left, right) = match frames <= 60 {
+            true => (expected(0.8, 0., 0.), expected(0.1, 0.7, 0.2)),
+            false => (expected(0., 0., 0.8), expected(0., 0., 0.8)),
+        };
+        assert_eq!((color(10), color(50)), (&left[..], &right[..]));
+    }
+    // In hundredths of a second.
+    assert_eq!((frames, length), (120, 500));
+    let content = fs::read(&files[0]).unwrap();
+    let text = b"--frames 120 --format gif";
+    assert!(content.windows(text.len()).any(|part| part == text));
+
+    let folder = output.to_str().unwrap();
+    let args = ["--output", folder, "--format", "gif"];
+    fails_with("movie", &args, "--frames 120");
+    let args = [&args[..], &["--frames", "9", "-r", "60"]].concat();
+    fails_with("movie", &args, "at most 50 frames per second");
+    // An error keeps the older file, and leaves nothing else.
+    assert_eq!(fs::read(&files[0]).unwrap(), content);
+    assert_eq!(fs::read_dir(output).unwrap().count(), 1);
+}
+
+/// This needs ffmpeg. The message without it is checked everywhere.
+fn mp4_files_have_all_frames(output: &Path) {
+    let _ = fs::remove_dir_all(output);
+    let folder = output.to_str().unwrap();
+    let args = ["--output", folder, "--format", "mp4", "--frames", "120"];
+    let result = Command::new(env::current_exe().unwrap())
+        .args(args)
+        .env("PAINTING", "movie")
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    let message = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success());
+    assert!(message.contains("need the program ffmpeg"), "{}", message);
+    assert!(message.contains("install ffmpeg"), "{}", message);
+
+    if Command::new("ffmpeg").arg("-version").output().is_err() {
+        println!("ffmpeg is not installed, so no MP4 file is checked");
+        return;
+    }
+    // An odd width.
+    let files = save(output, "movie", &[&args[2..], &["--width", "65"]].concat());
+    assert_eq!(files, [output.join("0.mp4")]);
+    let read = |args: &[&str]| {
+        let result = Command::new("ffprobe")
+            .args(["-v", "error", "-of", "csv=p=0"])
+            .args(args)
+            .arg(&files[0])
+            .output()
+            .unwrap();
+        String::from_utf8(result.stdout).unwrap().trim().to_string()
+    };
+    let entries = "stream=width,height,pix_fmt,duration,nb_frames";
+    let info = read(&["-show_entries", entries]);
+    assert_eq!(info, "64,64,yuv420p,5.000000,120");
+    assert!(read(&["-show_entries", "format_tags=comment"]).contains("--seed 0"));
+
+    for (time, x, light) in [
+        ("1", 10, [0.8, 0., 0.]),
+        ("1", 50, [0.1, 0.7, 0.2]),
+        ("4", 50, [0., 0., 0.8]),
+    ] {
+        let frame = Command::new("ffmpeg")
+            .args(["-v", "error", "-ss", time, "-i"])
+            .arg(&files[0])
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .output()
+            .unwrap();
+        let color = &frame.stdout[(30 * 64 + x) * 3..][..3];
+        for (painted, light) in color.iter().zip(light) {
+            let expected = to_srgb(light) * 255.;
+            assert!((f32::from(*painted) - expected).abs() < 6., "{:?}", color);
+        }
+    }
+}
+
 fn images_keep_their_colors(output: &Path) {
     let open = |name: &str| image::open(&save(output, name, &[])[0]).unwrap();
     for name in ["image", "image_colors"] {
@@ -1061,7 +1184,9 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 26] = [
+    let tests: [(&str, Test); 28] = [
+        ("gif_files_have_all_frames", gif_files_have_all_frames),
+        ("mp4_files_have_all_frames", mp4_files_have_all_frames),
         ("crossings_are_mixed_once", crossings_are_mixed_once),
         (
             "blend_modes_have_the_right_colors",

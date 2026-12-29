@@ -139,7 +139,19 @@ The file also has the version of accent-paintr. If you run the painting with `ca
 
 ### Making a Video
 
-Save the frames, then join them with [ffmpeg](https://ffmpeg.org). At the default rate of 24 frames per second, 120 frames make a video of five seconds. The terminal shows how many are finished:
+`--format mp4` saves all frames as one video. At the default rate of 24 frames per second, 120 frames make a video of five seconds:
+
+```bash
+cargo run --release -- --frames 120 --format mp4 --output out
+```
+
+This saves `out/0.mp4`, named after the seed. It needs [ffmpeg](https://ffmpeg.org). If it is not installed, the error message tells you how to get it.
+
+`--format gif` saves an animation that repeats, and needs no other program. GIF files have at most 256 colors in each frame, and can become much larger than videos. They are good for short and small animations.
+
+Videos and animations are not transparent. As in the preview, there is black where nothing is painted.
+
+For another kind of video, save the frames as PNG files and join them yourself:
 
 ```bash
 cargo run --release -- --frames 120 --output out
@@ -222,7 +234,7 @@ Options:
 
   -o, --output <OUTPUT>
           Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png, or .svg with --format
-          svg
+          svg. Videos are <prefix>/<seed>.mp4 or .gif, with all frames
 
       --format <FORMAT>
           The kind of files to save. SVG files hold the paths, for plotters and for editing, but no
@@ -232,6 +244,8 @@ Options:
           Possible values:
           - png: Pixels
           - svg: Paths
+          - mp4: A video of all frames. This needs the program ffmpeg
+          - gif: An animation of all frames, with at most 256 colors in each
           
           [default: png]
 

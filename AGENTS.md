@@ -30,6 +30,7 @@ src/                    library source
   svg.rs                saves the paths as SVG files
   gpu.rs                GPU handle (wgpu), painting and reading pictures
   glsl.rs               loads GLSL with #include, and adapts it from OpenGL to wgpu
+  video.rs              saves all frames as an MP4 file (with ffmpeg) or a GIF file
   window.rs             the preview window (winit)
   render.rs             Renderer — frames, file/screen strategies
   paper.rs              paper sizes and dots per inch for printing
@@ -42,7 +43,8 @@ examples/               simple.rs, diamonds.rs (+ pattern.frag, red.frag);
                         docs_* hold the code shown in docs/content/, and
                         gallery_* paint the pictures in the gallery
 tests/render.rs         paints the documented examples and checks some pixels
-tests/painting.rs       checks what a painting saves, and its command line
+tests/painting.rs       checks what a painting saves, and its command line; MP4 files only if
+                        ffmpeg is installed
 tests/docs.rs           checks the code blocks in docs/content/ against the code
 docs/                   accent CMS documentation site (config.yaml + content/)
 specs/                  accent CMS site with decisions, epics, features, bugs, glossary

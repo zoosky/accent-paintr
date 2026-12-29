@@ -2,7 +2,7 @@
 title: "Video and GIF export"
 uid: 01a2bf4e-23ee-739d-8575-cd21d9e29485
 alias: f019
-state: "proposed"
+state: "done"
 priority: "low"
 complexity: "medium"
 epic: "e005"
@@ -11,10 +11,10 @@ lead: "One command for a finished animation."
 dependencies: []
 acceptance:
   - text: "120 frames at 24 per second give a video of 5 seconds"
-    done: false
+    done: true
   - text: "A missing ffmpeg gives a clear message"
-    done: false
-file_refs: ["src/render.rs"]
+    done: true
+file_refs: ["src/video.rs", "src/render.rs"]
 related: []
 ---
 
@@ -40,3 +40,5 @@ Out of scope:
 ## Design
 
 Send the frames to ffmpeg without saving them. If ffmpeg is missing, say how to install it.
+
+GIF files need no ffmpeg, because a small Rust library writes them.

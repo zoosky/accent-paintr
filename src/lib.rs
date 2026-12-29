@@ -15,6 +15,7 @@ mod raster;
 mod render;
 mod settings;
 mod svg;
+mod video;
 mod window;
 
 pub mod attributes;
@@ -87,6 +88,7 @@ use render::*;
 use settings::Commit;
 use std::{path::PathBuf, time::Duration};
 use svg::Svg;
+use video::Video;
 
 /// A two dimensional point.
 pub type P2 = Point;
@@ -137,7 +139,8 @@ pub struct Options {
     #[arg(short = 'd', long = "delay", default_value = "0")]
     pub delay: usize,
 
-    /// Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png, or .svg with --format svg
+    /// Prefix of output path. Output is <prefix>/<seed>_<frame_number>.png, or .svg with --format svg.
+    /// Videos are <prefix>/<seed>.mp4 or .gif, with all frames.
     #[arg(short = 'o', long = "output")]
     pub output: Option<PathBuf>,
 
@@ -171,6 +174,10 @@ pub enum FileFormat {
     Png,
     /// Paths
     Svg,
+    /// A video of all frames. This needs the program ffmpeg
+    Mp4,
+    /// An animation of all frames, with at most 256 colors in each
+    Gif,
 }
 
 impl FileFormat {
@@ -178,7 +185,14 @@ impl FileFormat {
         match self {
             Self::Png => "png",
             Self::Svg => "svg",
+            Self::Mp4 => "mp4",
+            Self::Gif => "gif",
         }
+    }
+
+    /// Whether all frames are in one file.
+    pub(crate) fn is_video(self) -> bool {
+        matches!(self, Self::Mp4 | Self::Gif)
     }
 }
 
@@ -317,6 +331,12 @@ where
             (options.world.height * options.world.scale) as u32,
         )
     };
+    if options.output.is_some() && options.format.is_video() && options.world.frames.is_none() {
+        anyhow::bail!(
+            "a video needs the number of frames, for example --frames {}",
+            5 * options.world.framerate
+        );
+    }
     let options = options;
 
     // One frame is saved if there is no number. The painting still gets none, as in the preview.
@@ -331,7 +351,7 @@ where
         let gpu = Gpu::new()?;
         let sheet = match options.format {
             FileFormat::Svg => None,
-            FileFormat::Png => {
+            FileFormat::Png | FileFormat::Mp4 | FileFormat::Gif => {
                 let output = (output_width, output_height);
                 check_size(&options, output, gpu.largest_side())?;
                 Some(gpu.build_sheet(output.0, output.1, Passes::FILE, options.keep_paint)?)
@@ -384,7 +404,7 @@ where
         )
     };
 
-    let has_pixels = options.output.is_none() || options.format == FileFormat::Png;
+    let has_pixels = options.output.is_none() || options.format != FileFormat::Svg;
     if has_pixels && !gpu.is_precise() && (options.bits == 16 || options.keep_paint) {
         eprintln!(
             "This graphics card calculates colors with 11 bits. Fine gradients can have steps, and \
@@ -403,6 +423,17 @@ where
         None => 0,
     };
     let mut progress = Progress::new(total, options.delay);
+    let mut video = match &options.output {
+        Some(folder) if options.format.is_video() => {
+            let format = options.format;
+            let file = folder.join(format!("{}.{}", options.world.seed, format.extension()));
+            let texts = settings::describe_video(&options, commit.as_ref());
+            let size = (output_width, output_height);
+            let framerate = options.world.framerate;
+            Some(Video::new(format, file, size, framerate, &texts)?)
+        }
+        _ => None,
+    };
     let mut svg = Svg::new(&options.world, options.size);
     loop {
         let current_seed = seeds.current();
@@ -434,6 +465,7 @@ where
             commit: commit.as_ref(),
             progress: &mut progress,
             svg: &mut svg,
+            video: &mut video,
             rng: &mut rng,
             output_width,
             output_height,
@@ -463,7 +495,10 @@ where
         render_count += 1;
     }
     if let Some(folder) = &options.output {
-        progress.end(folder);
+        match video {
+            Some(video) => progress.end(&video.finish()?),
+            None => progress.end(folder),
+        }
     }
 
     Ok(())

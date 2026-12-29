@@ -25,6 +25,7 @@ rand_chacha = "0.10"
 itertools = "0.16"
 anyhow = "1.0"
 png = "0.18"
+gif = "0.14"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 lyon_path = "1.0"
 lyon_tessellation = "1.0"

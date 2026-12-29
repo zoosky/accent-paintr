@@ -37,6 +37,21 @@ pub fn describe(
     texts
 }
 
+/// Returns names and values for a video of all frames.
+pub fn describe_video(options: &Options, commit: Option<&Commit>) -> Vec<(&'static str, String)> {
+    let mut texts = describe(options, options.delay + 1, commit);
+    texts.retain(|(name, _)| *name != "Frame");
+    for (name, text) in &mut texts {
+        if *name == "Settings" {
+            *text += &format!(" --format {}", options.format.extension());
+            if options.brainstorm {
+                *text += " --brainstorm";
+            }
+        }
+    }
+    texts
+}
+
 /// Returns the options that paint the same picture again. They save it with the same frame number.
 fn arguments(options: &Options, frame: usize) -> String {
     let world = &options.world;

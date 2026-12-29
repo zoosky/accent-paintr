@@ -11,9 +11,10 @@ jobs:
     - uses: actions/checkout@v7
     - name: Run Rustfmt
       run: cargo fmt -- --check
-    # A Vulkan driver that paints without a graphics card, for the rendering test.
-    - name: Install a Vulkan driver
-      run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+    # A Vulkan driver that paints without a graphics card, for the rendering test, and ffmpeg for the
+    # test of videos.
+    - name: Install a Vulkan driver and ffmpeg
+      run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers ffmpeg
     - name: Run Cargo check
       run: cargo check --features=ci
     - name: Run Clippy

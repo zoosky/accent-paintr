@@ -59,7 +59,7 @@ impl Progress {
     }
 
     /// Replaces the progress with a summary.
-    pub fn end(mut self, folder: &Path) {
+    pub fn end(mut self, place: &Path) {
         if self.enabled {
             let line = {
                 let s = if self.finished == 1 { "" } else { "s" };
@@ -67,7 +67,7 @@ impl Progress {
                     "saved {} picture{} in {}",
                     self.finished,
                     s,
-                    folder.display()
+                    place.display()
                 )
             };
             let _ = writeln!(stderr(), "\r{:<WIDTH$}", line);
