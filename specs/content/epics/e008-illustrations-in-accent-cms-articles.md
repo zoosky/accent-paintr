@@ -42,7 +42,7 @@ All tests are from 2026-12-29, with Accent 0.30.0-rc.9 and its limit of 64 MiB f
 
 ## Fit with the direction of the project
 
-0001 proposes a focus on repeatable pictures for print, and is not decided. Illustrations for web pages serve the part "repeatable", but not the part "print". If 0001 is accepted, its text should include them, or this epic should be declined.
+0001 sets the focus on repeatable still pictures, for print and articles. This epic serves the part "articles".
 
 ## Questions for the owner
 
