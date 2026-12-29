@@ -6,7 +6,7 @@ menu:
   visible: false
 ---
 
-[accent-paintr](https://github.com/zoosky/accent-paintr) is a brush for generative fine illustrations: a graphics library and command line tool for print and web, written in Rust.
+[accent-paintr](https://github.com/zoosky/accent-paintr) is a brush for generative art: a graphics library and command line tool for print and web, written in Rust.
 
 It is based on [valora](https://github.com/turnage/valora) by Payton Turnage. Both are available under the MIT license.
 

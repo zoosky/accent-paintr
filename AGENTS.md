@@ -2,7 +2,7 @@
 
 ## What this is
 
-`accent-paintr` is a Rust library and CLI for generative fine illustrations.
+`accent-paintr` is a Rust library and CLI for generative art.
 You write visual compositions as code; the crate renders them to an image,
 frame by frame, with repeatable RNG seeds and per-path GLSL shaders.
 

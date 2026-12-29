@@ -1,6 +1,6 @@
 #![cfg_attr(feature = "ci", deny(warnings))]
 
-//! A brush for generative fine illustrations.
+//! A brush for generative art.
 //!
 //! Implement [`Illustrator`], or pass a function to [`run_fn`], to paint. The [`prelude`] has
 //! everything a painting needs. The guide is at <https://zoosky.github.io/accent-paintr/>.

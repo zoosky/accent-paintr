@@ -11,7 +11,7 @@ theme:
 
 site:
   name: "accent-paintr"
-  description: "A brush for generative fine illustrations."
+  description: "A brush for generative art."
   # The site's public URL. Feeds and social tags use it for absolute links,
   # and its path (/accent-paintr) prefixes every internal link in the build.
   url: "https://zoosky.github.io/accent-paintr"
@@ -30,7 +30,7 @@ site:
       home_limit: 0         # the home page lists the chapters itself
       hide_list_meta: true  # the chapters all have the same author and date
       home_info:
-        title: "A brush for generative fine illustrations"
+        title: "A brush for generative art"
         content: >-
           Write a composition in Rust. accent-paintr paints it in a window or
           saves it as images, for print and web.

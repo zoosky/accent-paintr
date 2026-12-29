@@ -2,7 +2,7 @@
 
 [![Rust](https://github.com/zoosky/accent-paintr/actions/workflows/rust.yml/badge.svg)](https://github.com/zoosky/accent-paintr/actions/workflows/rust.yml)
 
-A brush for generative fine illustrations. [Read the guide!](https://zoosky.github.io/accent-paintr/)
+A brush for generative art. [Read the guide!](https://zoosky.github.io/accent-paintr/)
 
 accent-paintr is a graphics library and command line tool for print and web. You write a composition in Rust, and it paints it in a window or saves it as images.
 
