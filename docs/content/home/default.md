@@ -16,13 +16,13 @@ Compositions made with [accent-paintr](https://github.com/zoosky/accent-paintr)
 ### What You Need
 
 - A current stable version of [Rust](https://rustup.rs)
-- A graphics card with Metal, Vulkan or DirectX 12. All Macs that run a current macOS have Metal. On Linux, the Vulkan driver can be a separate package, such as `mesa-vulkan-drivers`
+- A graphics card with Metal, Vulkan or DirectX 12. All Macs that run a current macOS have Metal. On Linux, the Vulkan driver can be a separate package
 
-On Debian and Ubuntu, also install a compiler and the graphics and font libraries:
+On Debian and Ubuntu, also install a compiler, the Vulkan driver and the libraries for the window:
 
 ```bash
-sudo apt-get install build-essential pkg-config libfreetype-dev libfontconfig-dev \
-  libgl1 libegl1 libx11-xcb1 libxcursor1 libxi6 libxrandr2
+sudo apt-get install build-essential mesa-vulkan-drivers libvulkan1 \
+  libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0
 ```
 
 ### Your First Painting

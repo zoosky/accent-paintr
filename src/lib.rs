@@ -339,6 +339,13 @@ where
         )
     };
 
+    if !gpu.is_precise() && (options.bits == 16 || options.keep_paint) {
+        eprintln!(
+            "This graphics card calculates colors with 11 bits. Fine gradients can have steps, and \
+             very thin layers of paint can get lost."
+        );
+    }
+
     let mut seeds = Seeds::new(options.world.seed);
     let mut shown_seed = None;
     if options.output.is_none() {

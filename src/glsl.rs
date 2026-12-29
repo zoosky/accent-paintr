@@ -6,7 +6,7 @@
 use crate::{Result, uniforms::UniformValue};
 use anyhow::{Context, anyhow, bail};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt::Write,
     fs,
     path::{Path, PathBuf},
@@ -29,8 +29,8 @@ pub struct Source {
 }
 
 impl Source {
-    /// Loads a file. It searches included files in the folders, and then next to the file that
-    /// includes them.
+    /// Loads a file. It searches included files as they are written, then in the folders, and then
+    /// next to the file that includes them.
     pub fn load(path: PathBuf, folders: Vec<PathBuf>) -> Result<Self> {
         let mut source = Self {
             path: path.clone(),
@@ -61,11 +61,14 @@ impl Source {
     /// Adds the text of a file. Each file is only added once, so that several files can include the
     /// same functions.
     fn add(&mut self, path: PathBuf) -> Result<()> {
-        if self.files.iter().any(|(known, _)| *known == path) {
+        // There can be several ways to write the path of a file.
+        let id = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        if self.files.iter().any(|(known, _)| *known == id) {
             return Ok(());
         }
         // The time comes first, so that a change while reading is noticed.
-        self.files.push((path.clone(), change_time(&path)));
+        let time = change_time(&id);
+        self.files.push((id, time));
         let text = fs::read_to_string(&path)
             .with_context(|| format!("could not read the shader {}", path.display()))?;
         for line in text.lines() {
@@ -81,9 +84,8 @@ impl Source {
     }
 
     fn find(&self, name: &str, from: &Path) -> Result<PathBuf> {
-        self.folders
-            .iter()
-            .map(PathBuf::as_path)
+        std::iter::once(Path::new(""))
+            .chain(self.folders.iter().map(PathBuf::as_path))
             .chain(from.parent())
             .map(|folder| folder.join(name))
             .find(|path| path.is_file())
@@ -176,6 +178,8 @@ struct Uniform {
     name: String,
     type_name: String,
     kind: Type,
+    /// The name of a macro that exists if the declaration is not switched off with `#if`.
+    condition: Option<String>,
 }
 
 /// A fragment shader for the graphics library.
@@ -183,6 +187,11 @@ struct Uniform {
 pub struct Fragment {
     pub glsl: String,
     uniforms: Vec<Uniform>,
+    /// The start values of global variables, for `main`. They may need uniforms, which have no
+    /// values before.
+    starts: String,
+    /// How many macros there are for conditions.
+    conditions: usize,
 }
 
 /// The first line for the graphics library.
@@ -209,13 +218,39 @@ impl Fragment {
         let mut fragment = Self {
             glsl: String::new(),
             uniforms: vec![],
+            starts: String::new(),
+            conditions: 0,
         };
         let mut has_output = false;
+        // How many `#if` are open.
+        let mut depth = 0;
         for part in split(&replace_words(&remove_comments(source))) {
             match part {
                 Part::Other(text) => fragment.glsl.push_str(text),
+                Part::Directive(line) => {
+                    let name = first_word(line.trim_start()[1..].trim_start());
+                    match name {
+                        "if" | "ifdef" | "ifndef" => depth += 1,
+                        "endif" => depth -= 1,
+                        _ => {}
+                    }
+                    // Included files can have a version too, but only the first line may.
+                    let is_version = name == "version";
+                    fragment.glsl.push_str(if is_version { "\n" } else { line });
+                }
                 Part::Declaration(text) => {
-                    let new = fragment.declare(text, &mut has_output)?;
+                    let condition = (depth > 0).then(|| {
+                        fragment.conditions += 1;
+                        format!("_PAINTR_{}", fragment.conditions)
+                    });
+                    let new = fragment.declare(text, &mut has_output, condition.as_deref())?;
+                    if let Some(condition) = condition
+                        && (fragment.uniforms.iter())
+                            .any(|uniform| uniform.condition.as_ref() == Some(&condition))
+                            | fragment.starts.contains(&format!("{}\n", condition))
+                    {
+                        fragment.glsl += &format!("\n#define {}\n", condition);
+                    }
                     fragment.glsl.push_str(&new);
                     // Errors show line numbers.
                     let lines = text.matches('\n').count() - new.matches('\n').count();
@@ -223,15 +258,25 @@ impl Fragment {
                 }
             }
         }
-        if !fragment.glsl.contains(VERSION) {
-            fragment.glsl.insert_str(0, VERSION);
-        }
+        // The first line is mostly free, because the version was there.
+        let first = fragment.glsl.find('\n').map_or(0, |end| end + 1);
+        let end = if fragment.glsl[..first].trim().is_empty() {
+            first
+        } else {
+            0
+        };
+        fragment.glsl.replace_range(..end, VERSION);
         fragment.add_main();
         Ok(fragment)
     }
 
     /// Returns the new text for a declaration outside of functions.
-    fn declare(&mut self, text: &str, has_output: &mut bool) -> Result<String> {
+    fn declare(
+        &mut self,
+        text: &str,
+        has_output: &mut bool,
+        condition: Option<&str>,
+    ) -> Result<String> {
         let mut rest = text.trim_start();
         let indent = &text[..text.len() - rest.len()];
         let mut storage = None;
@@ -255,7 +300,9 @@ impl Fragment {
             rest = rest[word.len()..].trim_start();
         }
         let Some(storage) = storage else {
-            return Ok(text.to_string());
+            return Ok(self
+                .move_starts(rest, condition)
+                .map_or_else(|| text.to_string(), |new| format!("{}{}", indent, new)));
         };
 
         let type_name = first_word(rest);
@@ -279,7 +326,7 @@ impl Fragment {
             }
             match storage {
                 "uniform" => {
-                    self.add_uniform(name, type_name)?;
+                    self.add_uniform(name, type_name, condition)?;
                     write!(new, "{} {}; ", type_name, name)?;
                 }
                 "in" => {
@@ -300,7 +347,9 @@ impl Fragment {
                     )?;
                 }
                 _ => {
-                    if type_name != "vec4" || std::mem::replace(has_output, true) {
+                    // With `#if`, there can be one for each case.
+                    let is_second = condition.is_none() && std::mem::replace(has_output, true);
+                    if type_name != "vec4" || is_second {
                         bail!(
                             "the shader has the output `{} {}`, but it needs a single one of the \
                              type vec4",
@@ -315,7 +364,40 @@ impl Fragment {
         Ok(new)
     }
 
-    fn add_uniform(&mut self, name: &str, type_name: &str) -> Result<()> {
+    /// Moves the start values of global variables to `main`. Returns the declarations without them,
+    /// or nothing if there are none, or if they are constant.
+    fn move_starts(&mut self, text: &str, condition: Option<&str>) -> Option<String> {
+        let type_name = first_word(text);
+        let names = text[type_name.len()..].trim_end().strip_suffix(';')?;
+        // `float[] a` and `struct` have more than a word before the name.
+        if ["const", "struct", ""].contains(&type_name) || !names.starts_with(char::is_whitespace) {
+            return None;
+        }
+        let names = split_list(names);
+        if names.iter().all(|name| !name.contains('=')) {
+            return None;
+        }
+        let mut new = String::new();
+        let mut starts = String::new();
+        for name in names {
+            let (name, value) = match name.split_once('=') {
+                Some((name, value)) => (name.trim(), Some(value.trim())),
+                None => (name.trim(), None),
+            };
+            // The size of a list comes from its start value.
+            if name.replace(' ', "").contains("[]") {
+                return None;
+            }
+            new += &format!("{} {}; ", type_name, name);
+            if let Some(value) = value {
+                starts += &format!("{} = {};\n", first_word(name), value.replace('\n', " "));
+            }
+        }
+        self.starts += &with_condition(condition, &starts);
+        Some(new)
+    }
+
+    fn add_uniform(&mut self, name: &str, type_name: &str, condition: Option<&str>) -> Result<()> {
         let kind = Type::parse(type_name).ok_or_else(|| {
             anyhow!(
                 "the uniform {} has the type {}, which does not work",
@@ -323,13 +405,12 @@ impl Fragment {
                 type_name
             )
         })?;
-        if self.uniforms.iter().all(|known| known.name != name) {
-            self.uniforms.push(Uniform {
-                name: name.to_string(),
-                type_name: type_name.to_string(),
-                kind,
-            });
-        }
+        self.uniforms.push(Uniform {
+            name: name.to_string(),
+            type_name: type_name.to_string(),
+            kind,
+            condition: condition.map(str::to_string),
+        });
         Ok(())
     }
 
@@ -363,7 +444,10 @@ impl Fragment {
                 _ if columns == 1 => values.remove(0),
                 _ => format!("{}({})", uniform.type_name, values.join(", ")),
             };
-            copies += &format!("{} = {}; ", uniform.name, value);
+            copies += &with_condition(
+                uniform.condition.as_deref(),
+                &format!("{} = {};\n", uniform.name, value),
+            );
         }
         if !block.is_empty() {
             self.glsl += &format!(
@@ -371,18 +455,31 @@ impl Fragment {
                 block
             );
         }
-        self.glsl += &format!("\nvoid main() {{ {}_paintr_main(); }}\n", copies);
+        self.glsl += &format!(
+            "\nvoid main() {{\n{}{}_paintr_main();\n}}\n",
+            copies, self.starts
+        );
     }
 
     /// Returns the content of the uniform buffer. Uniforms without a value are 0.
     pub fn encode(&self, values: &HashMap<String, UniformValue>) -> Result<Vec<u8>> {
         let mut bytes = vec![];
+        let mut errors = vec![];
+        let mut written = HashSet::new();
         for uniform in &self.uniforms {
             let start = bytes.len();
             bytes.resize(start + uniform.kind.columns * COLUMN, 0);
             if let Some(value) = values.get(&uniform.name) {
-                uniform.write(value, &mut bytes[start..])?;
+                match uniform.write(value, &mut bytes[start..]) {
+                    Ok(()) => drop(written.insert(&uniform.name)),
+                    Err(e) => errors.push((&uniform.name, e)),
+                }
             }
+        }
+        // With `#if`, a uniform can have several types, and only one of them has to fit.
+        errors.retain(|(name, _)| !written.contains(name));
+        if let Some((_, error)) = errors.into_iter().next() {
+            return Err(error);
         }
         // A buffer cannot be empty.
         bytes.resize(bytes.len().max(COLUMN), 0);
@@ -434,6 +531,33 @@ impl Uniform {
         }
         Ok(())
     }
+}
+
+/// Puts lines for `main` between `#ifdef` and `#endif`, if there is a condition.
+fn with_condition(condition: Option<&str>, lines: &str) -> String {
+    match condition {
+        Some(condition) => format!("#ifdef {}\n{}#endif\n", condition, lines),
+        None => lines.to_string(),
+    }
+}
+
+/// Splits at commas that are not in brackets.
+fn split_list(text: &str) -> Vec<&str> {
+    let mut parts = vec![];
+    let (mut start, mut depth) = (0, 0);
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&text[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&text[start..]);
+    parts
 }
 
 /// Replaces comments with spaces, and keeps the lines.
@@ -489,10 +613,12 @@ fn replace_words(source: &str) -> String {
 enum Part<'a> {
     /// A statement outside of functions, with its semicolon.
     Declaration(&'a str),
+    /// A line such as `#ifdef`, outside of functions.
+    Directive(&'a str),
     Other(&'a str),
 }
 
-/// Splits a shader into its declarations and the rest. The line with the version is replaced.
+/// Splits a shader into its declarations and the rest.
 fn split(source: &str) -> Vec<Part<'_>> {
     let mut parts = vec![];
     let mut start = 0;
@@ -505,8 +631,11 @@ fn split(source: &str) -> Vec<Part<'_>> {
         if is_directive {
             if depth == 0 {
                 parts.push(Part::Other(&source[start..offset]));
-                let is_version = line.trim_start()[1..].trim_start().starts_with("version");
-                parts.push(Part::Other(if is_version { VERSION } else { line }));
+                parts.push(if line.trim_start().starts_with('#') {
+                    Part::Directive(line)
+                } else {
+                    Part::Other(line)
+                });
                 start = offset + line.len();
             }
         } else {
@@ -596,8 +725,12 @@ mod test {
                 "",
                 "layout(set = 1, binding = 0) uniform _PaintrUniforms { vec4 _paintr_0; \
                  vec4 _paintr_1; vec4 _paintr_2; };",
-                "void main() { color = _paintr_0.xyz; a = _paintr_1.x; b = _paintr_2.x; \
-                 _paintr_main(); }",
+                "void main() {",
+                "color = _paintr_0.xyz;",
+                "a = _paintr_1.x;",
+                "b = _paintr_2.x;",
+                "_paintr_main();",
+                "}",
             ]
         );
     }
@@ -657,6 +790,56 @@ mod test {
     }
 
     #[test]
+    fn start_values_can_use_uniforms() {
+        let shader = Fragment::new(
+            "uniform vec2 size;\nvec2 center = size / 2., corner;\nconst float one = 1.;\n\
+             float list[2] = float[2](one, center.x);\nout vec4 frag;\n\
+             void main() { frag = vec4(center, corner.x, list[1]); }\n",
+        )
+        .unwrap();
+        check(&shader.glsl).unwrap();
+        assert!(shader.glsl.contains("vec2 center; vec2 corner;"));
+        assert!(shader.glsl.contains("const float one = 1.;"));
+        let main = shader.glsl.split("void main() {").nth(1).unwrap();
+        let lines: Vec<_> = main.trim().lines().collect();
+        assert_eq!(lines[0], "size = _paintr_0.xy;");
+        assert_eq!(lines[1], "center = size / 2.;");
+        assert_eq!(lines[2], "list = float[2](one, center.x);");
+    }
+
+    #[test]
+    fn declarations_can_have_conditions() {
+        // A guard as in included files, which is defined afterwards.
+        let shader = "#ifndef GUARD\n#define GUARD\nuniform float kept;\n#endif\n\
+                      #ifdef MISSING\nuniform float a;\nout vec4 frag;\nfloat b = a;\n#else\n\
+                      uniform vec2 a;\nout vec4 frag;\nvec2 b = a;\n#endif\n\
+                      void main() { frag = vec4(b, a.x, kept); }\n";
+        let shader = Fragment::new(shader).unwrap();
+        check(&shader.glsl).unwrap();
+        let values = |value: &dyn IntoUniformValue| {
+            HashMap::from([("a".to_string(), value.into_uniform_value())])
+        };
+        let bytes = shader.encode(&values(&(1_f32, 2_f32))).unwrap();
+        assert_eq!(floats(&bytes)[8..10], [1., 2.]);
+        assert!(shader.encode(&values(&(1_f32, 2_f32, 3_f32))).is_err());
+        let main = shader.glsl.split("void main() {").nth(1).unwrap();
+        assert!(main.contains("#ifdef _PAINTR_1\nkept = _paintr_0.x;\n#endif"));
+    }
+
+    #[test]
+    fn included_files_can_have_a_version() {
+        let shader = "// Mine\n#version 400\n#version 330 core\nout vec4 frag;\n\
+                      void main() { frag = vec4(1.); }\n";
+        let shader = Fragment::new(shader).unwrap();
+        check(&shader.glsl).unwrap();
+        assert_eq!(shader.glsl.matches("#version").count(), 1);
+        assert_eq!(
+            shader.glsl.lines().nth(3),
+            Some("layout(location = 0) out vec4 frag; ")
+        );
+    }
+
+    #[test]
     fn mistakes_have_a_place() {
         let shader = "#version 400\nout vec4 frag;\nvoid main() {\n  frag = mistake;\n}\n";
         let error = check(&Fragment::new(shader).unwrap().glsl).unwrap_err();
@@ -674,7 +857,10 @@ mod test {
         write("main.frag", "#include \"a.frag\"\n#include <b.frag>\nend");
         write("lib/a.frag", "a");
         // Includes itself and a file next to it.
-        write("lib/b.frag", "#include \"b.frag\"\n# include \"a.frag\"\nb");
+        write(
+            "lib/b.frag",
+            "#include \"b.frag\"\n# include \"../lib/a.frag\"\nb",
+        );
 
         let source = Source::load(folder.join("main.frag"), vec![folder.join("lib")]).unwrap();
         assert_eq!(source.text(), "a\nb\nend\n");
@@ -687,6 +873,11 @@ mod test {
         file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
         assert!(source.has_changed());
         assert!(!source.reload().unwrap().has_changed());
+
+        // A whole path, or one from the folder that the painting runs in.
+        let whole = folder.join("lib/a.frag");
+        write("main.frag", &format!("#include {:?}", whole));
+        assert_eq!(source.reload().unwrap().text(), "a\n");
 
         write("main.frag", "#include \"missing.frag\"");
         assert!(source.reload().is_err());

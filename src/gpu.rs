@@ -93,6 +93,14 @@ impl Passes {
         [1.5 / 16., 0.5 / 16.],
     ]);
 
+    fn fewer(self) -> Option<Self> {
+        match self {
+            Self::FILE => Some(Self::PREVIEW),
+            Self::PREVIEW => Some(Self::ONE),
+            _ => None,
+        }
+    }
+
     /// Returns fewer passes if they need too much memory. That is only so if the paint is kept,
     /// because each pass has its own texture then.
     fn limit(self, width: u32, height: u32, keep_paint: bool) -> Self {
@@ -103,8 +111,7 @@ impl Passes {
         if !keep_paint {
             return self;
         }
-        [self, Self::PREVIEW]
-            .into_iter()
+        std::iter::successors(Some(self), |passes| passes.fewer())
             .find(|passes| bytes(*passes) <= 4 << 30)
             .unwrap_or(Self::ONE)
     }
@@ -328,6 +335,11 @@ impl Gpu {
         Ok((gpu, adapter))
     }
 
+    /// Whether the graphics card can paint with 32 bits per channel, and not only 16.
+    pub(crate) fn is_precise(&self) -> bool {
+        self.format == TextureFormat::Rgba32Float
+    }
+
     pub(crate) fn device(&self) -> &Device {
         &self.device
     }
@@ -458,6 +470,23 @@ impl Gpu {
         keep_paint: bool,
     ) -> Result<Sheet> {
         let passes = passes.limit(width, height, keep_paint);
+        let sheet = self.try_build_sheet(width, height, passes, keep_paint);
+        match passes.fewer() {
+            // Without kept paint, the passes share their memory.
+            Some(fewer) if keep_paint && sheet.is_err() => {
+                self.build_sheet(width, height, fewer, keep_paint)
+            }
+            _ => sheet,
+        }
+    }
+
+    fn try_build_sheet(
+        &self,
+        width: u32,
+        height: u32,
+        passes: Passes,
+        keep_paint: bool,
+    ) -> Result<Sheet> {
         let limit = self.device.limits().max_texture_dimension_2d;
         if width == 0 || height == 0 {
             bail!(
@@ -617,20 +646,32 @@ impl Gpu {
             );
         }
         let uniforms = shader.program.fragment.encode(&values)?;
+        let (vertices, count) = (bytemuck::cast_slice(&vertices), indices.len() as u32);
+        let indices = bytemuck::cast_slice(&indices);
+        let limit = self.device.limits().max_buffer_size;
+        if vertices.len().max(indices.len()) as u64 > limit {
+            bail!(
+                "the painting has more shapes in a row with the same shader than the graphics card can paint at once"
+            );
+        }
         self.check(|| {
-            let buffer = |contents, usage| {
-                self.device.create_buffer_init(&BufferInitDescriptor {
+            // `create_buffer_init` would panic without enough memory.
+            let buffer = |contents: &[u8], usage| {
+                let buffer = self.device.create_buffer(&BufferDescriptor {
                     label: Some("triangles"),
-                    contents,
-                    usage,
-                })
+                    size: contents.len() as u64,
+                    usage: usage | BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.queue.write_buffer(&buffer, 0, contents);
+                buffer
             };
             Some(Batch {
                 program: shader.program.clone(),
                 uniforms: self.uniform_group(&uniforms),
-                vertices: buffer(bytemuck::cast_slice(&vertices), BufferUsages::VERTEX),
-                indices: buffer(bytemuck::cast_slice(&indices), BufferUsages::INDEX),
-                count: indices.len() as u32,
+                vertices: buffer(vertices, BufferUsages::VERTEX),
+                indices: buffer(indices, BufferUsages::INDEX),
+                count,
             })
         })
     }
