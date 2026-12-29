@@ -364,7 +364,9 @@ impl Fragment {
                         );
                     }
                     write!(new, "layout(location = 0) out vec4 {}; ", name)?;
-                    let line = format!("{}.rgb *= {}.a;\n", name, name);
+                    // The shader can have macros with names like `a`, so this does not use `.a`.
+                    let alpha = format!("{}[3]", name);
+                    let line = format!("{name} *= vec4({alpha}, {alpha}, {alpha}, 1.);\n");
                     self.ends += &with_condition(condition, &line);
                 }
             }
@@ -738,7 +740,7 @@ mod test {
                 "a = _paintr_1.x;",
                 "b = _paintr_2.x;",
                 "_paintr_main();",
-                "frag.rgb *= frag.a;",
+                "frag *= vec4(frag[3], frag[3], frag[3], 1.);",
                 "}",
             ]
         );
@@ -850,7 +852,7 @@ mod test {
 
     #[test]
     fn outputs_can_have_conditions() {
-        let shader = "#define A\n#ifdef A\nout vec4 one;\n#else\nout vec4 two;\n#endif\n\
+        let shader = "#define a 0.5\n#define rgb 1\n#define A\n#ifdef A\nout vec4 one;\n#else\nout vec4 two;\n#endif\n\
                       void main() {\n#ifdef A\none = vec4(1.);\n#else\ntwo = vec4(1.);\n#endif\n}\n";
         let shader = Fragment::new(shader).unwrap();
         check(&shader.glsl).unwrap();
@@ -858,7 +860,7 @@ mod test {
         assert!(
             shader
                 .glsl
-                .contains("#ifdef _PAINTR_1\none.rgb *= one.a;\n#endif")
+                .contains("#ifdef _PAINTR_1\none *= vec4(one[3], one[3], one[3], 1.);\n#endif")
         );
     }
 

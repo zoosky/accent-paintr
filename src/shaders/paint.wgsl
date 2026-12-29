@@ -28,3 +28,8 @@ fn main(@location(0) position: vec2f, @location(1) color: vec4f) -> Corner {
 fn nothing() -> @location(0) vec4f {
     return vec4f(0.);
 }
+
+@fragment
+fn white() -> @location(0) vec4f {
+    return vec4f(1.);
+}

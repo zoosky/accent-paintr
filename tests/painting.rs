@@ -23,6 +23,7 @@ fn paint(name: &str, ctx: Context, canvas: &mut Canvas) {
     match name {
         "blends" => paint_blends(ctx, canvas),
         "clips" => paint_clips(ctx, canvas),
+        "crossings" => paint_crossings(ctx, canvas),
         // Stripes from 0 to 2 percent of light.
         "dark" => {
             for x in 0..SIZE {
@@ -798,6 +799,9 @@ struct Shapes(Rect, Rect);
 
 impl Paint for Shapes {
     fn paint(&self, canvas: &mut Canvas) {
+        // The paint inside of the clip keeps its own look.
+        canvas.set_color(LinSrgb::new(0., 1., 1.));
+        canvas.set_blend_mode(BlendMode::Add);
         canvas.paint(Filled(self.0));
         canvas.paint(Stroked {
             element: self.1,
@@ -838,6 +842,78 @@ fn clips_limit_the_paint(output: &Path) {
     let svg = fs::read_to_string(&save(output, "clips", &["--format", "svg"])[0]).unwrap();
     assert_eq!(svg.matches("<g").count(), svg.matches("</g>").count());
     assert!(svg.contains("<clipPath") && svg.contains("<mask"));
+}
+
+/// A column for each blend mode. A line crosses itself in it, in a clip, and below it is paint on top
+/// of more light than white.
+fn paint_crossings(ctx: Context, canvas: &mut Canvas) {
+    let gray = |light| LinSrgb::new(light, light, light);
+    canvas.set_color(gray(0.25));
+    canvas.paint(Filled(ctx.world));
+    for (i, blend) in MODES.into_iter().enumerate() {
+        let x = i as f32 * 16.;
+        let column = Rect {
+            bottom_left: P2::new(x, 0.),
+            width: 16.,
+            height: 64.,
+        };
+        canvas.clip(column, |canvas| {
+            canvas.set_color(gray(0.5));
+            canvas.set_blend_mode(blend);
+            canvas.move_to(P2::new(x - 4., 36.));
+            canvas.line_to(P2::new(x + 20., 60.));
+            canvas.line_to(P2::new(x + 20., 36.));
+            canvas.line_to(P2::new(x - 4., 60.));
+            canvas.set_stroke_width(6.);
+            canvas.stroke();
+
+            canvas.set_color(gray(1.));
+            for _ in 0..2 {
+                canvas.paint(Filled(Rect {
+                    height: 20.,
+                    ..column
+                }));
+            }
+            canvas.set_color(gray(0.5));
+            canvas.set_blend_mode(BlendMode::Multiply);
+            canvas.paint(Filled(Rect {
+                height: 20.,
+                ..column
+            }));
+        });
+        canvas.set_blend_mode(BlendMode::Normal);
+    }
+}
+
+fn crossings_are_mixed_once(output: &Path) {
+    let picture = image::open(&save(output, "crossings", &[])[0]).unwrap();
+    let light = |x, y: u32| f32::from(picture.get_pixel(x, SIZE - 1 - y).0[0]);
+    for (i, line, below) in [
+        (0, 0.5, 0.5),
+        (1, 0.125, 0.125),
+        (2, 0.625, 0.5),
+        (3, 0.75, 0.5),
+    ] {
+        let x = i * 16 + 8;
+        // The crossing, one arm, next to the line, and the paint below.
+        for (x, y, expected) in [
+            (x, 48, line),
+            (x - 6, 42, line),
+            (x, 38, 0.25),
+            (x, 10, below),
+        ] {
+            let expected = to_srgb(expected) * 255.;
+            let painted = light(x, y);
+            assert!(
+                (painted - expected).abs() <= 1.1,
+                "{}, {}: {} and not {}",
+                x,
+                y,
+                painted,
+                expected
+            );
+        }
+    }
 }
 
 fn images_keep_their_colors(output: &Path) {
@@ -985,7 +1061,8 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 25] = [
+    let tests: [(&str, Test); 26] = [
+        ("crossings_are_mixed_once", crossings_are_mixed_once),
         (
             "blend_modes_have_the_right_colors",
             blend_modes_have_the_right_colors,

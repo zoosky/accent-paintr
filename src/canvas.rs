@@ -179,12 +179,19 @@ impl Canvas {
         let outer = self.clip.take();
         let start = self.elements.len();
         self.clear_path();
+        // The shape can set these too.
+        let (color, brush, shader) = (self.color, self.brush.clone(), self.shader.clone());
+        let line = (self.stroke_width, self.line_ends, self.line_corners);
+        let blend = self.blend;
         shape.paint(self);
         if self.started || self.path_problem.is_some() {
             self.fill();
         }
         let shapes = self.elements.split_off(start);
         self.clip = outer.clone();
+        (self.color, self.brush, self.shader) = (color, brush, shader);
+        (self.stroke_width, self.line_ends, self.line_corners) = line;
+        self.blend = blend;
 
         let level = outer.as_ref().map_or(0, |clip| clip.level) + 1;
         let problem = if shapes.iter().any(|shape| shape.clip.is_some()) {

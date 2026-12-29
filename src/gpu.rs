@@ -72,35 +72,61 @@ const fn mix(src_factor: BlendFactor, dst_factor: BlendFactor) -> BlendState {
     }
 }
 
-/// The steps to paint a path. The first list has one for each blend mode, in their order.
-const STEPS: [(BlendState, ColorWrites); 5] = [
-    (BlendState::PREMULTIPLIED_ALPHA_BLENDING, ColorWrites::ALL),
-    // `Multiply` has a second step, because only two factors are possible at once. This one is right
-    // where the paint below is opaque.
-    (
-        mix(BlendFactor::Dst, BlendFactor::OneMinusSrcAlpha),
-        ColorWrites::COLOR,
-    ),
-    (
-        mix(BlendFactor::One, BlendFactor::OneMinusSrc),
-        ColorWrites::ALL,
-    ),
-    (mix(BlendFactor::One, BlendFactor::One), ColorWrites::ALL),
-    // Adds the new color where there is no paint below.
-    (
-        mix(BlendFactor::OneMinusDstAlpha, BlendFactor::One),
-        ColorWrites::ALL,
-    ),
-];
+/// How a pipeline mixes the new color, which parts it changes, and what it does with the number of
+/// clips.
+type Step = (BlendState, ColorWrites, StencilOperation);
 
-fn steps(blend: BlendMode) -> &'static [usize] {
-    match blend {
-        BlendMode::Normal => &[0],
-        BlendMode::Multiply => &[1, 4],
-        BlendMode::Screen => &[2],
-        BlendMode::Add => &[3],
-    }
-}
+const NORMAL: Step = (
+    BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+    ColorWrites::ALL,
+    StencilOperation::Keep,
+);
+
+/// The two steps of the other blend modes. Lines can cross themselves, but must be mixed only once.
+/// So the first step raises the number of clips where it paints, and does not paint there again. The
+/// second step paints only there, and lowers the number.
+const FIRST: StencilOperation = StencilOperation::IncrementClamp;
+const SECOND: StencilOperation = StencilOperation::DecrementClamp;
+
+/// Right where the paint below is opaque. More than two factors are not possible at once.
+const MULTIPLY: Step = (
+    mix(BlendFactor::Dst, BlendFactor::OneMinusSrcAlpha),
+    ColorWrites::COLOR,
+    FIRST,
+);
+/// Adds the new color where there is no paint below.
+const MULTIPLY_REST: Step = (
+    mix(BlendFactor::OneMinusDstAlpha, BlendFactor::One),
+    ColorWrites::ALL,
+    SECOND,
+);
+const SCREEN: Step = (
+    mix(BlendFactor::One, BlendFactor::OneMinusSrc),
+    ColorWrites::ALL,
+    FIRST,
+);
+const ADD: Step = (
+    mix(BlendFactor::One, BlendFactor::One),
+    ColorWrites::ALL,
+    FIRST,
+);
+/// Paints with white, but keeps darker colors. The sheet could have more light than white, and later
+/// paint would be mixed with that.
+const LIMIT: Step = (
+    BlendState {
+        color: BlendComponent {
+            src_factor: BlendFactor::One,
+            dst_factor: BlendFactor::One,
+            operation: BlendOperation::Min,
+        },
+        alpha: BlendComponent::OVER,
+    },
+    ColorWrites::COLOR,
+    SECOND,
+);
+
+/// The steps that use the shader of the element.
+const STEPS: [Step; 5] = [NORMAL, MULTIPLY, MULTIPLY_REST, SCREEN, ADD];
 
 /// A compiled fragment shader.
 pub struct Program {
@@ -120,8 +146,8 @@ pub struct Clip {
 }
 
 impl Clip {
-    /// The largest number in `CLIP_FORMAT`.
-    pub const MAX_LEVEL: u32 = 255;
+    /// The largest number in `CLIP_FORMAT` is 255, and blend modes need one more than there are clips.
+    pub const MAX_LEVEL: u32 = 254;
 
     /// Returns the outer clips and this one, from the outermost.
     pub fn chain(clip: Option<&Rc<Self>>) -> Vec<Rc<Self>> {
@@ -276,6 +302,8 @@ pub struct Gpu {
     /// For the shapes of clips.
     enter: Option<RenderPipeline>,
     leave: Option<RenderPipeline>,
+    /// For `LIMIT`.
+    limit: Option<RenderPipeline>,
     average_layout: BindGroupLayout,
     average: RenderPipeline,
     program: Option<Rc<Program>>,
@@ -301,7 +329,7 @@ struct Batch {
     level: u32,
 }
 
-enum Step {
+enum Work {
     Paint(Batch),
     /// Changes the number of clips for the samples in a shape that have this number.
     Clip {
@@ -492,6 +520,7 @@ impl Gpu {
             vertex_shader,
             enter: None,
             leave: None,
+            limit: None,
             average_layout,
             average,
             program: None,
@@ -500,6 +529,7 @@ impl Gpu {
             image: None,
         };
         gpu.enter = Some(gpu.build_clip_pipeline(StencilOperation::IncrementClamp)?);
+        gpu.limit = Some(gpu.build_limit_pipeline()?);
         gpu.leave = Some(gpu.build_clip_pipeline(StencilOperation::DecrementClamp)?);
         gpu.program = Some(gpu.compile_glsl(FRAGMENT_SHADER)?);
         gpu.gradient = Some(gpu.compile_glsl(GRADIENT_SHADER)?);
@@ -630,7 +660,7 @@ impl Gpu {
         if let Some(pipeline) = known.get() {
             return Ok(pipeline.clone());
         }
-        let (blend, write_mask) = STEPS[step];
+        let (blend, write_mask, change) = STEPS[step];
         let pipeline = self.check(|| {
             self.build_pipeline(
                 &program.shader,
@@ -641,7 +671,7 @@ impl Gpu {
                     blend: Some(blend),
                     write_mask,
                 },
-                StencilOperation::Keep,
+                change,
             )
         })?;
         Ok(known.get_or_init(|| pipeline).clone())
@@ -666,6 +696,23 @@ impl Gpu {
                     format: self.format,
                     blend: None,
                     write_mask: ColorWrites::empty(),
+                },
+                change,
+            )
+        })
+    }
+
+    fn build_limit_pipeline(&self) -> Result<RenderPipeline> {
+        let (blend, write_mask, change) = LIMIT;
+        self.check(|| {
+            self.build_pipeline(
+                &self.vertex_shader,
+                "white",
+                &self.paint_layout,
+                ColorTargetState {
+                    format: self.format,
+                    blend: Some(blend),
+                    write_mask,
                 },
                 change,
             )
@@ -983,14 +1030,14 @@ impl Gpu {
                 pass.set_bind_group(0, &view, &[]);
                 for step in &steps {
                     let triangles = match step {
-                        Step::Paint(batch) => &batch.triangles,
-                        Step::Clip { triangles, .. } => triangles,
+                        Work::Paint(batch) => &batch.triangles,
+                        Work::Clip { triangles, .. } => triangles,
                     };
                     pass.set_vertex_buffer(0, triangles.vertices.slice(..));
                     pass.set_index_buffer(triangles.indices.slice(..), IndexFormat::Uint32);
                     let all = 0..triangles.parts.last().map_or(0, |part| part.end);
                     match step {
-                        Step::Clip { level, enter, .. } => {
+                        Work::Clip { level, enter, .. } => {
                             let pipeline = if *enter { &self.enter } else { &self.leave };
                             pass.set_pipeline(
                                 pipeline.as_ref().expect("it is set in the constructor"),
@@ -998,7 +1045,7 @@ impl Gpu {
                             pass.set_stencil_reference(*level);
                             pass.draw_indexed(all, 0, 0..1);
                         }
-                        Step::Paint(batch) => {
+                        Work::Paint(batch) => {
                             pass.set_stencil_reference(batch.level);
                             pass.set_bind_group(1, &batch.uniforms, &[]);
                             if let Some(image) = &batch.image {
@@ -1011,7 +1058,8 @@ impl Gpu {
                             }
                             // Each element needs all steps before the next one.
                             for part in &triangles.parts {
-                                for pipeline in &batch.pipelines {
+                                for (i, pipeline) in (0..).zip(&batch.pipelines) {
+                                    pass.set_stencil_reference(batch.level + i);
                                     pass.set_pipeline(pipeline);
                                     pass.draw_indexed(part.clone(), 0, 0..1);
                                 }
@@ -1044,7 +1092,7 @@ impl Gpu {
         Ok(())
     }
 
-    fn build_steps(&self, output: [f32; 2], elements: &[Element]) -> Result<Vec<Step>> {
+    fn build_steps(&self, output: [f32; 2], elements: &[Element]) -> Result<Vec<Work>> {
         let mut steps = vec![];
         // The clips around the current element, with their triangles.
         let mut open: Vec<(Rc<Clip>, Option<Rc<Triangles>>)> = vec![];
@@ -1056,7 +1104,7 @@ impl Gpu {
             let clips = Clip::chain(batch[0].clip.as_ref());
             let same = count_same(open.iter().map(|(clip, _)| clip), &clips);
             for (clip, triangles) in open.drain(same..).rev() {
-                steps.extend(triangles.map(|triangles| Step::Clip {
+                steps.extend(triangles.map(|triangles| Work::Clip {
                     triangles,
                     level: clip.level,
                     enter: false,
@@ -1064,7 +1112,7 @@ impl Gpu {
             }
             for clip in &clips[same..] {
                 let triangles = self.build_triangles(&clip.shapes)?.map(Rc::new);
-                steps.extend(triangles.clone().map(|triangles| Step::Clip {
+                steps.extend(triangles.clone().map(|triangles| Work::Clip {
                     triangles,
                     level: clip.level - 1,
                     enter: true,
@@ -1073,7 +1121,7 @@ impl Gpu {
             }
             // Nothing is inside of a clip without a shape.
             if open.iter().all(|(_, triangles)| triangles.is_some()) {
-                steps.extend(self.build_batch(output, &batch)?.map(Step::Paint));
+                steps.extend(self.build_batch(output, &batch)?.map(Work::Paint));
             }
         }
         Ok(steps)
@@ -1104,10 +1152,15 @@ impl Gpu {
             );
         }
         let uniforms = shader.program.fragment.encode(&values)?;
-        let pipelines = steps(*blend)
-            .iter()
-            .map(|step| self.pipeline(&shader.program, *step))
-            .collect::<Result<_>>()?;
+        let pipeline = |step| self.pipeline(&shader.program, step);
+        let limit = || self.limit.clone().expect("it is set in the constructor");
+        // The numbers are places in `STEPS`.
+        let pipelines = match blend {
+            BlendMode::Normal => vec![pipeline(0)?],
+            BlendMode::Multiply => vec![pipeline(1)?, pipeline(2)?],
+            BlendMode::Screen => vec![pipeline(3)?, limit()],
+            BlendMode::Add => vec![pipeline(4)?, limit()],
+        };
         let uniforms = self.check(|| self.uniform_group(&uniforms))?;
         Ok(Some(Batch {
             pipelines,
