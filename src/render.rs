@@ -265,7 +265,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
                 self.svg.clear();
                 self.svg.add(canvas.elements(), self.gpu);
             }
-            self.encode_svg(frame)
+            self.encode_svg(frame)?
         } else if self.options.keep_paint {
             // The canvas has only the paint of this frame, but the sheet has the size of the output.
             let sheet = self.sheet().filter(|sheet| sheet.size() == output);
@@ -288,9 +288,9 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
     }
 
     /// Returns the collected paths as an SVG file.
-    fn encode_svg(&self, frame: usize) -> Vec<u8> {
+    fn encode_svg(&self, frame: usize) -> Result<Vec<u8>> {
         let texts = settings::describe(&self.options, frame, self.commit);
-        self.svg.file(&texts).into_bytes()
+        Ok(self.svg.file(&texts)?.into_bytes())
     }
 
     /// Returns a painted sheet as a PNG file.
@@ -400,7 +400,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
             let file = output_path(frame_number, current_seed);
             let content = match self.sheet() {
                 Some(sheet) => self.encode(sheet, frame_number)?,
-                None => self.encode_svg(frame_number),
+                None => self.encode_svg(frame_number)?,
             };
             std::fs::write(&file, content)
                 .map_err(|e| anyhow::anyhow!("could not save {}: {}", file.display(), e))?;

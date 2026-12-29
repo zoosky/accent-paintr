@@ -1,6 +1,8 @@
 //! Paintings as SVG files.
 
-use crate::{Gpu, P2, PaperSize, World, gpu::Element, raster::Method, render::encode_pixel};
+use crate::{
+    Gpu, P2, PaperSize, Result, World, gpu::Element, raster::Method, render::encode_pixel,
+};
 use lyon_path::{Path, PathEvent};
 use palette::LinSrgba;
 use std::fmt::Write;
@@ -20,6 +22,10 @@ pub struct Svg {
     /// How many digits after the point the numbers have.
     digits: usize,
     paths: String,
+    /// The most bytes of paths. With `--keep-paint`, a preview could collect them for hours.
+    limit: usize,
+    /// Whether there were more paths than that.
+    is_full: bool,
     warned: bool,
 }
 
@@ -45,12 +51,15 @@ impl Svg {
             // As many as the numbers of the canvas have, which are precise to about 7 digits.
             digits: (6. - width.max(height).log10().floor()).clamp(0., 40.) as usize,
             paths: String::new(),
+            limit: 1_000_000_000,
+            is_full: false,
             warned: false,
         }
     }
 
     pub fn clear(&mut self) {
         self.paths.clear();
+        self.is_full = false;
     }
 
     /// Adds what was painted on a canvas. Warns once if a custom shader gets lost.
@@ -67,6 +76,9 @@ impl Svg {
     }
 
     fn add_path(&mut self, path: &Path, color: LinSrgba, method: Method) {
+        if self.is_full {
+            return;
+        }
         let [red, green, blue, _] = encode_pixel::<u8>([color.red, color.green, color.blue, 1.]);
         let paint = format!("#{:02x}{:02x}{:02x}", red, green, blue);
         let [.., alpha] = encode_pixel::<f32>([0., 0., 0., color.alpha]);
@@ -84,6 +96,10 @@ impl Svg {
             ),
         };
         let _ = writeln!(self.paths, "<path {} d=\"{}\"/>", look, self.outline(path));
+        if self.paths.len() > self.limit {
+            self.is_full = true;
+            self.paths = String::new();
+        }
     }
 
     fn outline(&self, path: &Path) -> String {
@@ -112,12 +128,18 @@ impl Svg {
     }
 
     /// Returns the file. The names and values say how it was painted.
-    pub fn file(&self, texts: &[(&str, String)]) -> String {
+    pub fn file(&self, texts: &[(&str, String)]) -> Result<String> {
+        if self.is_full {
+            anyhow::bail!(
+                "the SVG file would be larger than {} MB, because it has too many paths",
+                self.limit / 1_000_000
+            );
+        }
         let mut info = String::new();
         for (name, text) in texts {
             let _ = writeln!(info, "{}: {}", name, text);
         }
-        format!(
+        Ok(format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" \
              viewBox=\"0 0 {} {}\" fill-rule=\"evenodd\" stroke-miterlimit=\"{}\">\n\
              <metadata>\n{}</metadata>\n{}</svg>\n",
@@ -128,7 +150,7 @@ impl Svg {
             MITER_LIMIT,
             info,
             self.paths
-        )
+        ))
     }
 }
 
@@ -188,8 +210,36 @@ mod test {
     }
 
     #[test]
+    fn too_many_paths_give_an_error() {
+        let mut path = Path::svg_builder();
+        path.move_to(P2::new(0., 0.));
+        path.line_to(P2::new(1., 1.));
+        let path = path.build();
+        let mut svg = svg("--width 10");
+        svg.limit = 100;
+        let white = LinSrgba::new(1., 1., 1., 1.);
+        svg.add_path(&path, white, Method::Fill);
+        assert!(svg.file(&[]).is_ok());
+        for _ in 0..5 {
+            svg.add_path(&path, white, Method::Fill);
+        }
+        assert!(svg.file(&[]).is_err());
+        assert!(svg.paths.is_empty());
+        svg.clear();
+        assert!(svg.file(&[]).is_ok());
+    }
+
+    #[test]
     fn the_size_is_the_one_of_the_world_or_the_paper() {
-        let start = |args: &str| svg(args).file(&[]).lines().next().unwrap().to_string();
+        let start = |args: &str| {
+            svg(args)
+                .file(&[])
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap()
+                .to_string()
+        };
         let world = start("--width 30 --height 40.5 --scale 7");
         assert!(world.contains("width=\"30\" height=\"40.5\" viewBox=\"0 0 30 40.5\""));
         // Turned to match the world.
