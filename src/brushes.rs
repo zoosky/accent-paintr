@@ -1,9 +1,10 @@
 //! Values for the shaders that paint gradients and images. The shaders work in pixels.
 
 use crate::uniforms::{IntoUniformValue, UniformValue};
-use accent_paintr_core::{P2, element::GradientShape, gradient::Gradient, picture::PlacedImage};
+use accent_paintr_core::{
+    P2, element::GradientShape, encode::half_size, gradient::Gradient, picture::PlacedImage,
+};
 use half::f16;
-use rayon::prelude::*;
 use std::collections::HashMap;
 
 /// A pixel in linear light, multiplied with its opacity.
@@ -57,32 +58,9 @@ pub fn image_values(image: &PlacedImage, scale: f32) -> Values {
 /// image that is painted much smaller would show only some of its pixels.
 pub fn smaller_versions(size: (u32, u32), pixels: &[Pixel]) -> Vec<Vec<Pixel>> {
     let mut versions = vec![pixels.to_vec()];
-    let (mut width, mut height) = (size.0 as usize, size.1 as usize);
+    let (mut width, mut height) = size;
     while width > 1 || height > 1 {
-        let large = &versions[versions.len() - 1];
-        let small = ((width / 2).max(1), (height / 2).max(1));
-        // The pixels of the large version that belong to one of the small version. With an odd
-        // size, these are up to three.
-        let range = |i: usize, small: usize, large: usize| {
-            i * large / small..((i + 1) * large).div_ceil(small)
-        };
-        let next = (0..small.0 * small.1)
-            .into_par_iter()
-            .map(|i| {
-                let rows = range(i / small.0, small.1, height);
-                let columns = range(i % small.0, small.0, width);
-                let count = (rows.len() * columns.len()) as f32;
-                let mut sum = [0.; 4];
-                for y in rows {
-                    for pixel in &large[y * width + columns.start..y * width + columns.end] {
-                        for (sum, value) in sum.iter_mut().zip(pixel) {
-                            *sum += value.to_f32();
-                        }
-                    }
-                }
-                sum.map(|sum: f32| f16::from_f32(sum / count))
-            })
-            .collect();
+        let (small, next) = half_size((width, height), &versions[versions.len() - 1]);
         versions.push(next);
         (width, height) = small;
     }

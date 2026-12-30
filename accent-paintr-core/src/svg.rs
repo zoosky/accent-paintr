@@ -14,6 +14,9 @@ use std::{fmt::Write, rc::Rc};
 /// the rasterizer half of it, so this is twice its limit.
 const MITER_LIMIT: f32 = 2. * Line::MITER_LIMIT;
 
+/// The most paths that show a photo together. Each counts as two nodes, and resvg reads at most a million.
+const MAX_JOINED: usize = 10_000;
+
 /// How a picture fits into a web page, for `Picture::svg`.
 #[derive(Debug, Clone)]
 pub struct SvgOptions {
@@ -70,6 +73,9 @@ pub struct Svg {
     prefix: String,
     /// Whether images with a link are not stored in the file.
     uses_links: bool,
+    /// The pixels per unit of the world, if the program that draws the file does not smooth images that
+    /// it makes smaller. Such images are stored smaller then.
+    pixels: Option<f64>,
     /// Whether to go on after the limit, to know how large the picture would be.
     is_counting: bool,
     /// The bytes of paths that were left out.
@@ -88,8 +94,12 @@ pub struct Svg {
     /// The last gradient, and how many there are.
     gradient: Option<Rc<Gradient>>,
     gradients: usize,
-    /// The images that the file has already, and how often they were placed.
-    images: Vec<Image>,
+    /// The images that the file has already, the size they are stored with, and how often they were placed.
+    images: Vec<(Image, (u32, u32))>,
+    /// How many bytes of the paths are images.
+    image_bytes: usize,
+    /// How many groups of paths show a photo together.
+    joined: usize,
     places: usize,
     /// The last image and its place.
     place: Option<PlacedImage>,
@@ -125,6 +135,7 @@ impl Svg {
         Self {
             prefix: String::new(),
             uses_links: false,
+            pixels: None,
             is_counting: false,
             dropped: 0,
             size,
@@ -136,6 +147,8 @@ impl Svg {
             gradient: None,
             gradients: 0,
             images: vec![],
+            image_bytes: 0,
+            joined: 0,
             places: 0,
             place: None,
             clips: vec![],
@@ -144,6 +157,15 @@ impl Svg {
             limit: 1_000_000_000,
             is_full: false,
             lost_shader: false,
+        }
+    }
+
+    /// For drawing the picture with as many pixels as its world has.
+    #[cfg(feature = "pixels")]
+    pub(crate) fn for_pixels(world: &World) -> Self {
+        Self {
+            pixels: Some(world.scale.into()),
+            ..Self::new(world, None)
         }
     }
 
@@ -177,6 +199,8 @@ impl Svg {
         self.gradient = None;
         self.gradients = 0;
         self.images.clear();
+        self.image_bytes = 0;
+        self.joined = 0;
         self.places = 0;
         self.place = None;
         self.clips.clear();
@@ -193,12 +217,22 @@ impl Svg {
 
     /// Adds what was painted on a canvas.
     pub fn add(&mut self, elements: &[Element]) -> Result<()> {
-        for element in elements {
+        self.add_part(elements, usize::MAX).map(|_| ())
+    }
+
+    /// Adds elements until the paths have this many bytes, without the images. Returns how many it
+    /// added, which is at least one.
+    pub(crate) fn add_part(&mut self, elements: &[Element], size: usize) -> Result<usize> {
+        let mut added = 0;
+        while added < elements.len() && self.paths.len().saturating_sub(self.image_bytes) < size {
+            let rest = &elements[added..];
+            let element = &rest[0];
             self.lost_shader |= element.has_shader();
             if self.is_closed() {
-                return Ok(());
+                return Ok(elements.len());
             }
             self.enter_clip(element.clip.as_ref());
+            added += 1;
             match &element.brush {
                 Brush::Gradient(gradient) => {
                     self.add_gradient(gradient);
@@ -208,7 +242,13 @@ impl Svg {
                 Brush::Image(image) => {
                     self.add_image(image)?;
                     let paint = format!("url(#{}place-{})", self.prefix, self.places);
-                    self.add_element(element, &paint, 1.);
+                    match self.count_joined(rest) {
+                        0 | 1 => self.add_element(element, &paint, 1.),
+                        count => {
+                            self.add_joined(&rest[..count], &paint);
+                            added += count - 1;
+                        }
+                    }
                 }
                 Brush::Color => {
                     let (paint, alpha) = encode(element.color);
@@ -217,7 +257,65 @@ impl Svg {
             }
         }
         self.enter_clip(None);
-        Ok(())
+        Ok(added)
+    }
+
+    /// Returns how many elements at the start can be painted at once, because they show the same photo.
+    /// Programs that draw the file would paint the whole photo again for each. With transparent
+    /// pixels, it matters how often a place is painted.
+    fn count_joined(&self, elements: &[Element]) -> usize {
+        let Brush::Image(first) = &elements[0].brush else {
+            return 0;
+        };
+        if self.pixels.is_none() {
+            return 0;
+        }
+        let clip = elements[0].clip.as_ref().map(Rc::as_ptr);
+        let count = elements
+            .iter()
+            .take(MAX_JOINED)
+            .take_while(|element| {
+                let is_same = match &element.brush {
+                    Brush::Image(image) => {
+                        image.image.is_same(&first.image) && image.rect == first.rect
+                    }
+                    _ => false,
+                };
+                is_same
+                    && element.blend == BlendMode::Normal
+                    && element.clip.as_ref().map(Rc::as_ptr) == clip
+            })
+            .count();
+        // This looks at all pixels, so it comes last.
+        if count > 1 && first.image.is_opaque() {
+            count
+        } else {
+            0
+        }
+    }
+
+    /// Paints the photo once, where the elements are.
+    fn add_joined(&mut self, elements: &[Element], paint: &str) {
+        self.enter_group();
+        self.joined += 1;
+        let size = format!(
+            "width=\"{}\" height=\"{}\"",
+            round(self.view.0, self.fine_digits),
+            round(self.view.1, self.fine_digits)
+        );
+        let _ = writeln!(
+            self.paths,
+            "<mask id=\"joined-{}\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" {}>",
+            self.joined, size
+        );
+        for element in elements {
+            self.add_path(&element.path, "#fff", 1., element.raster_method, "");
+        }
+        let _ = writeln!(
+            self.paths,
+            "</mask><rect {} fill=\"{}\" mask=\"url(#joined-{})\"/>",
+            size, paint, self.joined
+        );
     }
 
     /// Adds the clips around the next path, if they are not the same as before.
@@ -275,6 +373,16 @@ impl Svg {
         }
     }
 
+    /// Opens a group with the last clip, if there is one.
+    fn enter_group(&mut self) {
+        if let Some((_, clip)) = self.clips.last()
+            && !self.in_group
+        {
+            let _ = writeln!(self.paths, "<g{}>", clip);
+            self.in_group = true;
+        }
+    }
+
     fn leave_group(&mut self) {
         if std::mem::take(&mut self.in_group) {
             self.paths += "</g>\n";
@@ -297,11 +405,7 @@ impl Svg {
                 look = clip.unwrap_or_default();
                 let _ = write!(look, " style=\"mix-blend-mode:{}\"", mode);
             }
-            (None, Some(clip)) if !self.in_group => {
-                let _ = writeln!(self.paths, "<g{}>", clip);
-                self.in_group = true;
-            }
-            _ => {}
+            (None, _) => self.enter_group(),
         }
         self.add_path(&element.path, paint, alpha, element.raster_method, &look);
     }
@@ -316,7 +420,9 @@ impl Svg {
         if self.is_closed() || self.place.as_ref().is_some_and(is_same) {
             return Ok(());
         }
-        let known = self.images.iter().position(is_known);
+        let size = self.stored_size(placed);
+        let is_stored = |(image, stored): &(Image, (u32, u32))| is_known(image) && *stored == size;
+        let known = self.images.iter().position(is_stored);
         self.place = Some(placed.clone());
         let (width, height) = placed.image.size();
         let index = match known {
@@ -325,10 +431,11 @@ impl Svg {
                 let address = match placed.image.link() {
                     Some(link) if self.uses_links => escape(link),
                     _ => {
-                        let (kind, file) = placed.image.file()?;
+                        let (kind, file) = placed.image.shrunken(size).file()?;
                         format!("data:{};base64,{}", kind, base64(&file))
                     }
                 };
+                self.image_bytes += address.len();
                 let _ = writeln!(
                     self.paths,
                     "<defs><image id=\"{}image-{}\" width=\"{}\" height=\"{}\" \
@@ -339,7 +446,7 @@ impl Svg {
                     height,
                     address
                 );
-                self.images.push(placed.image.clone());
+                self.images.push((placed.image.clone(), size));
                 self.images.len() - 1
             }
         };
@@ -362,6 +469,26 @@ impl Svg {
             f64::from(rect.height) / f64::from(height)
         );
         Ok(())
+    }
+
+    /// Returns the width and height to store an image with. If it is shown with less than half of its
+    /// pixels in a direction, these are the pixels on the screen.
+    fn stored_size(&self, placed: &PlacedImage) -> (u32, u32) {
+        let (width, height) = placed.image.size();
+        let Some(pixels) = self.pixels else {
+            return (width, height);
+        };
+        let fit = |side: u32, place: f32| {
+            let shown = (f64::from(place.abs()) * pixels).ceil().max(1.);
+            match shown * 2. <= f64::from(side) {
+                true => shown as u32,
+                false => side,
+            }
+        };
+        (
+            fit(width, placed.rect.width),
+            fit(height, placed.rect.height),
+        )
     }
 
     /// Adds a gradient for the next paths, if it is not the same as before.

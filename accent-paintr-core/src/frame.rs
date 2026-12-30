@@ -11,6 +11,7 @@ use rand_chacha::ChaCha20Rng;
 /// A painted frame.
 pub struct Picture {
     world: World,
+    frame: usize,
     canvas: Canvas,
 }
 
@@ -37,7 +38,11 @@ impl Picture {
             paint(Context::new(world, number, &mut rng), &mut canvas);
             canvas.check()?;
             if number == frame {
-                return Ok(Self { world, canvas });
+                return Ok(Self {
+                    world,
+                    frame,
+                    canvas,
+                });
             }
             number += 1;
         }
@@ -49,6 +54,33 @@ impl Picture {
     /// the SVG. If the picture is larger than the limit, the error says how large it is.
     pub fn svg(&self, options: &SvgOptions) -> Result<String> {
         svg::page(self, options)
+    }
+
+    /// Returns the picture as a JPEG or PNG file, painted without a graphics card. The file has as many
+    /// pixels as the world, multiplied with its scale. It also stores the seed and the size.
+    ///
+    /// Colors have 8 bits while painting. Paint with an opacity below about 0.002 changes nothing, so
+    /// tones from thousands of very faint layers are lost.
+    #[cfg(feature = "pixels")]
+    pub fn image_file(&self, options: &crate::pixels::ImageOptions) -> Result<Vec<u8>> {
+        crate::pixels::file(self, options)
+    }
+
+    /// Returns names and values that say how the picture was painted, like in the files of the
+    /// desktop tool.
+    pub fn describe(&self) -> Vec<(String, String)> {
+        let texts = [
+            (
+                "Software",
+                format!("accent-paintr {}", env!("CARGO_PKG_VERSION")),
+            ),
+            ("Seed", self.world.seed.to_string()),
+            ("Frame", self.frame.to_string()),
+            ("Width", self.world.width.to_string()),
+            ("Height", self.world.height.to_string()),
+            ("Scale", self.world.scale.to_string()),
+        ];
+        texts.map(|(name, text)| (name.to_string(), text)).to_vec()
     }
 
     /// Whether a path has a custom shader. Only the desktop tool can paint them. Everywhere else, such

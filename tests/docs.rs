@@ -154,7 +154,11 @@ fn code_blocks_match_the_code() {
         path.components().count() == 2
             || (path.components().count() == 3 && path.ends_with("main.rs"))
     });
-    for folder in ["src", "accent-paintr-core/src"] {
+    for folder in [
+        "src",
+        "accent-paintr-core/src",
+        "accent-paintr-core/examples",
+    ] {
         rust.extend(read_files(&root().join(folder), "rs"));
     }
     let shaders = read_files(&root().join("examples"), "frag");

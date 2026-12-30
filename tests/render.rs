@@ -7,8 +7,8 @@
 //! This needs a graphics card, or on Linux a Vulkan driver that paints without one, but no display.
 //! It has its own `main` instead of the test harness, and paints one example at a time.
 
+use accent_paintr_core::pixels;
 use image::{DynamicImage, GenericImageView, imageops::FilterType};
-use resvg::{tiny_skia, usvg};
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -272,7 +272,7 @@ fn paint(
         return open(save("png")?);
     }
     let (png, svg) = thread::scope(|scope| {
-        let svg = scope.spawn(|| draw_svg(&save("svg")?));
+        let svg = scope.spawn(|| draw_svg(&save("svg")?, size));
         (save("png").and_then(open), svg.join().unwrap())
     });
     let png = png?;
@@ -287,14 +287,10 @@ fn paint(
     Ok(png)
 }
 
-/// Draws an SVG file with another program than this one.
-fn draw_svg(file: &Path) -> Result<DynamicImage, String> {
+/// Draws an SVG file without a graphics card, like `Picture::image_file`.
+fn draw_svg(file: &Path, size: (u32, u32)) -> Result<DynamicImage, String> {
     let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let (options, resolvers) = Default::default();
-    let tree = usvg::Tree::from_str(&text, &options, &resolvers).map_err(|e| e.to_string())?;
-    let size = tree.size().to_int_size();
-    let mut pixels = tiny_skia::Pixmap::new(size.width(), size.height()).unwrap();
-    resvg::render(&tree, Default::default(), &mut pixels.as_mut());
+    let pixels = pixels::draw(&text, size.0, size.1).map_err(|e| e.to_string())?;
     let png = pixels.encode_png().map_err(|e| e.to_string())?;
     image::load_from_memory(&png).map_err(|e| e.to_string())
 }

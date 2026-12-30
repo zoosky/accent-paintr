@@ -1,6 +1,9 @@
 //! Image files.
 
-use crate::{Center, P2, Rect, Result, V2, encode::encode_pixel};
+use crate::{
+    Center, P2, Rect, Result, V2,
+    encode::{encode_pixel, shrink},
+};
 use half::f16;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, metadata::Orientation};
 use palette::{
@@ -98,6 +101,25 @@ impl Image {
             link: Some(address.into().into()),
             ..self
         }
+    }
+
+    /// Returns the image with this size, which is not larger than its own.
+    pub(crate) fn shrunken(&self, size: (u32, u32)) -> Self {
+        if size == self.size() || self.content.pixels.is_empty() {
+            return self.clone();
+        }
+        Self::new(Content {
+            size,
+            pixels: shrink(self.size(), self.pixels(), size),
+            prepared: RefCell::default(),
+            jpeg: None,
+        })
+    }
+
+    /// Whether no pixel is transparent.
+    pub(crate) fn is_opaque(&self) -> bool {
+        let pixels = &self.content.pixels;
+        !pixels.is_empty() && pixels.iter().all(|[.., alpha]| alpha.to_f32() >= 1.)
     }
 
     pub(crate) fn link(&self) -> Option<&str> {

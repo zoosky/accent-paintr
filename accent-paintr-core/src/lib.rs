@@ -32,6 +32,8 @@ pub mod paint;
 pub mod parameters;
 pub mod path;
 pub mod picture;
+#[cfg(feature = "pixels")]
+pub mod pixels;
 pub mod svg;
 pub mod text;
 pub mod transforms;
@@ -52,6 +54,8 @@ mod colors {
 
 /// Everything needed for painting.
 pub mod prelude {
+    #[cfg(feature = "pixels")]
+    pub use super::pixels::{ImageKind, ImageOptions};
     pub use super::{
         Angle, Context, P2, P3, Picture, Result, S2, SvgOptions, V2, V3, World,
         attributes::*,

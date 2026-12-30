@@ -28,5 +28,11 @@ rayon = "1.12"
 accent-paintr_derive = { version = "0.1.0", path = "../accent-paintr_derive" }
 noise = "0.9"
 
+# Without text, because that is painted as paths.
+resvg = { version = "0.51", default-features = false, features = ["raster-images"], optional = true }
+
 [features]
+default = ["pixels"]
+# PNG and JPEG files that are painted with the processor.
+pixels = ["dep:resvg"]
 ci = []

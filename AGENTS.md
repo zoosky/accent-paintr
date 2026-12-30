@@ -50,7 +50,9 @@ accent-paintr-core/     what a picture is; no window, no graphics card, no comma
   src/text.rs           Font, Text, Letter — text from font files as paths
   src/parameters.rs     Parameters, Choice — names, kinds and limits of parameters
   src/svg.rs            Svg — the paths as an SVG file; SvgOptions — for web pages
-  src/encode.rs         painted pixels as sRGB
+  src/encode.rs         painted pixels as sRGB, and texts in PNG files
+  src/pixels.rs         JPEG and PNG files without a graphics card (resvg), feature `pixels`
+  examples/             docs_other_programs.rs, the code of a page in docs/content/
   tests/shared/         a painting that the tests of both crates paint, and its SVG for web pages
   tests/wasi.mjs        runs the tests in WebAssembly with Node.js
 accent-paintr_derive/   proc-macro crate: the derives UniformSet, Parameters and Choice
@@ -97,6 +99,8 @@ cargo run --example simple       # run an example (opens a window)
   shader as a `CustomShader`, which only the desktop tool can read. CI checks the dependencies.
 - `tests/shared/harbor.svg` has to be the same on all systems. After a wanted change, write it again
   with `UPDATE=1 cargo test -p accent-paintr-core`, and look at it in a browser.
+- `tests/pixels.rs` compares the pixels of a JPEG file with a number, also on all systems. If it changes
+  after an update of resvg, look at the picture before you write the new number.
 - The derives name the crate `accent_paintr`. Programs that only use the core rename it in their
   `Cargo.toml`, see `accent-paintr-core/src/lib.rs`.
 - GLSL uniform names use the underscore form (`_accent_paintr_width`) because hyphens
@@ -141,7 +145,7 @@ move keeps the page's on-disk shape and rewrites references.
   docs content where it applies.
 - Do not edit `docs/output/` — it is generated.
 - `rust` and GLSL (`c`) blocks in `docs/content/` must appear word for word (indentation aside)
-  in `examples/`, `src/` or `accent-paintr-core/src/`, and the CLI help block must match `--help`. `tests/docs.rs` checks
+  in `examples/`, `src/`, or `src/` and `examples/` of `accent-paintr-core/`, and the CLI help block must match `--help`. `tests/docs.rs` checks
   this. When you change an example, copy the formatted code into the page; when you add a block,
   add its code to a `docs_*` example. Examples in a subfolder need a `main.rs`, or cargo skips them.
   Also add new `docs_*` examples to `tests/render.rs`, which needs a graphics card, or
