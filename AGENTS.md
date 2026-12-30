@@ -51,6 +51,8 @@ accent-paintr-core/     what a picture is; no window, no graphics card, no comma
   src/text.rs           Font, Text, Letter — text from font files as paths
   src/place.rs          PlacedTitle, Shade — a readable place for a title on a photo
   src/strokes.rs        Strokes — a photo painted again with brush strokes, dots or lines
+  src/styles.rs         rings, field, strokes, blocks — finished designs for recipes; look at the sheet of
+                        the example styles_sheet after a change
   src/title.rs          Title, TitleStyle — a text in several lines that fits a space
   src/parameters.rs     Parameters, Choice, Photo — names, kinds and limits of parameters
   src/recipe.rs         Paintings — reads and writes recipes, and paints them within limits
@@ -58,14 +60,15 @@ accent-paintr-core/     what a picture is; no window, no graphics card, no comma
   src/encode.rs         painted pixels as sRGB, and texts in PNG files
   src/pixels.rs         JPEG and PNG files without a graphics card (resvg), feature `pixels`; the
                         preview shows its colors after W
-  examples/             docs_other_programs.rs and docs_recipes.rs, the code of a page in docs/content/
+  examples/             docs_other_programs.rs, docs_recipes.rs and docs_styles.rs, the code of pages in
+                        docs/content/; styles_sheet.rs paints all styles, titles and photos
   tests/shared/         a painting that the tests of both crates paint, and its SVG for web pages
   tests/wasi.mjs        runs the tests in WebAssembly with Node.js
 accent-paintr_derive/   proc-macro crate: the derives UniformSet, Parameters and Choice
 examples/photos/        photos of the owner for examples and tests; not under the MIT license
 examples/               simple.rs, diamonds.rs (+ pattern.frag, red.frag);
                         docs_* hold the code shown in docs/content/, and
-                        gallery_* paint the pictures in the gallery
+                        gallery_* paint the pictures in the gallery, and style_* are the styles of the core
 tests/render.rs         paints the documented examples and checks some pixels
 tests/painting.rs       checks what a painting saves, and its command line; MP4 files only if
                         ffmpeg is installed

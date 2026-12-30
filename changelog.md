@@ -13,6 +13,8 @@ New:
 - `Image::with_look` changes the colors of a photo: `Look::duotone`, `tint`, `gray` and `shade`, each with a strength. `Image::colors` returns its main colors
 - `PlacedImage::title` finds a calm place for a title on a photo, and gives it letters and a shade with sufficient contrast. `contrast` compares two colors
 - `PlacedImage::strokes` paints a photo again with brush strokes, dots or lines that follow its edges. `StrokeOptions` sets their size, how much detail is left, their limit, and a calm place for a title
+- `styles` has four finished designs for any title, with and without a photo: `rings`, `field`, `strokes` and `blocks`. `styles::all` returns them for recipes
+- `Canvas::set_description` says what a picture shows, for people who cannot see it. `Picture::description` returns it, and `Picture::svg` tells it to screen readers
 - Parameters can also be a text, a color or a photo, with the types `String`, `LinSrgb` and `Photo`
 - **W** in the preview switches the view between print colors and web colors, which are those that readers of a web page see. With `--format svg`, it starts with web colors
 

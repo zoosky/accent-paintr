@@ -17,6 +17,9 @@ use std::{
 };
 
 const WHITE: [u8; 3] = [255, 255, 255];
+/// The colors of titles in the styles.
+const LIGHT: [u8; 3] = [255, 253, 248];
+const DARK: [u8; 3] = [20, 21, 26];
 const RED: [u8; 3] = [255, 0, 0];
 const MAGENTA: [u8; 3] = [255, 0, 255];
 
@@ -211,6 +214,29 @@ const PAINTINGS: &[Painting] = &[
         directory: ".",
         // Letters of the title.
         points: &[((54, 422), WHITE), ((240, 446), WHITE)],
+    },
+    Painting {
+        example: "style_rings",
+        directory: ".",
+        // The first letter of the title, and a place beside it.
+        points: &[((52, 560), LIGHT), ((75, 550), [17, 24, 39])],
+    },
+    Painting {
+        example: "style_field",
+        directory: ".",
+        // The first letter of the title, and a place beside it.
+        points: &[((52, 560), DARK), ((75, 550), [244, 239, 230])],
+    },
+    Painting {
+        example: "style_blocks",
+        directory: ".",
+        // The first letter of the title, and a place beside it.
+        points: &[((52, 560), DARK), ((75, 550), [244, 239, 230])],
+    },
+    Painting {
+        example: "style_strokes",
+        directory: ".",
+        points: &[((52, 560), LIGHT)],
     },
     Painting {
         example: "docs_transforms",
@@ -441,6 +467,21 @@ fn check_recipe(output: &Path) -> Result<(), String> {
     }
 }
 
+fn check_styles(output: &Path) -> Result<(), String> {
+    let output = run_core("docs_styles", output)?;
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/content/posts/styles");
+    for style in ["rings", "field", "strokes", "blocks"] {
+        let name = format!("{}.jpg", style);
+        let [published, painted] = [&page, &output].map(|folder| image::open(folder.join(&name)));
+        let published = published.map_err(|e| e.to_string())?;
+        let share = difference(&published, &painted.map_err(|e| e.to_string())?)?;
+        if share > 0.01 {
+            return Err(format!("{:.1}% of {} differs", share * 100., name));
+        }
+    }
+    Ok(())
+}
+
 /// Returns the `docs_*` and `gallery_*` examples that are not listed above.
 fn missing() -> Vec<String> {
     fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples"))
@@ -476,6 +517,7 @@ fn main() {
     }
     report("docs_other_programs", check_hills(&output));
     report("docs_recipes", check_recipe(&output));
+    report("docs_styles", check_styles(&output));
     for name in missing() {
         report(
             &name,

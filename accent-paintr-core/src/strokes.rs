@@ -1,7 +1,7 @@
 //! Paints a photo again, with strokes of a brush.
 
 use crate::{
-    Canvas, Ellipse, P2, Paint, PlacedImage, Rect, Result, V2, World,
+    Canvas, Choice, Ellipse, P2, Paint, PlacedImage, Rect, Result, V2, World,
     canvas::{LineCorners, LineEnds},
 };
 use lyon_path::PathEvent;
@@ -16,7 +16,7 @@ use rand_chacha::ChaCha20Rng;
 const POINTS: f32 = 1200.;
 
 /// How a photo is painted again.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Choice, Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Mark {
     /// Wide strokes of a brush.
     Strokes,

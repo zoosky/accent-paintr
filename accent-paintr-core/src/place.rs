@@ -253,7 +253,7 @@ impl PlacedImage {
 }
 
 /// Returns the title in a corner, and the space where it can move up and down.
-fn fit(
+pub(crate) fn fit(
     world: &World,
     font: &Font,
     text: &str,

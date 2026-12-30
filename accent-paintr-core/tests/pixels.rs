@@ -481,3 +481,54 @@ fn strokes_have_no_holes() {
         assert_eq!(holes, 0, "{:?}", mark);
     }
 }
+
+/// Paints each style with and without its letters, which are the last path, and compares them with
+/// everything behind them.
+#[test]
+fn titles_of_styles_have_contrast() {
+    let font = include_bytes!("../../examples/docs_text/InstrumentSans.ttf");
+    let font = Font::from_bytes(&font[..]).unwrap();
+    let photos = |name: &str| match name {
+        "night" => Image::from_bytes(&include_bytes!("../../examples/photos/night.jpg")[..]),
+        _ => Image::from_bytes(&include_bytes!("../../examples/photos/door.jpg")[..]),
+    };
+    let options = RecipeOptions {
+        size: (600., 315.),
+        photos: &photos,
+        ..RecipeOptions::default()
+    };
+    for style in ["rings", "field", "strokes", "blocks"] {
+        for lines in [
+            "colors: color\ncolor: \"#808080\"",
+            "photo: night",
+            "photo: door\ncolors: soft\ntitle: Why every harbor counts its boats after a storm",
+        ] {
+            let recipe = format!("style: {}\n{}\nnote: By Jo", style, lines);
+            let picture = styles::all(&font).paint(&recipe, &options).unwrap();
+            let elements = picture.canvas().elements();
+            let (letters, art) = elements.split_last().unwrap();
+            let [all, art] = [elements, art]
+                .map(|elements| pixels::paint(picture.world(), elements, 600, 315).unwrap());
+            let mut colors = BTreeSet::new();
+            for y in 0..315 {
+                for x in 0..600 {
+                    if all.pixel(x, y) != art.pixel(x, y) {
+                        let near = |x: u32, y: u32| {
+                            let pixel = art.pixel(x.min(599), y.min(314)).unwrap();
+                            [pixel.red(), pixel.green(), pixel.blue()].map(u32::from)
+                        };
+                        colors.extend([near(x, y), near(x + 2, y), near(x, y + 2)]);
+                        colors.extend([near(x.saturating_sub(2), y), near(x, y.saturating_sub(2))]);
+                    }
+                }
+            }
+            let least = colors
+                .into_iter()
+                .fold(f32::MAX, |least, [red, green, blue]| {
+                    let behind = hex(red << 16 | green << 8 | blue);
+                    least.min(contrast(letters.color.color, behind))
+                });
+            assert!((4.5..=21.).contains(&least), "{}: {}", recipe, least);
+        }
+    }
+}

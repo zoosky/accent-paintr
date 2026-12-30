@@ -108,6 +108,25 @@ impl Image {
         }
     }
 
+    /// Returns an image with a color for each pixel, from the bottom left.
+    pub(crate) fn painted(size: (u32, u32), color: impl Fn(u32, u32) -> LinSrgb) -> Self {
+        let (width, height) = size;
+        let rows = (0..height).rev();
+        let pixels = rows.flat_map(|y| (0..width).map(move |x| (x, y)));
+        Self::new(Content {
+            size,
+            pixels: pixels
+                .map(|(x, y)| {
+                    let color = color(x, y);
+                    [color.red, color.green, color.blue, 1.].map(f16::from_f32)
+                })
+                .collect(),
+            prepared: RefCell::default(),
+            jpeg: None,
+            original: None,
+        })
+    }
+
     /// Returns the image with other colors. A look on an image that has one already comes on top of it.
     pub fn with_look(&self, look: Look) -> Self {
         let content = &self.content;

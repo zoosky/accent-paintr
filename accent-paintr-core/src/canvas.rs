@@ -72,6 +72,7 @@ pub struct Canvas {
     path_problem: Option<String>,
     /// The first problem of a path that was painted.
     problem: Option<String>,
+    description: Option<String>,
     limits: Option<Limits>,
     paths: usize,
     points: usize,
@@ -127,6 +128,7 @@ impl Canvas {
             elements: vec![],
             path_problem: None,
             problem: None,
+            description: None,
             limits: None,
             paths: 0,
             points: 0,
@@ -192,6 +194,16 @@ impl Canvas {
             self.path_problem = Some(format!("the {} {:?}", what, numbers));
         }
         valid
+    }
+
+    /// Says what the picture shows, for people who cannot see it. `Picture::svg` tells it to screen
+    /// readers, and `Picture::description` returns it.
+    pub fn set_description(&mut self, text: impl Into<String>) {
+        self.description = Some(text.into());
+    }
+
+    pub(crate) fn description(&self) -> Option<&str> {
+        self.description.as_deref()
     }
 
     /// Paints an element.

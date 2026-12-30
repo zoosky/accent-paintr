@@ -118,6 +118,12 @@ impl Picture {
         texts.map(|(name, text)| (name.to_string(), text)).to_vec()
     }
 
+    /// Returns what the picture shows, for people who cannot see it, if the painting says it with
+    /// `Canvas::set_description`. On a web page, it is the `alt` text of a JPEG or PNG file.
+    pub fn description(&self) -> Option<&str> {
+        self.canvas.description()
+    }
+
     /// Whether a path has a custom shader. Only the desktop tool can paint them. Everywhere else, such
     /// a path has its plain color.
     pub fn has_shader(&self) -> bool {

@@ -1,0 +1,13 @@
+//! The style `field` in the desktop tool, see `docs/content/posts/styles/default.md`.
+//!
+//! Run with `cargo run --release --example style_field -- --width 1200 --height 630`.
+
+use accent_paintr::prelude::*;
+
+fn main() -> Result<()> {
+    let (options, look) = Options::with_parameters::<styles::Field>();
+    run_fn_with(options, look, |_gpu, world, look, rng| {
+        let font = Font::from_bytes(include_bytes!("docs_text/InstrumentSans.ttf"))?;
+        styles::field(&font, world, look, rng)
+    })
+}

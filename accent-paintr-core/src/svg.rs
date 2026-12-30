@@ -29,7 +29,7 @@ pub struct SvgOptions {
     pub width: Option<f32>,
     /// The most bytes that the picture can have.
     pub limit: usize,
-    /// What screen readers say.
+    /// What screen readers say. Without this and the next text, it is `Picture::description`.
     pub title: Option<String>,
     /// More about the picture, for screen readers.
     pub description: Option<String>,
@@ -707,11 +707,15 @@ pub(crate) fn page(picture: &Picture, options: &SvgOptions) -> Result<String> {
     let mut svg = Svg::for_page(picture.world(), options);
     svg.add(picture.canvas().elements())?;
 
+    let title = match (&options.title, &options.description) {
+        (None, None) => picture.description(),
+        (title, _) => title.as_deref(),
+    };
     let mut texts = String::new();
     let mut look = String::new();
     for (element, attribute, text) in [
-        ("title", "aria-labelledby", &options.title),
-        ("desc", "aria-describedby", &options.description),
+        ("title", "aria-labelledby", title),
+        ("desc", "aria-describedby", options.description.as_deref()),
     ] {
         if let Some(text) = text {
             let id = format!("{}-{}", options.prefix, element);

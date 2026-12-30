@@ -15,7 +15,6 @@
 //! ```
 
 // The derive macros name the crate like this.
-#[cfg(test)]
 extern crate self as accent_paintr;
 
 mod frame;
@@ -38,6 +37,7 @@ pub mod pixels;
 pub mod place;
 pub mod recipe;
 pub mod strokes;
+pub mod styles;
 pub mod svg;
 pub mod text;
 pub mod title;
@@ -75,6 +75,7 @@ pub mod prelude {
         place::*,
         recipe::{Paintings, RecipeError, RecipeOptions},
         strokes::*,
+        styles,
         text::*,
         title::*,
         transforms::*,
