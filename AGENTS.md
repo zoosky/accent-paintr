@@ -48,6 +48,7 @@ accent-paintr-core/     what a picture is; no window, no graphics card, no comma
   src/gradient.rs       Gradient — linear and radial
   src/picture.rs        Image — PNG and JPEG files
   src/text.rs           Font, Text, Letter — text from font files as paths
+  src/title.rs          Title, TitleStyle — a text in several lines that fits a space
   src/parameters.rs     Parameters, Choice, Photo — names, kinds and limits of parameters
   src/recipe.rs         Paintings — reads and writes recipes, and paints them within limits
   src/svg.rs            Svg — the paths as an SVG file; SvgOptions — for web pages

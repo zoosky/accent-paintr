@@ -178,6 +178,16 @@ const PAINTINGS: &[Painting] = &[
         ],
     },
     Painting {
+        example: "docs_titles",
+        directory: ".",
+        points: &[
+            ((10, 10), [11, 16, 32]),
+            // Letters of the first and the last line.
+            ((55, 285), [244, 239, 230]),
+            ((265, 579), [244, 239, 230]),
+        ],
+    },
+    Painting {
         example: "docs_transforms",
         directory: ".",
         points: &[((10, 10), WHITE), ((256, 205), RED), ((256, 325), WHITE)],

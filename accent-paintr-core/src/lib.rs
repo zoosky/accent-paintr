@@ -37,6 +37,7 @@ pub mod pixels;
 pub mod recipe;
 pub mod svg;
 pub mod text;
+pub mod title;
 pub mod transforms;
 
 /// Colors with hue, saturation and value, in linear light like everything that is painted.
@@ -69,6 +70,7 @@ pub mod prelude {
         picture::*,
         recipe::{Paintings, RecipeError, RecipeOptions},
         text::*,
+        title::*,
         transforms::*,
     };
     // palette has these names as well.

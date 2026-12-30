@@ -2,7 +2,7 @@
 title: "Titles that fit their space"
 uid: 01a2c308-b4c5-74db-836e-921b647aef08
 alias: f025
-state: "proposed"
+state: "done"
 priority: "high"
 complexity: "medium"
 epic: "e007"
@@ -11,16 +11,16 @@ lead: "Break a title into lines and find its largest size."
 dependencies: ["f021"]
 acceptance:
   - text: "Titles from 1 to 20 words fit into the space that they get"
-    done: false
+    done: true
   - text: "Lines have a similar length, and no line has only one short word if that can be avoided"
-    done: false
+    done: true
   - text: "A title that would be too small to read gives an error with the longest length that works"
-    done: false
+    done: true
   - text: "A letter that the font does not have gives an error that names it"
-    done: false
+    done: true
   - text: "The result is the same on each computer"
-    done: false
-file_refs: ["src/text.rs"]
+    done: true
+file_refs: ["accent-paintr-core/src/title.rs", "examples/docs_titles.rs"]
 related: ["f014"]
 ---
 
@@ -56,6 +56,15 @@ The test tried all breaks for up to five lines. That is quick for 6 words, but t
 Pictures get small on phones. A title of 64 pixels in a picture of 1200 pixels has 19 pixels on a phone that is 360 pixels wide. So letters should be at least 4 % of the width of the picture.
 
 The plugin contains its fonts. Instrument Sans, which the guide uses, has 194 kB and a free license, but no Cyrillic, Greek or Asian letters.
+
+As built:
+
+- `Font::title` gets the text, a `Rect` and a `TitleStyle`. It returns a `Title` with its lines, its size, `bounds` and `outline`
+- For each number of lines, a first search finds the largest letters. A second search uses this size and finds the lines that are most alike
+- A line with one short word is permitted only if the letters would otherwise be below 60 % of the possible size
+- The size is found from the outlines of the letters, not only from their widths. So letters with accents also stay in the space
+- One test compares the size with that of all possible breaks. Another test compares the numbers of a title on each system, also in WebAssembly
+- A no-break space keeps two words together. A zero-width space permits a break in scripts without spaces
 
 ## Open Questions
 
