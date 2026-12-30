@@ -6,7 +6,7 @@ extern crate accent_paintr_core as accent_paintr;
 #[path = "shared/harbor.rs"]
 mod harbor;
 
-use accent_paintr::{canvas::Limits, parameters::Parameters as _, prelude::*, svg::Svg};
+use accent_paintr::{canvas::Limits, look, parameters::Parameters as _, prelude::*, svg::Svg};
 use harbor::{LOOK, Light, Look, harbor};
 
 fn paint(seed: u64, look: Look) -> Picture {
@@ -448,4 +448,46 @@ fn limits_count_clips_and_unfinished_paths() {
         }
     });
     assert!(clips.unwrap().contains("10 paths"));
+}
+
+/// Each photo is stored once, whatever looks it has. A photo that is only a link can have one too.
+#[test]
+fn looks_need_no_second_file() {
+    let page = |photo: Image| {
+        let picture = Picture::paint(World::new(300., 100., 0), 1, |_, _| {
+            let looks = [
+                look::Look::gray(1.),
+                look::Look::gray(0.5),
+                look::Look::gray(1.),
+            ];
+            let photos = looks.map(|look| photo.with_look(look));
+            Ok(move |ctx: Context, canvas: &mut Canvas| {
+                canvas.set_image(&photo.covering(ctx.world.rect()));
+                canvas.paint(Filled(ctx.world));
+                for (i, photo) in photos.iter().enumerate() {
+                    let circle = Ellipse::circle(P2::new(50. + 100. * i as f32, 50.), 40.);
+                    canvas.set_image(&photo.covering(ctx.world.rect()));
+                    canvas.paint(Filled(circle));
+                }
+            })
+        });
+        picture.unwrap().svg(&SvgOptions::new("a")).unwrap()
+    };
+    let png = include_bytes!("../../docs/content/posts/images/image.png");
+    let mut jpeg = vec![];
+    let encoder = image::codecs::jpeg::JpegEncoder::new(&mut jpeg);
+    let pixels = image::RgbImage::from_pixel(30, 10, image::Rgb([200, 100, 50]));
+    pixels.write_with_encoder(encoder).unwrap();
+    for photo in [
+        Image::from_bytes(&png[..]).unwrap(),
+        Image::from_bytes(jpeg).unwrap(),
+        Image::linked("/storm.jpg", (1200, 630)).unwrap(),
+    ] {
+        let svg = page(photo);
+        assert_eq!(svg.matches("<image ").count(), 1);
+        assert_eq!(svg.matches("<filter ").count(), 2);
+        assert_eq!(svg.matches(" filter=\"url(#a-look-1)\"").count(), 2);
+    }
+    let linked = Image::linked("/storm.jpg", (1200, 630)).unwrap();
+    assert!(linked.with_look(look::Look::gray(1.)).colors(3).is_err());
 }

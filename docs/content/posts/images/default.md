@@ -54,6 +54,37 @@ for x in (8..512).step_by(16) {
 
 ![A picture made of dots, with a circle in the middle that shows the original.](image.png)
 
+### Changing the Colors
+
+A `Look` changes all colors of an image. With the same look, photos from different cameras become a series:
+
+```rust
+let looks = [
+    Look::gray(1.),
+    Look::tint(hex(0xffb46a), 0.8),
+    Look::duotone(hex(0x101848), hex(0xffd696), 1.),
+    Look::shade(hex(0x101848), 0.7),
+];
+let photos = looks.map(|look| photo.with_look(look).covering(world.rect()));
+```
+
+- `duotone` shows dark parts in the first color and bright parts in the second color
+- `gray` removes the colors
+- `tint` shows the photo as if it is behind colored glass
+- `shade` covers the photo with a color, for example to make it darker behind a title
+
+The last number is the strength, from 0 to 1. `then` puts a second look on top of the first one.
+
+`colors` finds the main colors of an image. The first color is the most frequent one. Use them for the shapes and letters on top of a photo:
+
+```rust
+let colors = photo.image.colors(5)?;
+```
+
+![A picture in five stripes: with its own colors, gray, tinted orange, in two colors, and covered with dark blue. Five circles show its main colors.](looks.png)
+
+An SVG file contains the original image one time, and a filter for each look. For this reason, a look also works on an image that is only a link.
+
 ### Quality
 
 At its own size, an image keeps the exact color of each pixel. For printing, choose an image with enough pixels, because a larger scale does not add details.

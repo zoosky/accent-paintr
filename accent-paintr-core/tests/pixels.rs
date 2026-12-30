@@ -11,7 +11,7 @@ extern crate accent_paintr_core as accent_paintr;
 #[path = "shared/harbor.rs"]
 mod harbor;
 
-use accent_paintr::prelude::*;
+use accent_paintr::{encode::encode_pixel, look, pixels, prelude::*};
 use harbor::{LOOK, harbor};
 use image::{DynamicImage, GenericImageView};
 
@@ -244,4 +244,107 @@ fn wrong_options_give_an_error() {
         ..ImageOptions::jpeg()
     };
     assert!(error(10., quality).contains("from 1 to 100"));
+}
+
+/// Programs that show the SVG calculate the colors of a look themselves.
+#[test]
+fn looks_are_the_same_in_svg_files() {
+    let mut png = std::io::Cursor::new(vec![]);
+    let ramps = image::RgbImage::from_fn(128, 64, |x, y| {
+        let x = x as u8 * 2;
+        image::Rgb([[x, x, x], [x, 40, 200], [200, x, 40], [40, 200, x]][y as usize / 16])
+    });
+    ramps.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let mut jpeg = vec![];
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95);
+    ramps.write_with_encoder(encoder).unwrap();
+
+    let (night, sand) = (hex(0x101848), hex(0xffd696));
+    let looks = [
+        look::Look::duotone(night, sand, 1.),
+        look::Look::duotone(night, sand, 0.5),
+        look::Look::tint(sand, 0.8),
+        look::Look::gray(1.),
+        look::Look::shade(night, 0.6),
+        look::Look::gray(0.7).then(look::Look::shade(sand, 0.3)),
+    ];
+    for file in [png.into_inner(), jpeg] {
+        let photo = Image::from_bytes(file).unwrap();
+        for look in looks {
+            let photo = photo.with_look(look);
+            let expected: Vec<_> = photo
+                .pixels()
+                .iter()
+                .map(|pixel| encode_pixel::<u8>(pixel.map(f32::from)))
+                .collect();
+            let picture = Picture::paint(World::new(128., 64., 0), 1, |world, _| {
+                Ok(move |_: Context, canvas: &mut Canvas| {
+                    canvas.set_image(&photo.stretched(world.rect()));
+                    canvas.paint(Filled(world));
+                })
+            });
+            let picture = picture.unwrap();
+            let svg = picture.svg(&SvgOptions::new("a")).unwrap();
+            assert!(svg.contains("filter=\"url(#a-look-1)\""));
+            let page = pixels::draw(&svg, 128, 64).unwrap();
+            let painted = open(&picture.image_file(&ImageOptions::png()).unwrap());
+            for (i, expected) in expected.iter().enumerate() {
+                let (x, y) = (i as u32 % 128, i as u32 / 64 / 2);
+                let shown = page.pixel(x, y).unwrap();
+                let shown = [shown.red(), shown.green(), shown.blue(), shown.alpha()];
+                for other in [shown, painted.get_pixel(x, y).0] {
+                    let differences = expected.iter().zip(other).map(|(a, b)| a.abs_diff(b));
+                    let largest = differences.max().unwrap();
+                    assert!(
+                        largest <= 2,
+                        "{:?} at {} {}: {:?} {:?}",
+                        look,
+                        x,
+                        y,
+                        expected,
+                        other
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A photo that is made smaller has its look in its pixels.
+#[test]
+fn looks_work_on_small_photos() {
+    let mut file = std::io::Cursor::new(vec![]);
+    image::RgbImage::from_pixel(400, 400, image::Rgb([200, 100, 50]))
+        .write_to(&mut file, image::ImageFormat::Png)
+        .unwrap();
+    let photo = Image::from_bytes(file.into_inner()).unwrap();
+    let photo = photo.with_look(look::Look::shade(hex(0), 0.5));
+    let image = paint(1., |ctx, canvas| {
+        canvas.set_image(&photo.within(ctx.world.rect()));
+        canvas.paint(Filled(ctx.world));
+    });
+    let color = image.get_pixel(20, 20).0;
+    assert!(is_close(&color[..3], &[100, 50, 25]), "{:?}", color);
+}
+
+/// A photo that starts between two pixels has the same edges with a look.
+#[test]
+fn looks_keep_the_edges_and_links() {
+    let mut jpeg = vec![];
+    let encoder = image::codecs::jpeg::JpegEncoder::new(&mut jpeg);
+    image::RgbImage::from_pixel(80, 80, image::Rgb([120; 3]))
+        .write_with_encoder(encoder)
+        .unwrap();
+    let photo = Image::from_bytes(jpeg).unwrap().with_link("/a.jpg");
+    for start in [2.1, 2.5, 2.9] {
+        let [plain, gray] = [photo.clone(), photo.with_look(look::Look::gray(1.))].map(|photo| {
+            paint(2., |_, canvas| {
+                canvas.set_image(&photo.stretched(square(start, start, 30.)));
+                canvas.paint(Filled(square(0., 0., 40.)));
+            })
+        });
+        for ((x, y, a), (.., b)) in plain.pixels().zip(gray.pixels()) {
+            assert!(is_close(&a.0, &b.0), "{} {}: {:?} {:?}", x, y, a, b);
+        }
+    }
 }

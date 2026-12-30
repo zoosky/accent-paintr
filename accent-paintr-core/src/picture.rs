@@ -3,11 +3,12 @@
 use crate::{
     Center, P2, Rect, Result, V2,
     encode::{encode_pixel, shrink},
+    look::{Look, main_colors},
 };
 use half::f16;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, metadata::Orientation};
 use palette::{
-    LinSrgba,
+    LinSrgb, LinSrgba,
     encoding::{IntoLinear, Srgb},
 };
 use rayon::prelude::*;
@@ -33,7 +34,9 @@ struct Content {
     /// What the last painter has prepared, and its number.
     prepared: RefCell<Option<(u64, Rc<dyn Any>)>>,
     /// The JPEG file without its metadata, if it shows the same as the pixels.
-    jpeg: Option<Vec<u8>>,
+    jpeg: Option<Rc<Vec<u8>>>,
+    /// What the image was before it got a look.
+    original: Option<(Rc<Content>, Look)>,
 }
 
 impl Image {
@@ -68,7 +71,8 @@ impl Image {
             size,
             pixels,
             prepared: RefCell::default(),
-            jpeg,
+            jpeg: jpeg.map(Rc::new),
+            original: None,
         }))
     }
 
@@ -83,6 +87,7 @@ impl Image {
             pixels: vec![],
             prepared: RefCell::default(),
             jpeg: None,
+            original: None,
         };
         Ok(Self::new(content).with_link(address))
     }
@@ -103,6 +108,59 @@ impl Image {
         }
     }
 
+    /// Returns the image with other colors. A look on an image that has one already comes on top of it.
+    pub fn with_look(&self, look: Look) -> Self {
+        let content = &self.content;
+        let pixels = content.pixels.par_iter();
+        let original = match &content.original {
+            Some((original, first)) => (original.clone(), first.then(look)),
+            // The JPEG file is enough, and much smaller than the pixels.
+            None if content.jpeg.is_some() => {
+                let file = Content {
+                    size: content.size,
+                    pixels: vec![],
+                    prepared: RefCell::default(),
+                    jpeg: content.jpeg.clone(),
+                    original: None,
+                };
+                (Rc::new(file), look)
+            }
+            None => (content.clone(), look),
+        };
+        let new = Self::new(Content {
+            size: content.size,
+            pixels: pixels.map(|pixel| look.apply(*pixel)).collect(),
+            prepared: RefCell::default(),
+            jpeg: None,
+            original: Some(original),
+        });
+        Self {
+            link: self.link.clone(),
+            ..new
+        }
+    }
+
+    /// Returns the image without its look, and the look. That image can be without pixels.
+    pub(crate) fn original(&self) -> (Self, Option<Look>) {
+        match &self.content.original {
+            Some((content, look)) => {
+                let image = Self {
+                    content: content.clone(),
+                    link: self.link.clone(),
+                };
+                (image, Some(*look))
+            }
+            None => (self.clone(), None),
+        }
+    }
+
+    /// Returns up to this many colors that are frequent in the image and different from each other.
+    /// The most frequent one is the first. An image with few colors returns fewer.
+    pub fn colors(&self, count: usize) -> Result<Vec<LinSrgb>> {
+        self.check_pixels()?;
+        main_colors(&self.content.pixels, count)
+    }
+
     /// Returns the image with this size, which is not larger than its own.
     pub(crate) fn shrunken(&self, size: (u32, u32)) -> Self {
         if size == self.size() || self.content.pixels.is_empty() {
@@ -113,6 +171,7 @@ impl Image {
             pixels: shrink(self.size(), self.pixels(), size),
             prepared: RefCell::default(),
             jpeg: None,
+            original: None,
         })
     }
 
@@ -201,13 +260,23 @@ impl Image {
         Rc::ptr_eq(&self.content, &other.content)
     }
 
+    /// Whether both are stored as the same file.
+    pub(crate) fn is_same_file(&self, other: &Self) -> bool {
+        let is_same_jpeg = match (&self.content.jpeg, &other.content.jpeg) {
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+            _ => false,
+        };
+        self.is_same(other) || is_same_jpeg
+    }
+
     /// Returns the image as a file for SVG, with its type. It has no metadata, because people publish
     /// these files, and photos can tell where they were taken.
     pub(crate) fn file(&self) -> Result<(&'static str, Vec<u8>)> {
-        self.check_pixels()?;
+        // The original of a photo with a look can have only this file, and no pixels.
         if let Some(jpeg) = &self.content.jpeg {
-            return Ok(("image/jpeg", jpeg.clone()));
+            return Ok(("image/jpeg", jpeg.to_vec()));
         }
+        self.check_pixels()?;
         let pixels = self.content.pixels.par_iter();
         let bytes: Vec<u8> = pixels
             .flat_map_iter(|pixel| encode_pixel::<u8>(pixel.map(f16::to_f32)))

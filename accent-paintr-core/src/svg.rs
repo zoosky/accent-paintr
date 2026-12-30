@@ -5,6 +5,7 @@ use crate::{
     canvas::{BlendMode, LineCorners, LineEnds},
     element::{Brush, Clip, Element, FillRule, GradientShape, Line, Method, count_same},
     encode::encode_pixel,
+    look::Look,
 };
 use lyon_path::{Path, PathEvent};
 use palette::LinSrgba;
@@ -96,6 +97,8 @@ pub struct Svg {
     gradients: usize,
     /// The images that the file has already, the size they are stored with, and how often they were placed.
     images: Vec<(Image, (u32, u32))>,
+    /// The looks of images that the file has already.
+    looks: Vec<Look>,
     /// How many bytes of the paths are images.
     image_bytes: usize,
     /// How many groups of paths show a photo together.
@@ -147,6 +150,7 @@ impl Svg {
             gradient: None,
             gradients: 0,
             images: vec![],
+            looks: vec![],
             image_bytes: 0,
             joined: 0,
             places: 0,
@@ -199,6 +203,7 @@ impl Svg {
         self.gradient = None;
         self.gradients = 0;
         self.images.clear();
+        self.looks.clear();
         self.image_bytes = 0;
         self.joined = 0;
         self.places = 0;
@@ -412,26 +417,32 @@ impl Svg {
 
     /// Adds an image at its place. Each image is stored once.
     fn add_image(&mut self, placed: &PlacedImage) -> Result<()> {
-        let is_known = |image: &Image| {
-            image.is_same(&placed.image)
-                && (!self.uses_links || image.link() == placed.image.link())
+        let has_link = |image: &Image| !self.uses_links || image.link() == placed.image.link();
+        let is_same = |last: &PlacedImage| {
+            last.image.is_same(&placed.image) && has_link(&last.image) && last.rect == placed.rect
         };
-        let is_same = |last: &PlacedImage| is_known(&last.image) && last.rect == placed.rect;
         if self.is_closed() || self.place.as_ref().is_some_and(is_same) {
             return Ok(());
         }
         let size = self.stored_size(placed);
-        let is_stored = |(image, stored): &(Image, (u32, u32))| is_known(image) && *stored == size;
+        // A smaller version has its look in its pixels. Others are stored as they were before it.
+        let (source, look) = match size == placed.image.size() {
+            true => placed.image.original(),
+            false => (placed.image.clone(), None),
+        };
+        let is_stored = |(image, stored): &(Image, (u32, u32))| {
+            image.is_same_file(&source) && has_link(image) && *stored == size
+        };
         let known = self.images.iter().position(is_stored);
         self.place = Some(placed.clone());
         let (width, height) = placed.image.size();
         let index = match known {
             Some(index) => index,
             None => {
-                let address = match placed.image.link() {
+                let address = match source.link() {
                     Some(link) if self.uses_links => escape(link),
                     _ => {
-                        let (kind, file) = placed.image.shrunken(size).file()?;
+                        let (kind, file) = source.shrunken(size).file()?;
                         format!("data:{};base64,{}", kind, base64(&file))
                     }
                 };
@@ -446,10 +457,11 @@ impl Svg {
                     height,
                     address
                 );
-                self.images.push((placed.image.clone(), size));
+                self.images.push((source, size));
                 self.images.len() - 1
             }
         };
+        let filter = look.map_or(String::new(), |look| self.add_look(look));
         self.places += 1;
         let rect = placed.rect;
         let top = f64::from(rect.bottom_left.y) + f64::from(rect.height);
@@ -457,7 +469,7 @@ impl Svg {
         let _ = writeln!(
             self.paths,
             "<pattern id=\"{0}place-{1}\" patternUnits=\"userSpaceOnUse\" width=\"{2}\" height=\"{3}\">\
-             <use href=\"#{0}image-{4}\" transform=\"translate({5} {6}) scale({7} {8})\"/></pattern>",
+             <use href=\"#{0}image-{4}\" transform=\"translate({5} {6}) scale({7} {8})\"{9}/></pattern>",
             self.prefix,
             self.places,
             round(self.view.0, self.fine_digits),
@@ -466,9 +478,32 @@ impl Svg {
             round(rect.bottom_left.x.into(), self.digits),
             round(self.view.1 - top, self.digits),
             f64::from(rect.width) / f64::from(width),
-            f64::from(rect.height) / f64::from(height)
+            f64::from(rect.height) / f64::from(height),
+            filter
         );
         Ok(())
+    }
+
+    /// Adds a filter for a look, if it is not there already. Returns the attribute that uses it.
+    fn add_look(&mut self, look: Look) -> String {
+        let index = match self.looks.iter().position(|known| *known == look) {
+            Some(index) => index,
+            None => {
+                self.looks.push(look);
+                // Without the last attribute, programs calculate in linear light. The filter is larger
+                // than the image, because some programs cut it to whole pixels.
+                let _ = writeln!(
+                    self.paths,
+                    "<filter id=\"{}look-{}\" x=\"-.1\" y=\"-.1\" width=\"1.2\" height=\"1.2\" \
+                     color-interpolation-filters=\"sRGB\">{}</filter>",
+                    self.prefix,
+                    self.looks.len(),
+                    look.filter()
+                );
+                self.looks.len() - 1
+            }
+        };
+        format!(" filter=\"url(#{}look-{})\"", self.prefix, index + 1)
     }
 
     /// Returns the width and height to store an image with. If it is shown with less than half of its

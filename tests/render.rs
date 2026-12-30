@@ -188,6 +188,19 @@ const PAINTINGS: &[Painting] = &[
         ],
     },
     Painting {
+        example: "docs_looks",
+        directory: ".",
+        // One in each stripe, and one of the main colors.
+        points: &[
+            ((41, 20), [145, 45, 69]),
+            ((113, 23), [67, 67, 67]),
+            ((239, 20), [136, 31, 35]),
+            ((314, 20), [75, 71, 91]),
+            ((416, 20), [53, 29, 70]),
+            ((256, 599), [41, 139, 136]),
+        ],
+    },
+    Painting {
         example: "docs_transforms",
         directory: ".",
         points: &[((10, 10), WHITE), ((256, 205), RED), ((256, 325), WHITE)],

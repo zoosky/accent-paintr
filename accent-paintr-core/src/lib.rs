@@ -28,6 +28,7 @@ pub mod element;
 pub mod encode;
 pub mod forms;
 pub mod gradient;
+pub mod look;
 pub mod paint;
 pub mod parameters;
 pub mod path;
@@ -64,6 +65,7 @@ pub mod prelude {
         canvas::*,
         forms::*,
         gradient::*,
+        look::Look,
         paint::*,
         parameters::{Choice, Parameters, Photo, hex},
         path::*,
