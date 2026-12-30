@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 env:
-  ACCENT_VERSION: v0.30.0-rc.8
+  ACCENT_VERSION: v0.30.0-rc.9
 
 permissions:
   contents: read
