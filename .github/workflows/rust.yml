@@ -27,11 +27,9 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers ffmpeg
     - name: Run Cargo check
       run: cargo check --features=ci
-    # The examples and tests turn all features on.
-    - name: Check the libraries with and without pixels
-      run: |
-        cargo check -p accent-paintr-core --no-default-features --features=ci
-        cargo check -p accent-paintr --lib --features=ci,pixels
+    # The desktop tool turns the feature `pixels` on.
+    - name: Check the core without pixels
+      run: cargo check -p accent-paintr-core --no-default-features --features=ci
     - name: Run Clippy
       run: cargo clippy --all --all-targets -- -D warnings
     - name: Build

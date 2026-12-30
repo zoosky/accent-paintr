@@ -842,6 +842,40 @@ impl Gpu {
         })
     }
 
+    /// Returns a texture with finished pixels in sRGB, for the window.
+    pub(crate) fn build_picture(
+        &self,
+        size: (u32, u32),
+        pixels: &[[u8; 4]],
+    ) -> Result<TextureView> {
+        self.check(|| {
+            let texture = self.device.create_texture_with_data(
+                &self.queue,
+                &TextureDescriptor {
+                    label: Some("picture"),
+                    size: Extent3d {
+                        width: size.0,
+                        height: size.1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: TextureDimension::D2,
+                    // The window gets linear light from it, as from a sheet.
+                    format: TextureFormat::Rgba8UnormSrgb,
+                    usage: TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                },
+                Default::default(),
+                bytemuck::cast_slice(pixels),
+            );
+            // The upload stays in memory until then, and a hidden window submits nothing.
+            self.queue.submit([]);
+            texture.create_view(&Default::default())
+        })
+    }
+
     /// Builds an empty texture to paint on. With `keep_paint`, frames can be painted on top of each
     /// other.
     pub(crate) fn build_sheet(

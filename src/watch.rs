@@ -30,6 +30,8 @@ const INTERVAL: Duration = Duration::from_millis(300);
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct State {
     pub seed: u64,
+    /// Whether it shows the colors of the web.
+    pub web_colors: bool,
     pub window: WindowState,
 }
 
@@ -62,6 +64,7 @@ impl State {
         }
         let words = &mut text.split(' ');
         let seed = next(words)?;
+        let web_colors = next(words)?;
         let picture = (next(words)?, next(words)?);
         let size = (next(words)?, next(words)?);
         let has_focus = next(words)?;
@@ -72,7 +75,11 @@ impl State {
             position,
             has_focus,
         };
-        Some(Self { seed, window })
+        Some(Self {
+            seed,
+            web_colors,
+            window,
+        })
     }
 
     fn write(&self) -> String {
@@ -83,8 +90,8 @@ impl State {
             has_focus,
         } = self.window;
         let mut text = format!(
-            "{} {} {} {} {} {}",
-            self.seed, picture.0, picture.1, size.0, size.1, has_focus
+            "{} {} {} {} {} {} {}",
+            self.seed, self.web_colors, picture.0, picture.1, size.0, size.1, has_focus
         );
         if let Some((x, y)) = position {
             text += &format!(" {} {}", x, y);
@@ -340,6 +347,7 @@ mod test {
         for position in [None, Some((-1200.5, 40.))] {
             let state = State {
                 seed: u64::MAX,
+                web_colors: true,
                 window: WindowState {
                     picture: (512, 650),
                     size: (1024., 1300.25),

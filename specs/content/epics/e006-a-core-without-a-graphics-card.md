@@ -5,7 +5,7 @@ alias: e006
 state: "done"
 date: 2026-12-29
 lead: "Paint where there is no window and no graphics card, such as in a plugin of Accent CMS."
-related: ["f021", "f022", "f023", "e007", "e008"]
+related: ["f021", "f022", "f023", "f042", "e007", "e008"]
 ---
 
 ## Overview

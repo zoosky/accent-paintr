@@ -160,11 +160,11 @@ impl Svg {
         }
     }
 
-    /// For drawing the picture with as many pixels as its world has.
+    /// For drawing the picture with this many pixels per unit of the world.
     #[cfg(feature = "pixels")]
-    pub(crate) fn for_pixels(world: &World) -> Self {
+    pub(crate) fn for_pixels(world: &World, pixels: f64) -> Self {
         Self {
-            pixels: Some(world.scale.into()),
+            pixels: Some(pixels),
             ..Self::new(world, None)
         }
     }

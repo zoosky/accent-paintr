@@ -2,7 +2,7 @@
 
 use crate::{
     Result,
-    gpu::{Gpu, Sheet, texture_entry, uniform_entry},
+    gpu::{Gpu, texture_entry, uniform_entry},
     panel::{Panel, SharedControls},
     preview::{Action, Keys, fit},
     watch::WindowState,
@@ -17,7 +17,7 @@ use wgpu::{
     BindingResource, BufferUsages, Color, CurrentSurfaceTexture, FragmentState, Instance,
     InstanceDescriptor, LoadOp, Operations, PipelineLayoutDescriptor, RenderPassColorAttachment,
     RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, ShaderStages, StoreOp, Surface,
-    SurfaceConfiguration, SurfaceTexture, VertexState,
+    SurfaceConfiguration, SurfaceTexture, TextureView, VertexState,
     util::{BufferInitDescriptor, DeviceExt},
 };
 use winit::{
@@ -316,11 +316,14 @@ impl PreviewWindow {
         }
     }
 
-    /// Shows the seed in the title.
-    pub fn show_seed(&self, seed: u64, paused: bool) {
+    /// Shows the seed and the kind of colors in the title.
+    pub fn show_seed(&self, seed: u64, web_colors: bool, paused: bool) {
+        let web = if web_colors { "web" } else { "print" };
         let paused = if paused { ", paused" } else { "" };
-        self.window
-            .set_title(&format!("accent-paintr, seed {}{}", seed, paused));
+        self.window.set_title(&format!(
+            "accent-paintr, seed {}, {} colors{}",
+            seed, web, paused
+        ));
     }
 
     /// Returns what the person asked for since the last call, and in the time to wait.
@@ -367,8 +370,8 @@ impl PreviewWindow {
         Ok(None)
     }
 
-    /// Shows a sheet in the middle of the window, with the proportions of the output.
-    pub fn show(&mut self, sheet: &Sheet, output: (u32, u32)) -> Result<()> {
+    /// Shows a picture in the middle of the window, with the proportions of the output.
+    pub fn show(&mut self, picture: &TextureView, output: (u32, u32)) -> Result<()> {
         let Some(texture) = self.next_texture()? else {
             return Ok(());
         };
@@ -408,7 +411,7 @@ impl PreviewWindow {
                     },
                     BindGroupEntry {
                         binding: 1,
-                        resource: BindingResource::TextureView(&sheet.picture()),
+                        resource: BindingResource::TextureView(picture),
                     },
                 ],
             });

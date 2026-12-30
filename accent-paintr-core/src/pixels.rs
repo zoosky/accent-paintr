@@ -3,11 +3,11 @@
 //! They look like the SVG for a web page in a browser. Browsers mix half transparent colors in sRGB,
 //! and the graphics card mixes them as light, so those are a little different in the desktop tool.
 
-use crate::{Picture, Result, encode::add_text, svg::Svg};
+use crate::{Picture, Result, World, element::Element, encode::add_text, svg::Svg};
 use image::{ExtendedColorType, codecs::jpeg::JpegEncoder};
 use png::{BitDepth, ColorType, Encoder, SrgbRenderingIntent};
 use resvg::{
-    tiny_skia::{Pixmap, Transform},
+    tiny_skia::{Pixmap, PremultipliedColorU8, Transform},
     usvg::Tree,
 };
 
@@ -71,7 +71,7 @@ pub(crate) fn file(picture: &Picture, options: &ImageOptions) -> Result<Vec<u8>>
             options.limit
         );
     }
-    let pixels = paint(picture, size[0], size[1], PART_SIZE)?;
+    let pixels = paint(world, picture.canvas().elements(), size[0], size[1])?;
 
     let mut texts = picture.describe();
     texts.extend(options.texts.iter().cloned());
@@ -81,11 +81,21 @@ pub(crate) fn file(picture: &Picture, options: &ImageOptions) -> Result<Vec<u8>>
     }
 }
 
+/// Paints what is on a canvas with this many pixels, whatever the scale of the world is. The canvas
+/// needs the scale of the world. The colors are sRGB, multiplied with their opacity.
+pub fn paint(world: &World, elements: &[Element], width: u32, height: u32) -> Result<Pixmap> {
+    paint_parts(world, elements, (width, height), PART_SIZE)
+}
+
 /// Paints the elements in parts of about this many bytes of SVG, one above the other.
-fn paint(picture: &Picture, width: u32, height: u32, part_size: usize) -> Result<Pixmap> {
+fn paint_parts(
+    world: &World,
+    mut elements: &[Element],
+    (width, height): (u32, u32),
+    part_size: usize,
+) -> Result<Pixmap> {
     let mut pixels = new_pixels(width, height)?;
-    let mut svg = Svg::for_pixels(picture.world());
-    let mut elements = picture.canvas().elements();
+    let mut svg = Svg::for_pixels(world, f64::from(width) / f64::from(world.width));
     while !elements.is_empty() {
         let added = svg.add_part(elements, part_size)?;
         elements = &elements[added..];
@@ -119,6 +129,13 @@ fn draw_on(svg: &str, pixels: &mut Pixmap) -> Result<()> {
     Ok(())
 }
 
+/// Returns the color of a pixel on white paper.
+pub fn on_white(pixel: PremultipliedColorU8) -> [u8; 3] {
+    // The colors are multiplied with their opacity.
+    let rest = u8::MAX - pixel.alpha();
+    [pixel.red(), pixel.green(), pixel.blue()].map(|color| color + rest)
+}
+
 fn encode_jpeg(pixels: &Pixmap, quality: u8, texts: &[(String, String)]) -> Result<Vec<u8>> {
     if !(1..=100).contains(&quality) {
         anyhow::bail!(
@@ -126,19 +143,7 @@ fn encode_jpeg(pixels: &Pixmap, quality: u8, texts: &[(String, String)]) -> Resu
             quality
         );
     }
-    let colors: Vec<u8> = pixels
-        .pixels()
-        .iter()
-        .flat_map(|pixel| {
-            // The colors are multiplied with their opacity.
-            let rest = u8::MAX - pixel.alpha();
-            [
-                pixel.red() + rest,
-                pixel.green() + rest,
-                pixel.blue() + rest,
-            ]
-        })
-        .collect();
+    let colors: Vec<u8> = pixels.pixels().iter().copied().flat_map(on_white).collect();
     let mut file = vec![];
     JpegEncoder::new_with_quality(&mut file, quality).encode(
         &colors,
@@ -225,6 +230,11 @@ mod test {
         .unwrap()
     }
 
+    fn paint_all(picture: &Picture, part_size: usize) -> Result<Pixmap> {
+        let elements = picture.canvas().elements();
+        paint_parts(picture.world(), elements, (80, 80), part_size)
+    }
+
     fn largest_difference(a: &Pixmap, b: &Pixmap) -> u8 {
         let pairs = a.data().iter().zip(b.data());
         pairs.map(|(a, b)| a.abs_diff(*b)).max().unwrap()
@@ -233,11 +243,37 @@ mod test {
     #[test]
     fn parts_look_like_the_whole() {
         let picture = circles();
-        let whole = paint(&picture, 80, 80, usize::MAX).unwrap();
+        let whole = paint_all(&picture, usize::MAX).unwrap();
         for size in [1, 1000] {
-            let parts = paint(&picture, 80, 80, size).unwrap();
+            let parts = paint_all(&picture, size).unwrap();
             assert!(largest_difference(&whole, &parts) <= 2, "{} bytes", size);
         }
+    }
+
+    /// The preview has the size of its window.
+    #[test]
+    fn any_size_shows_the_whole_picture() {
+        let paint_circle = |scale: f32| {
+            let world = World {
+                scale,
+                ..World::new(40., 40., 0)
+            };
+            let picture = Picture::paint(world, 0, |_, _| {
+                Ok(|_: Context, canvas: &mut Canvas| {
+                    canvas.set_color_alpha(LinSrgb::new(1., 1., 1.), 0.5);
+                    canvas.paint(Filled(Ellipse::circle(P2::new(10., 30.), 8.)));
+                })
+            });
+            let picture = picture.unwrap();
+            paint(&world, picture.canvas().elements(), 60, 60).unwrap()
+        };
+        let pixels = paint_circle(1.);
+        assert!(largest_difference(&pixels, &paint_circle(5.)) <= 2);
+        // Half transparent white on black and on white paper, mixed as in a browser.
+        let pixel = pixels.pixel(15, 15).unwrap();
+        assert!(pixel.red().abs_diff(128) <= 1, "{:?}", pixel);
+        assert_eq!(on_white(pixel), [255; 3]);
+        assert_eq!(on_white(pixels.pixel(50, 50).unwrap()), [255; 3]);
     }
 
     /// The desktop tool saves such a file, and `tests/render.rs` compares it with the graphics card.
@@ -247,7 +283,7 @@ mod test {
         let mut file = Svg::new(picture.world(), None);
         file.add(picture.canvas().elements()).unwrap();
         let file = draw(&file.file(&[]).unwrap(), 40, 40).unwrap();
-        let mut joined = Svg::for_pixels(picture.world());
+        let mut joined = Svg::for_pixels(picture.world(), 1.);
         joined.add(picture.canvas().elements()).unwrap();
         let joined = joined.file(&[]).unwrap();
         assert_eq!(joined.matches("<rect ").count(), 2);

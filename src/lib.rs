@@ -392,6 +392,10 @@ where
                 window,
                 frame_time,
                 sheet,
+                // The new code can keep the paint, which the colors of the web cannot.
+                web: WebColors::new(
+                    !options.keep_paint && resumed.is_some_and(|state| state.web_colors),
+                ),
             },
         )
     };
@@ -440,8 +444,8 @@ where
     let mut svg = Svg::new(&options.world.into(), size);
     loop {
         let current_seed = seeds.current();
-        if let RenderStrategy::Screen { window, .. } = &strategy {
-            window.show_seed(current_seed, false);
+        if let RenderStrategy::Screen { window, web, .. } = &strategy {
+            window.show_seed(current_seed, web.is_on, false);
             if shown_seed.replace(current_seed) != Some(current_seed) {
                 preview::tell(&format!("seed {}", current_seed));
             }
@@ -511,7 +515,7 @@ where
         was_shown = true;
         if report.rebuild.contains(&Action::Replace)
             && let Some(watcher) = &watcher
-            && let RenderStrategy::Screen { window, .. } = &strategy
+            && let RenderStrategy::Screen { window, web, .. } = &strategy
         {
             // Keys may have been pressed at the same time.
             for action in report.rebuild {
@@ -519,6 +523,7 @@ where
             }
             let state = State {
                 seed: seeds.current(),
+                web_colors: web.is_on,
                 window: window.state((output_width, output_height)),
             };
             return Err(watcher.replace(state, &controls.borrow()));
@@ -564,19 +569,25 @@ fn wait_for_change<F>(
         explicit_quit: false,
         rebuild: vec![],
     };
-    while let RenderStrategy::Screen { window, sheet, .. } = strategy
+    while let RenderStrategy::Screen {
+        window, sheet, web, ..
+    } = strategy
         && !report.explicit_quit
         && report.rebuild.is_empty()
     {
         // The sliders still work.
         if window.has_old_panel() {
-            window.show(sheet, output)?;
+            window.show(&web.shown(sheet), output)?;
         }
         report.rebuild = window.read_actions(Duration::from_millis(33));
         report.explicit_quit = report.rebuild.contains(&Action::Quit);
         report
             .rebuild
-            .retain(|action| ![Action::Quit, Action::Save, Action::Pause].contains(action));
+            // There is no frame to switch the colors of.
+            .retain(|action| {
+                let others = [Action::Quit, Action::Save, Action::Pause, Action::WebColors];
+                !others.contains(action)
+            });
         if watcher.is_some_and(Watcher::is_ready) {
             report.rebuild.push(Action::Replace);
         }

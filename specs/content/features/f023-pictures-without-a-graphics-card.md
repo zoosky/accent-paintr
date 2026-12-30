@@ -21,7 +21,7 @@ acceptance:
   - text: "The same seed gives the same file, also on another system"
     done: true
 file_refs: ["accent-paintr-core/src/pixels.rs", "accent-paintr-core/tests/pixels.rs", "tests/render.rs"]
-related: ["f017"]
+related: ["f017", "f042"]
 ---
 
 ## Overview
@@ -69,6 +69,4 @@ The time is from an Apple computer. The plugin had 4.1 MB, and 2.4 MB without th
 - Colors have 8 bits while painting. Paint with an opacity below about 0.002 changes nothing, and thousands of very faint layers become too weak
 - Custom shaders are missing. The path gets its plain color, and `Picture::has_shader` says so
 
-## Open Questions
-
-- Should the preview have a switch that shows the colors of the web? A designer would then see what readers see.
+The preview can show the colors of the web too, see f042.

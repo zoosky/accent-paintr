@@ -32,11 +32,10 @@ lyon_path = "1.0"
 lyon_tessellation = "1.0"
 palette = "0.7"
 rayon = "1.12"
-accent-paintr-core = { version = "0.0.21", path = "accent-paintr-core", default-features = false }
+accent-paintr-core = { version = "0.0.21", path = "accent-paintr-core", features = ["pixels"] }
 accent-paintr_derive = { version = "0.1.0", path = "accent-paintr_derive" }
 
 [dev-dependencies]
-accent-paintr-core = { path = "accent-paintr-core", features = ["pixels"] }
 
 # These have their own main; see the files.
 [[test]]
@@ -48,6 +47,4 @@ name = "painting"
 harness = false
 
 [features]
-# `Picture::image_file`, for JPEG and PNG files that are painted without a graphics card.
-pixels = ["accent-paintr-core/pixels"]
 ci = ["accent-paintr-core/ci"]

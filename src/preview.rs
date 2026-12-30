@@ -15,7 +15,8 @@ use winit::{
 /// The keys of the preview, for the terminal.
 pub const KEYS: &str = "\
 Keys: Left and Right for the previous and next seed, R for a random seed,
-      S to save, Space to pause, Enter to start again, Escape to close";
+      S to save, Space to pause, Enter to start again, Escape to close,
+      W to switch the view between print colors and web colors";
 
 /// Prints a line in the terminal. It does not matter if nobody reads it.
 pub fn tell(line: &str) {
@@ -73,6 +74,8 @@ pub enum Action {
     PreviousSeed,
     NextSeed,
     RandomSeed,
+    /// Switches the view between print colors and web colors.
+    WebColors,
     /// Goes on with the new code.
     Replace,
     /// Shows or hides the sliders.
@@ -96,6 +99,7 @@ impl Action {
                     "s" => Some(Self::Save),
                     "r" => Some(Self::RandomSeed),
                     "p" => Some(Self::Parameters),
+                    "w" => Some(Self::WebColors),
                     " " => Some(Self::Pause),
                     _ => None,
                 }
@@ -104,6 +108,7 @@ impl Action {
                 PhysicalKey::Code(KeyCode::KeyS) => Some(Self::Save),
                 PhysicalKey::Code(KeyCode::KeyR) => Some(Self::RandomSeed),
                 PhysicalKey::Code(KeyCode::KeyP) => Some(Self::Parameters),
+                PhysicalKey::Code(KeyCode::KeyW) => Some(Self::WebColors),
                 _ => None,
             },
             _ => None,
@@ -320,7 +325,9 @@ mod test {
         // The Dvorak layout has other letters in these places.
         assert_eq!(action("o", KeyCode::KeyS), None);
         assert_eq!(action("r", KeyCode::KeyO), Some(Action::RandomSeed));
+        assert_eq!(action("w", KeyCode::KeyW), Some(Action::WebColors));
         // A Cyrillic layout.
+        assert_eq!(action("\u{446}", KeyCode::KeyW), Some(Action::WebColors));
         assert_eq!(action("\u{44b}", KeyCode::KeyS), Some(Action::Save));
     }
 }

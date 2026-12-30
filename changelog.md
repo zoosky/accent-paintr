@@ -7,7 +7,8 @@ The parts that describe a picture are now in their own crate, `accent-paintr-cor
 New:
 
 - `Picture::paint` paints a frame without the desktop tool, and `Picture::svg` returns it for a web page: with its own ids, a size limit, a title and a description for screen readers, and photos as links
-- `Picture::image_file` returns it as a JPEG or PNG file, painted without a graphics card. In the desktop tool, it needs the feature `pixels`
+- `Picture::image_file` returns it as a JPEG or PNG file, painted without a graphics card
+- **W** in the preview switches the view between print colors and web colors, which are those that readers of a web page see
 
 What to change:
 

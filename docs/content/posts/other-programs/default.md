@@ -18,7 +18,7 @@ Add it with the name of the desktop tool:
 cargo add --git https://github.com/zoosky/accent-paintr --rename accent-paintr accent-paintr-core
 ```
 
-Then the same code works with both crates (for `image_file`, the desktop tool needs its feature `pixels`), also `use accent_paintr::prelude::*;`. A good way to work is to design a painting in the preview, and to use its function in the other program:
+Then the same code works with both crates, also `use accent_paintr::prelude::*;`. A good way to work is to design a painting in the preview, and to use its function in the other program:
 
 ```rust
 fn hills(_world: World, rng: &mut ChaCha20Rng) -> Result<impl FnMut(Context, &mut Canvas) + use<>> {
@@ -93,7 +93,7 @@ fn jpeg() -> Result<Vec<u8>> {
 ### Differences to the Desktop Tool
 
 - Shaders are missing. A path with a custom shader gets its plain color, and `picture.has_shader()` tells you
-- Half transparent colors are mixed as browsers do it, in sRGB. The desktop tool mixes them as light, so they are a little lighter or darker there. The same is true for the blend modes
+- Half transparent colors are mixed as browsers do it, in sRGB. The desktop tool mixes them as light, so they are a little lighter or darker there. The same is true for the blend modes. Press **W** in the preview to see the colors of the web
 - Smooth edges can differ by a shade
 - JPEG and PNG files are painted with 8 bits per color. Paint with an opacity below about 0.002 changes nothing, and tones from thousands of very faint layers become too weak. The desktop tool keeps them
 

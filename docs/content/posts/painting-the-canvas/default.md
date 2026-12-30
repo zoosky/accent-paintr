@@ -151,7 +151,7 @@ canvas.set_blend_mode(BlendMode::Normal);
 
 ![Blue stripes in the shape of a circle. Below, circles in cyan, magenta and yellow lie on top of each other and mix to blue, green, red and almost black.](clipping.png)
 
-Colors are mixed as light. Programs for SVG files mix their sRGB values, so mixed colors can look a bit different there. Not all programs know `Add` in SVG files.
+Colors are mixed as light. Programs for SVG files mix their sRGB values, so mixed colors can look a bit different there. Press **W** in the preview to see that. Not all programs know `Add` in SVG files.
 
 ### The Paint Trait
 

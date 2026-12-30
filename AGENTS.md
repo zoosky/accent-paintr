@@ -51,7 +51,8 @@ accent-paintr-core/     what a picture is; no window, no graphics card, no comma
   src/parameters.rs     Parameters, Choice — names, kinds and limits of parameters
   src/svg.rs            Svg — the paths as an SVG file; SvgOptions — for web pages
   src/encode.rs         painted pixels as sRGB, and texts in PNG files
-  src/pixels.rs         JPEG and PNG files without a graphics card (resvg), feature `pixels`
+  src/pixels.rs         JPEG and PNG files without a graphics card (resvg), feature `pixels`; the
+                        preview shows its colors after W
   examples/             docs_other_programs.rs, the code of a page in docs/content/
   tests/shared/         a painting that the tests of both crates paint, and its SVG for web pages
   tests/wasi.mjs        runs the tests in WebAssembly with Node.js
@@ -81,7 +82,7 @@ cargo run --example simple       # run an example (opens a window)
 ```
 
 - The `ci` feature turns warnings into errors (`#![cfg_attr(feature = "ci", deny(warnings))]`).
-  CI runs `cargo check --features=ci`, checks with and without the feature `pixels`, Clippy, `cargo build --all`, and `cargo test --all`.
+  CI runs `cargo check --features=ci`, a check of the core without its feature `pixels`, Clippy, `cargo build --all`, and `cargo test --all`.
 - The tests of the core also run in WebAssembly, with Node.js:
 
   ```bash

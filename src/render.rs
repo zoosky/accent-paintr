@@ -14,6 +14,7 @@ use crate::{
 };
 use accent_paintr_core::{
     encode::{add_text, encode_pixel},
+    pixels,
     svg::Svg,
 };
 use png::{BitDepth, ColorType, Encoder, PixelDimensions, SrgbRenderingIntent, Unit};
@@ -22,12 +23,37 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
+use wgpu::TextureView;
 
 pub struct RenderReport {
     /// Whether the user explicitly quit.
     pub explicit_quit: bool,
     /// Why the painting has to be set up again. Empty if it does not.
     pub rebuild: Vec<Action>,
+}
+
+/// Shows the frame as in a web page. The core paints it then, as it paints JPEG files.
+pub struct WebColors {
+    pub is_on: bool,
+    /// The last painted frame.
+    picture: Option<TextureView>,
+    /// Whether the terminal has said that shaders are missing.
+    had_warning: bool,
+}
+
+impl WebColors {
+    pub fn new(is_on: bool) -> Self {
+        Self {
+            is_on,
+            picture: None,
+            had_warning: false,
+        }
+    }
+
+    /// Returns what the window shows.
+    pub fn shown(&self, sheet: &Sheet) -> TextureView {
+        self.picture.clone().unwrap_or_else(|| sheet.picture())
+    }
 }
 
 #[allow(
@@ -40,6 +66,7 @@ pub enum RenderStrategy<F> {
         frame_time: Duration,
         /// Has the size of the picture in the window, or of the output with `keep_paint`.
         sheet: Sheet,
+        web: WebColors,
     },
     File {
         output_path: F,
@@ -65,6 +92,25 @@ fn wait_for_frame(next_frame: &mut Instant, now: Instant, frame_time: Duration) 
     let wait = next_frame.saturating_duration_since(now);
     *next_frame = now + wait + frame_time;
     wait
+}
+
+/// Paints as for a JPEG file, with white where nothing is painted.
+fn paint_web(
+    gpu: &Gpu,
+    world: World,
+    canvas: &Canvas,
+    (width, height): (u32, u32),
+) -> Result<TextureView> {
+    let painted = pixels::paint(&world, canvas.elements(), width, height)?;
+    let colors: Vec<_> = painted
+        .pixels()
+        .par_iter()
+        .map(|pixel| {
+            let [red, green, blue] = pixels::on_white(*pixel);
+            [red, green, blue, u8::MAX]
+        })
+        .collect();
+    gpu.build_picture((width, height), &colors)
 }
 
 /// How long to wait before the sliders are shown again.
@@ -166,9 +212,11 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
                     rebuild: vec![],
                 }));
             }
+            let switches = actions.iter().filter(|a| **a == Action::WebColors).count();
+            let is_switched = switches % 2 == 1 && self.switch_web_colors();
             let (pauses, rebuild): (Vec<_>, Vec<_>) = actions
                 .into_iter()
-                .filter(|action| *action != Action::Save)
+                .filter(|action| ![Action::Save, Action::WebColors].contains(action))
                 .partition(|action| *action == Action::Pause);
             if !rebuild.is_empty() {
                 return Ok(Some(RenderReport {
@@ -178,9 +226,15 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
             }
             if pauses.len() % 2 == 1 {
                 paused = !paused;
-                if let RenderStrategy::Screen { window, .. } = &*self.strategy {
-                    window.show_seed(self.options.world.seed, paused);
-                }
+            }
+            if is_switched {
+                self.paint(canvas, true)?;
+                self.show()?;
+            }
+            if let RenderStrategy::Screen { window, web, .. } = &*self.strategy
+                && (is_switched || pauses.len() % 2 == 1)
+            {
+                window.show_seed(self.options.world.seed, web.is_on, paused);
             }
             if !paused {
                 return Ok(None);
@@ -193,6 +247,24 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
             // Other windows may have covered this one.
             self.show()?;
         }
+    }
+
+    /// Switches between the colors of the web and those of the saved picture. Returns whether it did.
+    fn switch_web_colors(&mut self) -> bool {
+        let RenderStrategy::Screen { web, .. } = self.strategy else {
+            return false;
+        };
+        if self.options.keep_paint {
+            // The canvas has only the paint of this frame.
+            preview::tell("the colors of the web do not work with --keep-paint");
+            return false;
+        }
+        web.is_on = !web.is_on;
+        preview::tell(match web.is_on {
+            true => "showing web colors, as in SVG files and web pages",
+            false => "showing print colors, as in PNG files",
+        });
+        true
     }
 
     /// Waits until it is time for the next frame of the preview. Returns what the person asked for in
@@ -231,9 +303,9 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
     /// Shows the last painted frame in the window, if there is one.
     fn show(&mut self) -> Result<()> {
         match self.strategy {
-            RenderStrategy::Screen { window, sheet, .. } => {
-                window.show(sheet, (self.output_width, self.output_height))
-            }
+            RenderStrategy::Screen {
+                window, sheet, web, ..
+            } => window.show(&web.shown(sheet), (self.output_width, self.output_height)),
             RenderStrategy::File { .. } => Ok(()),
         }
     }
@@ -366,8 +438,37 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
     }
 
     /// Paints on top of what is there, or on an empty sheet with `clear`.
-    fn paint(&self, canvas: &Canvas, clear: bool) -> Result<()> {
+    fn paint(&mut self, canvas: &Canvas, clear: bool) -> Result<()> {
         let output = (self.output_width, self.output_height);
+        if let RenderStrategy::Screen {
+            window, sheet, web, ..
+        } = self.strategy
+        {
+            web.picture = None;
+            if web.is_on {
+                let world = World::from(self.options.world);
+                match paint_web(self.gpu, world, canvas, sheet.size()) {
+                    Ok(picture) => {
+                        web.picture = Some(picture);
+                        let has_shader = canvas.elements().iter().any(|e| e.has_shader());
+                        if has_shader && !web.had_warning {
+                            web.had_warning = true;
+                            eprintln!(
+                                "Web pages cannot have custom shaders. The paths show their plain \
+                                 color instead."
+                            );
+                        }
+                        return Ok(());
+                    }
+                    // The graphics card may still be able to paint it.
+                    Err(e) => {
+                        web.is_on = false;
+                        window.show_seed(self.options.world.seed, false, false);
+                        eprintln!("could not show the colors of the web: {}", e);
+                    }
+                }
+            }
+        }
         match self.sheet() {
             Some(sheet) => self.gpu.paint(output, canvas, sheet, clear),
             None => Ok(()),

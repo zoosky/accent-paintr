@@ -5,7 +5,7 @@ alias: e002
 state: "done"
 date: 2026-12-29
 lead: "Find a picture you like in the window, and keep it."
-related: ["f001", "f002", "f003", "f004"]
+related: ["f001", "f002", "f003", "f004", "f042"]
 ---
 
 ## Overview
