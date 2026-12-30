@@ -49,6 +49,7 @@ accent-paintr-core/     what a picture is; no window, no graphics card, no comma
   src/picture.rs        Image — PNG and JPEG files
   src/look.rs           Look — changes the colors of an image, and finds its main colors
   src/text.rs           Font, Text, Letter — text from font files as paths
+  src/place.rs          PlacedTitle, Shade — a readable place for a title on a photo
   src/title.rs          Title, TitleStyle — a text in several lines that fits a space
   src/parameters.rs     Parameters, Choice, Photo — names, kinds and limits of parameters
   src/recipe.rs         Paintings — reads and writes recipes, and paints them within limits

@@ -201,6 +201,12 @@ const PAINTINGS: &[Painting] = &[
         ],
     },
     Painting {
+        example: "docs_photo_titles",
+        directory: ".",
+        // Letters of the title.
+        points: &[((64, 395), WHITE), ((49, 480), WHITE)],
+    },
+    Painting {
         example: "docs_transforms",
         directory: ".",
         points: &[((10, 10), WHITE), ((256, 205), RED), ((256, 325), WHITE)],

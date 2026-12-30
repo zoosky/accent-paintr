@@ -42,7 +42,7 @@ pub use self::{
 };
 pub use accent_paintr_core::{
     Angle, Context, P2, P3, Picture, Result, S2, SvgOptions, V2, V3, World, attributes, canvas,
-    forms, gradient, look, paint, path, picture, recipe, text, title, transforms,
+    forms, gradient, look, paint, path, picture, place, recipe, text, title, transforms,
 };
 
 use self::{

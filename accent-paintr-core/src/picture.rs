@@ -140,6 +140,14 @@ impl Image {
         }
     }
 
+    /// Returns the least and the largest value of each channel, if nobody knows the pixels.
+    pub(crate) fn limits(&self) -> [LinSrgb; 2] {
+        match &self.content.original {
+            Some((_, look)) => look.limits(),
+            None => [LinSrgb::new(0., 0., 0.), LinSrgb::new(1., 1., 1.)],
+        }
+    }
+
     /// Returns the image without its look, and the look. That image can be without pixels.
     pub(crate) fn original(&self) -> (Self, Option<Look>) {
         match &self.content.original {

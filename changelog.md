@@ -11,6 +11,7 @@ New:
 - Recipes: a few lines of text name a painting, its seed, its size and its parameters. `Paintings` reads them, with limits for the size, the paths and the time. **C** in the preview copies the current values as a recipe
 - `Font::title` puts a text into a space: it breaks the lines, and finds the largest letters that fit. `bounds` and `outline` tell the painting where the title is
 - `Image::with_look` changes the colors of a photo: `Look::duotone`, `tint`, `gray` and `shade`, each with a strength. `Image::colors` returns its main colors
+- `PlacedImage::title` finds a calm place for a title on a photo, and gives it letters and a shade with sufficient contrast. `contrast` compares two colors
 - Parameters can also be a text, a color or a photo, with the types `String`, `LinSrgb` and `Photo`
 - **W** in the preview switches the view between print colors and web colors, which are those that readers of a web page see. With `--format svg`, it starts with web colors
 

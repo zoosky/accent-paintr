@@ -98,6 +98,17 @@ impl Look {
         [red, green, blue, pixel[3]]
     }
 
+    /// Returns the least and the largest value that each channel can have, whatever the photo is.
+    pub(crate) fn limits(&self) -> [LinSrgb; 2] {
+        [f32::min, f32::max].map(|choose| {
+            let [red, green, blue] = self.rows.map(|row| {
+                let parts = row[..3].iter().map(|part| choose(*part, 0.));
+                Srgb::into_linear(limit(parts.sum::<f32>() + row[3]))
+            });
+            LinSrgb::new(red, green, blue)
+        })
+    }
+
     /// Returns the content of an SVG filter that does the same.
     pub(crate) fn filter(&self) -> String {
         let mut values = String::new();

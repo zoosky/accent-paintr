@@ -85,6 +85,38 @@ let colors = photo.image.colors(5)?;
 
 An SVG file contains the original image one time, and a filter for each look. For this reason, a look also works on an image that is only a link.
 
+### A Title on a Photo
+
+`title` finds a place for a title on a photo. People can read it there, also on a photo with many details:
+
+```rust
+let options = PlaceOptions::new(&world);
+let title = photo.title(&world, &font, "The quiet hours before a storm", &options)?;
+```
+
+It compares the places at the edges and in the middle, and selects a calm one. Then it selects light or dark letters. If the contrast is too low, it adds a shade behind the title. Paint the photo first, then the shade, and the letters at the end:
+
+```rust
+canvas.paint(title.shade.clone());
+canvas.set_color(title.color);
+canvas.paint(Filled(title.title.clone()));
+```
+
+![A painting with many thin black and white lines. Behind the white title at the lower left, the painting is darker.](photo-title.jpg)
+
+You can change the options:
+
+- `place` sets the place, for example `Some((Align::Left, VerticalAlign::Top))`. The contrast stays the same
+- `margin` is the distance to the edges
+- `style` is the `TitleStyle`, with the sizes and the note
+- `light` and `dark` are the two colors that the letters can have
+- `contrast` is 4.5, the value that WCAG gives for normal text
+- `art` contains the colors of shapes that you paint between the photo and the shade
+
+The same photo and title always get the same place. The function does not know what the photo shows. If a title covers a face, set the place.
+
+An image that is only a link has no pixels to compare. Its title goes to the lower left, and its shade is sufficient for all photos.
+
 ### Quality
 
 At its own size, an image keeps the exact color of each pixel. For printing, choose an image with enough pixels, because a larger scale does not add details.

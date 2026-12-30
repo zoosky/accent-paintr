@@ -234,6 +234,10 @@ impl Canvas {
         self.brush = Brush::Image(Rc::new(image.clone()));
     }
 
+    pub(crate) fn blend_mode(&self) -> BlendMode {
+        self.blend
+    }
+
     /// Sets how the next paths are mixed with the paint below.
     pub fn set_blend_mode(&mut self, blend: BlendMode) {
         self.blend = blend;

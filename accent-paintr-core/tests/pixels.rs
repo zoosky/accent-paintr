@@ -14,6 +14,7 @@ mod harbor;
 use accent_paintr::{encode::encode_pixel, look, pixels, prelude::*};
 use harbor::{LOOK, harbor};
 use image::{DynamicImage, GenericImageView};
+use std::collections::BTreeSet;
 
 fn open(file: &[u8]) -> DynamicImage {
     image::load_from_memory(file).unwrap()
@@ -345,6 +346,53 @@ fn looks_keep_the_edges_and_links() {
         });
         for ((x, y, a), (.., b)) in plain.pixels().zip(gray.pixels()) {
             assert!(is_close(&a.0, &b.0), "{} {}: {:?} {:?}", x, y, a, b);
+        }
+    }
+}
+
+/// Measures the contrast in the painted picture, and not only in the calculation.
+#[test]
+fn titles_on_pictures_have_contrast() {
+    let font = include_bytes!("../../examples/docs_text/InstrumentSans.ttf");
+    let font = Font::from_bytes(&font[..]).unwrap();
+    let world = World::new(1200., 630., 0);
+    let pictures: [&[u8]; 2] = [
+        include_bytes!("../../docs/content/posts/gallery/gallery-estuary.png"),
+        include_bytes!("../../docs/content/posts/gallery/gallery-strata.png"),
+    ];
+    for (i, file) in pictures.into_iter().enumerate() {
+        let photo = Image::from_bytes(file).unwrap().covering(world.rect());
+        for place in [None, Some((Align::Center, VerticalAlign::Middle))] {
+            let options = PlaceOptions {
+                place,
+                ..PlaceOptions::new(&world)
+            };
+            let placed = photo.title(&world, &font, "The quiet hours", &options);
+            let PlacedTitle {
+                title,
+                color,
+                shade,
+            } = placed.unwrap();
+            let photo = photo.clone();
+            let picture = Picture::paint(world, 1, |_, _| {
+                Ok(move |ctx: Context, canvas: &mut Canvas| {
+                    canvas.set_image(&photo);
+                    canvas.paint(Filled(ctx.world));
+                    canvas.paint(shade.clone());
+                })
+            });
+            let picture = open(&picture.unwrap().image_file(&ImageOptions::png()).unwrap());
+            let bounds = title.bounds();
+            let top = world.height - bounds.bottom_left.y - bounds.height;
+            let (x, y) = (bounds.bottom_left.x as u32, top as u32);
+            let behind = picture.crop_imm(x, y, bounds.width as u32, bounds.height as u32);
+            let colors: BTreeSet<_> = behind.to_rgb8().pixels().map(|pixel| pixel.0).collect();
+            let contrasts = colors.into_iter().map(|color_behind| {
+                let [red, green, blue] = color_behind.map(u32::from);
+                contrast(color, hex(red << 16 | green << 8 | blue))
+            });
+            let least = contrasts.fold(f32::MAX, f32::min);
+            assert!(least >= 4.5, "picture {} at {:?}: {}", i, place, least);
         }
     }
 }
