@@ -17,11 +17,15 @@ pub(crate) type Pixel = [f16; 4];
 ///
 /// The colors are read as sRGB, which most files use.
 #[derive(Clone)]
-pub struct Image(Rc<Content>);
+pub struct Image {
+    content: Rc<Content>,
+    /// The address of the image for web pages.
+    link: Option<Rc<str>>,
+}
 
 struct Content {
     size: (u32, u32),
-    /// From the top left.
+    /// From the top left. Empty for images that are only a link.
     pixels: Vec<Pixel>,
     /// What the last painter has prepared, and its number.
     prepared: RefCell<Option<(u64, Rc<dyn Any>)>>,
@@ -57,17 +61,63 @@ impl Image {
             Some(ImageFormat::Jpeg) if is_same => without_metadata(&content),
             _ => None,
         };
-        Ok(Self(Rc::new(Content {
+        Ok(Self::new(Content {
             size,
             pixels,
             prepared: RefCell::default(),
             jpeg,
-        })))
+        }))
+    }
+
+    /// Returns an image that only a web page can show, with its address there and its size in pixels.
+    /// Nothing reads the file, so it has no colors, and only `Picture::svg` can use it.
+    pub fn linked(address: impl Into<String>, size: (u32, u32)) -> Result<Self> {
+        if size.0 == 0 || size.1 == 0 {
+            anyhow::bail!("a linked image has {} by {} pixels", size.0, size.1);
+        }
+        let content = Content {
+            size,
+            pixels: vec![],
+            prepared: RefCell::default(),
+            jpeg: None,
+        };
+        Ok(Self::new(content).with_link(address))
+    }
+
+    fn new(content: Content) -> Self {
+        Self {
+            content: Rc::new(content),
+            link: None,
+        }
+    }
+
+    /// Sets the address of the image for web pages. `Picture::svg` writes it instead of the image,
+    /// which makes the SVG much smaller.
+    pub fn with_link(self, address: impl Into<String>) -> Self {
+        Self {
+            link: Some(address.into().into()),
+            ..self
+        }
+    }
+
+    pub(crate) fn link(&self) -> Option<&str> {
+        self.link.as_deref()
+    }
+
+    /// Returns an error if the image is only a link.
+    pub fn check_pixels(&self) -> Result<()> {
+        match (self.content.pixels.is_empty(), &self.link) {
+            (true, Some(link)) => anyhow::bail!(
+                "the image {} is only a link, which works in the SVG for a web page",
+                link
+            ),
+            _ => Ok(()),
+        }
     }
 
     /// Returns the width and height in pixels.
     pub fn size(&self) -> (u32, u32) {
-        self.0.size
+        self.content.size
     }
 
     /// Places the image in the middle of the rectangle, as large as possible, so that all of it can
@@ -90,7 +140,7 @@ impl Image {
     }
 
     fn place(&self, rect: Rect, choose: fn(f32, f32) -> f32) -> PlacedImage {
-        let (width, height) = (self.0.size.0 as f32, self.0.size.1 as f32);
+        let (width, height) = (self.content.size.0 as f32, self.content.size.1 as f32);
         let scale = choose(rect.width / width, rect.height / height);
         let (width, height) = (width * scale, height * scale);
         self.stretched(Rect {
@@ -102,7 +152,7 @@ impl Image {
 
     /// Returns the pixels in linear light, multiplied with their opacity, from the top left.
     pub fn pixels(&self) -> &[[f16; 4]] {
-        &self.0.pixels
+        &self.content.pixels
     }
 
     /// Returns what a painter needs to paint the image, such as a texture on the graphics card. The
@@ -112,7 +162,7 @@ impl Image {
         painter: u64,
         f: impl FnOnce(&Self) -> Result<T>,
     ) -> Result<Rc<T>> {
-        let known = match &*self.0.prepared.borrow() {
+        let known = match &*self.content.prepared.borrow() {
             Some((last, prepared)) if *last == painter => prepared.clone().downcast().ok(),
             _ => None,
         };
@@ -120,26 +170,28 @@ impl Image {
             return Ok(prepared);
         }
         let new = Rc::new(f(self)?);
-        *self.0.prepared.borrow_mut() = Some((painter, new.clone()));
+        *self.content.prepared.borrow_mut() = Some((painter, new.clone()));
         Ok(new)
     }
 
+    /// Whether both have the same pixels. Their links can differ.
     pub(crate) fn is_same(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
+        Rc::ptr_eq(&self.content, &other.content)
     }
 
     /// Returns the image as a file for SVG, with its type. It has no metadata, because people publish
     /// these files, and photos can tell where they were taken.
     pub(crate) fn file(&self) -> Result<(&'static str, Vec<u8>)> {
-        if let Some(jpeg) = &self.0.jpeg {
+        self.check_pixels()?;
+        if let Some(jpeg) = &self.content.jpeg {
             return Ok(("image/jpeg", jpeg.clone()));
         }
-        let pixels = self.0.pixels.par_iter();
+        let pixels = self.content.pixels.par_iter();
         let bytes: Vec<u8> = pixels
             .flat_map_iter(|pixel| encode_pixel::<u8>(pixel.map(f16::to_f32)))
             .collect();
         let mut file = vec![];
-        let mut encoder = png::Encoder::new(&mut file, self.0.size.0, self.0.size.1);
+        let mut encoder = png::Encoder::new(&mut file, self.content.size.0, self.content.size.1);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header()?;
@@ -158,17 +210,18 @@ pub struct PlacedImage {
 }
 
 impl PlacedImage {
-    /// Returns the color of the image at a point of the painting, or nothing outside of the image.
+    /// Returns the color of the image at a point of the painting, or nothing outside of the image. An
+    /// image that is only a link has no colors.
     pub fn color_at(&self, point: P2) -> Option<LinSrgba> {
         let (width, height) = self.image.size();
         let x = (point.x - self.rect.bottom_left.x) / self.rect.width;
         let y = 1. - (point.y - self.rect.bottom_left.y) / self.rect.height;
-        if !((0. ..=1.).contains(&x) && (0. ..=1.).contains(&y)) {
+        if self.image.pixels().is_empty() || !((0. ..=1.).contains(&x) && (0. ..=1.).contains(&y)) {
             return None;
         }
         let index = |part: f32, count: u32| ((part * count as f32) as u32).min(count - 1) as usize;
         let place = index(y, height) * width as usize + index(x, width);
-        let [red, green, blue, alpha] = self.image.0.pixels[place].map(f16::to_f32);
+        let [red, green, blue, alpha] = self.image.content.pixels[place].map(f16::to_f32);
         let color = |value: f32| if alpha > 0. { value / alpha } else { 0. };
         Some(LinSrgba::new(color(red), color(green), color(blue), alpha))
     }

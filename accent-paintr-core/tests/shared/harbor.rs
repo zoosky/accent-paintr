@@ -30,7 +30,7 @@ pub fn harbor(
     let font = include_bytes!("../../../examples/docs_text/InstrumentSans.ttf");
     let title = Font::from_bytes(&font[..])?.text("Harbor", world.width / 6.)?;
     let photo = include_bytes!("../../../docs/content/posts/images/image.png");
-    let photo = Image::from_bytes(&photo[..])?;
+    let photo = Image::from_bytes(&photo[..])?.with_link("/photo.png?w=9&h=9");
     let waves = Fbm::<Perlin>::new(rng.random());
     // Threads are missing in WebAssembly, but paintings can still use this.
     let heights: Vec<f32> = (0..60)
@@ -54,6 +54,15 @@ pub fn harbor(
         let sun = Ellipse::circle(world.center(), world.height / 5.);
         canvas.clip(sun, |canvas| {
             canvas.set_image(&photo.covering(world.rect()));
+            canvas.paint(Filled(world));
+        });
+        // Lines need a mask instead of a clip path.
+        let ring = Stroked {
+            element: sun,
+            width: world.height / 50.,
+        };
+        canvas.clip(ring, |canvas| {
+            canvas.set_color(LinSrgb::new(1., 1., 1.));
             canvas.paint(Filled(world));
         });
 

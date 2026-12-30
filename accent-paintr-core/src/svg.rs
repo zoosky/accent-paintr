@@ -1,7 +1,7 @@
-//! Paintings as SVG files.
+//! Paintings as SVG, for files and for web pages.
 
 use crate::{
-    Gradient, Image, P2, PlacedImage, Result, World,
+    Gradient, Image, P2, Picture, PlacedImage, Result, World,
     canvas::{BlendMode, LineCorners, LineEnds},
     element::{Brush, Clip, Element, FillRule, GradientShape, Line, Method, count_same},
     encode::encode_pixel,
@@ -14,8 +14,66 @@ use std::{fmt::Write, rc::Rc};
 /// the rasterizer half of it, so this is twice its limit.
 const MITER_LIMIT: f32 = 2. * Line::MITER_LIMIT;
 
+/// How a picture fits into a web page, for `Picture::svg`.
+#[derive(Debug, Clone)]
+pub struct SvgOptions {
+    /// All ids in the picture start with this. Each picture in a page needs another one, or else it
+    /// uses the gradients of the first.
+    pub prefix: String,
+    /// The width on the screen in CSS pixels. It sets the size of the picture and how precise its
+    /// numbers are. If it is not set, it is the width of the world.
+    pub width: Option<f32>,
+    /// The most bytes that the picture can have.
+    pub limit: usize,
+    /// What screen readers say.
+    pub title: Option<String>,
+    /// More about the picture, for screen readers.
+    pub description: Option<String>,
+}
+
+impl SvgOptions {
+    /// Returns options with a limit of 200 kB. The prefix can have letters from a to z, digits, `-`
+    /// and `_`.
+    pub fn new(prefix: impl Into<String>) -> Self {
+        Self {
+            prefix: prefix.into(),
+            width: None,
+            limit: 200_000,
+            title: None,
+            description: None,
+        }
+    }
+
+    fn check(&self) -> Result<()> {
+        let is_allowed = |letter: char| letter.is_ascii_alphanumeric() || "-_".contains(letter);
+        if self.prefix.is_empty() || !self.prefix.chars().all(is_allowed) {
+            anyhow::bail!(
+                "the prefix for ids needs letters from a to z, digits, - or _, but it is {:?}",
+                self.prefix
+            );
+        }
+        if let Some(width) = self.width
+            && !(width.is_finite() && width > 0.)
+        {
+            anyhow::bail!(
+                "the width of the picture must be above 0, but it is {}",
+                width
+            );
+        }
+        Ok(())
+    }
+}
+
 /// Collects paths and writes them as an SVG file.
 pub struct Svg {
+    /// All ids start with it.
+    prefix: String,
+    /// Whether images with a link are not stored in the file.
+    uses_links: bool,
+    /// Whether to go on after the limit, to know how large the picture would be.
+    is_counting: bool,
+    /// The bytes of paths that were left out.
+    dropped: usize,
     /// The width and height that the file asks for.
     size: (String, String),
     /// The part of the world that the file shows.
@@ -24,6 +82,8 @@ pub struct Svg {
     scale: f64,
     /// How many digits after the point the numbers have.
     digits: usize,
+    /// The same for the size of the whole picture, and for values that others are multiplied with.
+    fine_digits: usize,
     paths: String,
     /// The last gradient, and how many there are.
     gradient: Option<Rc<Gradient>>,
@@ -60,12 +120,18 @@ impl Svg {
             }
             None => ((width.to_string(), height.to_string()), (width, height)),
         };
+        // As many as the numbers of the canvas have, which are precise to about 7 digits.
+        let digits = (6. - width.max(height).log10().floor()).clamp(0., 40.) as usize;
         Self {
+            prefix: String::new(),
+            uses_links: false,
+            is_counting: false,
+            dropped: 0,
             size,
             view,
             scale: f64::from(world.scale),
-            // As many as the numbers of the canvas have, which are precise to about 7 digits.
-            digits: (6. - width.max(height).log10().floor()).clamp(0., 40.) as usize,
+            digits,
+            fine_digits: digits,
             paths: String::new(),
             gradient: None,
             gradients: 0,
@@ -78,6 +144,25 @@ impl Svg {
             limit: 1_000_000_000,
             is_full: false,
             lost_shader: false,
+        }
+    }
+
+    /// For a picture in a web page.
+    fn for_page(world: &World, options: &SvgOptions) -> Self {
+        let file = Self::new(world, None);
+        let width = options.width.unwrap_or(world.width);
+        let pixels = f64::from(width) / f64::from(world.width);
+        let height = f64::from(world.height) * pixels;
+        // Points are off by at most a twentieth of a pixel.
+        let digits = (10. * pixels).log10().ceil().max(0.) as usize;
+        Self {
+            prefix: format!("{}-", options.prefix),
+            uses_links: true,
+            is_counting: true,
+            size: (width.to_string(), round(height, 2)),
+            digits: digits.min(file.digits),
+            limit: options.limit,
+            ..file
         }
     }
 
@@ -98,25 +183,31 @@ impl Svg {
         self.clip_count = 0;
         self.in_group = false;
         self.is_full = false;
+        self.dropped = 0;
+    }
+
+    /// Whether more paths would be of no use.
+    fn is_closed(&self) -> bool {
+        self.is_full && !self.is_counting
     }
 
     /// Adds what was painted on a canvas.
     pub fn add(&mut self, elements: &[Element]) -> Result<()> {
         for element in elements {
             self.lost_shader |= element.has_shader();
-            if self.is_full {
+            if self.is_closed() {
                 return Ok(());
             }
             self.enter_clip(element.clip.as_ref());
             match &element.brush {
                 Brush::Gradient(gradient) => {
                     self.add_gradient(gradient);
-                    let paint = format!("url(#gradient-{})", self.gradients);
+                    let paint = format!("url(#{}gradient-{})", self.prefix, self.gradients);
                     self.add_element(element, &paint, 1.);
                 }
                 Brush::Image(image) => {
                     self.add_image(image)?;
-                    let paint = format!("url(#place-{})", self.places);
+                    let paint = format!("url(#{}place-{})", self.prefix, self.places);
                     self.add_element(element, &paint, 1.);
                 }
                 Brush::Color => {
@@ -144,11 +235,11 @@ impl Svg {
             let outer = outer.unwrap_or_default();
             // Programs that cut or print paths can use a `clipPath`, but it cannot have lines.
             let is_filled = |e: &Element| matches!(e.raster_method, Method::Fill(_));
-            let look = if clip.shapes.iter().all(is_filled) && !outer.contains("mask") {
+            let look = if clip.shapes.iter().all(is_filled) && !outer.starts_with(" mask") {
                 let _ = writeln!(
                     self.paths,
-                    "<clipPath id=\"clip-{}\"{}>",
-                    self.clip_count, outer
+                    "<clipPath id=\"{}clip-{}\"{}>",
+                    self.prefix, self.clip_count, outer
                 );
                 for shape in &clip.shapes {
                     let rule = match shape.raster_method {
@@ -159,22 +250,26 @@ impl Svg {
                     self.write_path(&look, &shape.path);
                 }
                 self.paths += "</clipPath>\n";
-                format!(" clip-path=\"url(#clip-{})\"", self.clip_count)
+                format!(
+                    " clip-path=\"url(#{}clip-{})\"",
+                    self.prefix, self.clip_count
+                )
             } else {
                 let _ = writeln!(
                     self.paths,
-                    "<mask id=\"clip-{}\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" \
+                    "<mask id=\"{}clip-{}\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" \
                      width=\"{}\" height=\"{}\"><g{}>",
+                    self.prefix,
                     self.clip_count,
-                    round(self.view.0, self.digits),
-                    round(self.view.1, self.digits),
+                    round(self.view.0, self.fine_digits),
+                    round(self.view.1, self.fine_digits),
                     outer
                 );
                 for shape in &clip.shapes {
                     self.add_path(&shape.path, "#fff", 1., shape.raster_method, "");
                 }
                 self.paths += "</g></mask>\n";
-                format!(" mask=\"url(#clip-{})\"", self.clip_count)
+                format!(" mask=\"url(#{}clip-{})\"", self.prefix, self.clip_count)
             };
             self.clips.push((clip.clone(), look));
         }
@@ -213,27 +308,36 @@ impl Svg {
 
     /// Adds an image at its place. Each image is stored once.
     fn add_image(&mut self, placed: &PlacedImage) -> Result<()> {
-        let is_same =
-            |last: &PlacedImage| last.image.is_same(&placed.image) && last.rect == placed.rect;
-        if self.is_full || self.place.as_ref().is_some_and(is_same) {
+        let is_known = |image: &Image| {
+            image.is_same(&placed.image)
+                && (!self.uses_links || image.link() == placed.image.link())
+        };
+        let is_same = |last: &PlacedImage| is_known(&last.image) && last.rect == placed.rect;
+        if self.is_closed() || self.place.as_ref().is_some_and(is_same) {
             return Ok(());
         }
+        let known = self.images.iter().position(is_known);
         self.place = Some(placed.clone());
-        let known = self.images.iter().position(|i| i.is_same(&placed.image));
         let (width, height) = placed.image.size();
         let index = match known {
             Some(index) => index,
             None => {
-                let (kind, file) = placed.image.file()?;
+                let address = match placed.image.link() {
+                    Some(link) if self.uses_links => escape(link),
+                    _ => {
+                        let (kind, file) = placed.image.file()?;
+                        format!("data:{};base64,{}", kind, base64(&file))
+                    }
+                };
                 let _ = writeln!(
                     self.paths,
-                    "<defs><image id=\"image-{}\" width=\"{}\" height=\"{}\" \
-                     preserveAspectRatio=\"none\" href=\"data:{};base64,{}\"/></defs>",
+                    "<defs><image id=\"{}image-{}\" width=\"{}\" height=\"{}\" \
+                     preserveAspectRatio=\"none\" href=\"{}\"/></defs>",
+                    self.prefix,
                     self.images.len() + 1,
                     width,
                     height,
-                    kind,
-                    base64(&file)
+                    address
                 );
                 self.images.push(placed.image.clone());
                 self.images.len() - 1
@@ -245,11 +349,12 @@ impl Svg {
         // A pattern repeats, so it is as large as the whole file.
         let _ = writeln!(
             self.paths,
-            "<pattern id=\"place-{}\" patternUnits=\"userSpaceOnUse\" width=\"{}\" height=\"{}\">\
-             <use href=\"#image-{}\" transform=\"translate({} {}) scale({} {})\"/></pattern>",
+            "<pattern id=\"{0}place-{1}\" patternUnits=\"userSpaceOnUse\" width=\"{2}\" height=\"{3}\">\
+             <use href=\"#{0}image-{4}\" transform=\"translate({5} {6}) scale({7} {8})\"/></pattern>",
+            self.prefix,
             self.places,
-            round(self.view.0, self.digits),
-            round(self.view.1, self.digits),
+            round(self.view.0, self.fine_digits),
+            round(self.view.1, self.fine_digits),
             index + 1,
             round(rect.bottom_left.x.into(), self.digits),
             round(self.view.1 - top, self.digits),
@@ -261,13 +366,14 @@ impl Svg {
 
     /// Adds a gradient for the next paths, if it is not the same as before.
     fn add_gradient(&mut self, gradient: &Rc<Gradient>) {
-        if self.is_full || self.gradient.as_ref() == Some(gradient) {
+        if self.is_closed() || self.gradient.as_ref() == Some(gradient) {
             return;
         }
         self.gradient = Some(gradient.clone());
         self.gradients += 1;
-        let number = |number: f32| round(number.into(), self.digits);
-        let height = |y: f32| round(self.view.1 - f64::from(y), self.digits);
+        // A small error at the ends of a short gradient is a large one at the edge of the shape.
+        let number = |number: f32| round(number.into(), self.fine_digits);
+        let height = |y: f32| round(self.view.1 - f64::from(y), self.fine_digits);
         let (name, shape) = match gradient.shape() {
             GradientShape::Linear { from, to } => (
                 "linearGradient",
@@ -305,8 +411,8 @@ impl Svg {
         }
         let _ = writeln!(
             self.paths,
-            "<{} id=\"gradient-{}\" gradientUnits=\"userSpaceOnUse\" {}>{}</{}>",
-            name, self.gradients, shape, stops, name
+            "<{} id=\"{}gradient-{}\" gradientUnits=\"userSpaceOnUse\" {}>{}</{}>",
+            name, self.prefix, self.gradients, shape, stops, name
         );
     }
 
@@ -329,7 +435,10 @@ impl Svg {
             Method::Stroke(line) => format!(
                 "fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}{}{}",
                 paint,
-                round(f64::from(line.width.abs()) / self.scale, self.digits + 3),
+                round(
+                    f64::from(line.width.abs()) / self.scale,
+                    self.fine_digits + 3
+                ),
                 match line.ends {
                     LineEnds::Flat => "",
                     LineEnds::Round => " stroke-linecap=\"round\"",
@@ -348,12 +457,13 @@ impl Svg {
     }
 
     fn write_path(&mut self, look: &str, path: &Path) {
-        if self.is_full {
+        if self.is_closed() {
             return;
         }
         let _ = writeln!(self.paths, "<path {} d=\"{}\"/>", look, self.outline(path));
-        if self.paths.len() > self.limit {
+        if self.is_full || self.paths.len() > self.limit {
             self.is_full = true;
+            self.dropped += self.paths.len();
             self.paths = String::new();
         }
     }
@@ -427,6 +537,56 @@ fn escape(text: &str) -> String {
         }
     }
     safe
+}
+
+/// Returns a painted picture for a web page.
+pub(crate) fn page(picture: &Picture, options: &SvgOptions) -> Result<String> {
+    options.check()?;
+    let mut svg = Svg::for_page(picture.world(), options);
+    svg.add(picture.canvas().elements())?;
+
+    let mut texts = String::new();
+    let mut look = String::new();
+    for (element, attribute, text) in [
+        ("title", "aria-labelledby", &options.title),
+        ("desc", "aria-describedby", &options.description),
+    ] {
+        if let Some(text) = text {
+            let id = format!("{}-{}", options.prefix, element);
+            let _ = write!(look, " {}=\"{}\"", attribute, id);
+            let _ = write!(
+                texts,
+                "<{0} id=\"{1}\">{2}</{0}>",
+                element,
+                id,
+                escape(text)
+            );
+        }
+    }
+    if !look.is_empty() {
+        look.insert_str(0, " role=\"img\"");
+    }
+    let page = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" \
+         viewBox=\"0 0 {} {}\" fill-rule=\"evenodd\" stroke-miterlimit=\"{}\"{}>{}\n{}</svg>",
+        svg.size.0,
+        svg.size.1,
+        round(svg.view.0, svg.fine_digits),
+        round(svg.view.1, svg.fine_digits),
+        MITER_LIMIT,
+        look,
+        texts,
+        svg.paths
+    );
+    let size = page.len() + svg.dropped;
+    if size > options.limit {
+        anyhow::bail!(
+            "the picture would have {} bytes as SVG, but the limit is {}",
+            size,
+            options.limit
+        );
+    }
+    Ok(page)
 }
 
 fn base64(bytes: &[u8]) -> String {

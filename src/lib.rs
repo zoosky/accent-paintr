@@ -41,8 +41,8 @@ pub use self::{
     shaders::ShaderProgram,
 };
 pub use accent_paintr_core::{
-    Angle, Context, P2, P3, Picture, Result, S2, V2, V3, World, attributes, canvas, forms,
-    gradient, paint, path, picture, text, transforms,
+    Angle, Context, P2, P3, Picture, Result, S2, SvgOptions, V2, V3, World, attributes, canvas,
+    forms, gradient, paint, path, picture, text, transforms,
 };
 
 use self::{

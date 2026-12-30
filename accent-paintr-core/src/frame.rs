@@ -1,6 +1,10 @@
 //! Painting a frame without a window.
 
-use crate::{Canvas, Context, Result, World};
+use crate::element::Element;
+use crate::{
+    Canvas, Context, Result, World,
+    svg::{self, SvgOptions},
+};
 use rand::SeedableRng;
 use rand_chacha::ChaCha20Rng;
 
@@ -37,6 +41,20 @@ impl Picture {
             }
             number += 1;
         }
+    }
+
+    /// Returns the picture as SVG that can be placed inside of a web page.
+    ///
+    /// Images with a link, see `Image::with_link`, are loaded by the browser. All others are inside of
+    /// the SVG. If the picture is larger than the limit, the error says how large it is.
+    pub fn svg(&self, options: &SvgOptions) -> Result<String> {
+        svg::page(self, options)
+    }
+
+    /// Whether a path has a custom shader. Only the desktop tool can paint them. Everywhere else, such
+    /// a path has its plain color.
+    pub fn has_shader(&self) -> bool {
+        self.canvas.elements().iter().any(Element::has_shader)
     }
 
     /// Returns the world of the painting.

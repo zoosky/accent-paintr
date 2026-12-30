@@ -743,6 +743,7 @@ impl Gpu {
 
     /// Copies an image to the graphics card.
     fn build_image(&self, image: &Image) -> Result<BindGroup> {
+        image.check_pixels()?;
         let (size, limit) = (image.size(), self.largest_side());
         if size.0.max(size.1) > limit {
             bail!(

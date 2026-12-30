@@ -18,7 +18,7 @@ This epic takes over phases 1 and 2 of E054 in the Accent repository. That epic 
 | --- | --- |
 | Phase 0: checks for each change, rules for agents | Done, except for the row in the rules of Accent |
 | Phase 1: a core without a graphics card | Done with f021 |
-| Phase 2: SVG output | Mostly done with f012. Open for web pages, see f022 |
+| Phase 2: SVG output | Done with f012 for files, and with f022 for web pages |
 | Phase 5: pictures made of pixels | Open. More important than in E054, see f023 |
 | "The code is of 2020" | Solved with e004 |
 

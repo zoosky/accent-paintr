@@ -49,9 +49,9 @@ accent-paintr-core/     what a picture is; no window, no graphics card, no comma
   src/picture.rs        Image — PNG and JPEG files
   src/text.rs           Font, Text, Letter — text from font files as paths
   src/parameters.rs     Parameters, Choice — names, kinds and limits of parameters
-  src/svg.rs            Svg — the paths as an SVG file
+  src/svg.rs            Svg — the paths as an SVG file; SvgOptions — for web pages
   src/encode.rs         painted pixels as sRGB
-  tests/shared/         a painting that the tests of both crates paint
+  tests/shared/         a painting that the tests of both crates paint, and its SVG for web pages
   tests/wasi.mjs        runs the tests in WebAssembly with Node.js
 accent-paintr_derive/   proc-macro crate: the derives UniformSet, Parameters and Choice
 examples/               simple.rs, diamonds.rs (+ pattern.frag, red.frag);
@@ -95,6 +95,8 @@ cargo run --example simple       # run an example (opens a window)
   imports in examples use `use accent_paintr::prelude::*;`.
 - `accent-paintr-core` never depends on wgpu, winit, egui or clap, and prints nothing. It keeps a
   shader as a `CustomShader`, which only the desktop tool can read. CI checks the dependencies.
+- `tests/shared/harbor.svg` has to be the same on all systems. After a wanted change, write it again
+  with `UPDATE=1 cargo test -p accent-paintr-core`, and look at it in a browser.
 - The derives name the crate `accent_paintr`. Programs that only use the core rename it in their
   `Cargo.toml`, see `accent-paintr-core/src/lib.rs`.
 - GLSL uniform names use the underscore form (`_accent_paintr_width`) because hyphens

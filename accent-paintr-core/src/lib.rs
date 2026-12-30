@@ -53,7 +53,7 @@ mod colors {
 /// Everything needed for painting.
 pub mod prelude {
     pub use super::{
-        Angle, Context, P2, P3, Picture, Result, S2, V2, V3, World,
+        Angle, Context, P2, P3, Picture, Result, S2, SvgOptions, V2, V3, World,
         attributes::*,
         canvas::*,
         forms::*,
@@ -82,6 +82,7 @@ pub mod prelude {
 
 pub use self::{
     frame::Picture,
+    svg::SvgOptions,
     world::{Context, World},
 };
 
