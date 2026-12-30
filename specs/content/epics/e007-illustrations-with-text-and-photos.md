@@ -2,7 +2,7 @@
 title: "Illustrations with text and photos"
 uid: 01a2c308-9b63-7209-a213-9a9070ccdecf
 alias: e007
-state: "proposed"
+state: "in_progress"
 date: 2026-12-29
 lead: "Pictures that are designed from a title, a photo and a seed, without a person who places anything."
 related: ["f024", "f025", "f026", "f027", "f028", "f029", "e006", "e008"]

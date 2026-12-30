@@ -34,6 +34,7 @@ pub mod path;
 pub mod picture;
 #[cfg(feature = "pixels")]
 pub mod pixels;
+pub mod recipe;
 pub mod svg;
 pub mod text;
 pub mod transforms;
@@ -63,9 +64,10 @@ pub mod prelude {
         forms::*,
         gradient::*,
         paint::*,
-        parameters::{Choice, Parameters},
+        parameters::{Choice, Parameters, Photo, hex},
         path::*,
         picture::*,
+        recipe::{Paintings, RecipeError, RecipeOptions},
         text::*,
         transforms::*,
     };

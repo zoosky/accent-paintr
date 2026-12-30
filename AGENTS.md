@@ -48,12 +48,13 @@ accent-paintr-core/     what a picture is; no window, no graphics card, no comma
   src/gradient.rs       Gradient — linear and radial
   src/picture.rs        Image — PNG and JPEG files
   src/text.rs           Font, Text, Letter — text from font files as paths
-  src/parameters.rs     Parameters, Choice — names, kinds and limits of parameters
+  src/parameters.rs     Parameters, Choice, Photo — names, kinds and limits of parameters
+  src/recipe.rs         Paintings — reads and writes recipes, and paints them within limits
   src/svg.rs            Svg — the paths as an SVG file; SvgOptions — for web pages
   src/encode.rs         painted pixels as sRGB, and texts in PNG files
   src/pixels.rs         JPEG and PNG files without a graphics card (resvg), feature `pixels`; the
                         preview shows its colors after W
-  examples/             docs_other_programs.rs, the code of a page in docs/content/
+  examples/             docs_other_programs.rs and docs_recipes.rs, the code of a page in docs/content/
   tests/shared/         a painting that the tests of both crates paint, and its SVG for web pages
   tests/wasi.mjs        runs the tests in WebAssembly with Node.js
 accent-paintr_derive/   proc-macro crate: the derives UniformSet, Parameters and Choice
@@ -170,13 +171,13 @@ move keeps the page's on-disk shape and rewrites references.
 - Prefer the accent CLI (`accent content`, `accent validate`, `accent build`) over hand-editing
   docs content where it applies.
 - Do not edit `docs/output/` — it is generated.
-- `rust` and GLSL (`c`) blocks in `docs/content/` must appear word for word (indentation aside)
+- `rust`, `yaml` (recipes) and GLSL (`c`) blocks in `docs/content/` must appear word for word (indentation aside)
   in `examples/`, `src/`, or `src/` and `examples/` of `accent-paintr-core/`, and the CLI help block must match `--help`. `tests/docs.rs` checks
   this. When you change an example, copy the formatted code into the page; when you add a block,
   add its code to a `docs_*` example. Examples in a subfolder need a `main.rs`, or cargo skips them.
   Also add new `docs_*` examples to `tests/render.rs`, which needs a graphics card, or
-  on Linux the package `mesa-vulkan-drivers`, but no display. It also runs the example of the core,
-  `docs_other_programs`, and compares it with `hills.jpg` on its page.
+  on Linux the package `mesa-vulkan-drivers`, but no display. It also runs the examples of the core,
+  `docs_other_programs` and `docs_recipes`, and compares them with `hills.jpg` and `tide.svg` on their page.
   `tests/render.rs` also repaints the `gallery_*` examples and compares them with the pictures in
   `docs/content/posts/gallery/`. After changing one, run its command from the gallery page and
   replace the picture.

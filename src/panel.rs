@@ -3,7 +3,7 @@
 use crate::{
     Result,
     gpu::{Gpu, uniform_entry},
-    parameters::{Controls, Digits, Kind, Value},
+    parameters::{Controls, Digits, Kind, LONGEST_TEXT, Value},
 };
 use egui::{TextureId, epaint::Primitive};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
@@ -33,6 +33,8 @@ pub struct Panel {
     is_old: bool,
     /// Whether a value has changed since the last call of `take_change`.
     has_change: bool,
+    /// Whether the person has asked for a recipe since the last call of `take_copy`.
+    has_copy: bool,
     painter: Painter,
 }
 
@@ -59,6 +61,7 @@ impl Panel {
             is_visible: true,
             is_old: true,
             has_change: false,
+            has_copy: false,
             painter: Painter::new(gpu, format),
         }
     }
@@ -88,6 +91,10 @@ impl Panel {
         std::mem::take(&mut self.has_change)
     }
 
+    pub fn take_copy(&mut self) -> bool {
+        std::mem::take(&mut self.has_copy)
+    }
+
     /// Prepares the next look of the panel for `paint`, on a texture of this size. The window may
     /// have another one already.
     pub fn update(&mut self, gpu: &Gpu, window: &Window, size: (u32, u32)) -> Result<()> {
@@ -99,7 +106,9 @@ impl Panel {
                 egui::Window::new("Parameters")
                     .default_pos([8., 8.])
                     .auto_sized()
-                    .show(ui.ctx(), |ui| show_controls(ui, &mut controls));
+                    .show(ui.ctx(), |ui| {
+                        self.has_copy |= show_controls(ui, &mut controls);
+                    });
             }
         });
         self.has_change |= controls.values != before;
@@ -120,7 +129,8 @@ impl Panel {
     }
 }
 
-fn show_controls(ui: &mut egui::Ui, controls: &mut Controls) {
+/// Returns whether the person asks for a recipe.
+fn show_controls(ui: &mut egui::Ui, controls: &mut Controls) -> bool {
     egui::Grid::new("parameters").num_columns(2).show(ui, |ui| {
         for (parameter, value) in controls.parameters.iter().zip(&mut controls.values) {
             let name = ui.label(parameter.name.replace('-', " "));
@@ -147,19 +157,51 @@ fn show_controls(ui: &mut egui::Ui, controls: &mut Controls) {
                             }
                         });
                 }
+                (Kind::Text, Value::Text(text)) => {
+                    ui.add(text_field(text));
+                    text.retain(|c| !c.is_control());
+                }
+                (Kind::Color, Value::Color(color)) => {
+                    ui.color_edit_button_srgb(color);
+                }
+                (Kind::Photo, Value::Photo(name)) => {
+                    // While somebody is typing, there is no such file.
+                    let id = ui.scope_id().with(parameter.name);
+                    let typed = ui.data(|data| data.get_temp::<String>(id));
+                    let mut text = typed.unwrap_or_else(|| name.clone());
+                    let field = ui.add(text_field(&mut text).hint_text("a file"));
+                    text.retain(|c| !c.is_control());
+                    if field.has_focus() {
+                        ui.data_mut(|data| data.insert_temp(id, text));
+                    } else if field.lost_focus() {
+                        *name = text.trim().to_string();
+                        ui.data_mut(|data| data.remove::<String>(id));
+                    }
+                }
                 _ => {}
             }
-            *value = parameter.round(*value);
+            let rounded = parameter.round(value.clone());
+            *value = rounded;
             ui.end_row();
         }
     });
-    let is_changed = controls.has_changed();
-    if ui
-        .add_enabled(is_changed, egui::Button::new("Reset"))
-        .clicked()
-    {
-        controls.values = controls.start.clone();
-    }
+    ui.horizontal(|ui| {
+        let is_changed = controls.has_changed();
+        if ui
+            .add_enabled(is_changed, egui::Button::new("Reset"))
+            .clicked()
+        {
+            controls.values = controls.start.clone();
+        }
+        ui.button("Copy as recipe").clicked()
+    })
+    .inner
+}
+
+fn text_field(text: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text)
+        .char_limit(LONGEST_TEXT)
+        .desired_width(240.)
 }
 
 /// Triangles with the same texture, and the part of the window that they can be in.

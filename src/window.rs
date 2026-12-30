@@ -173,6 +173,9 @@ pub struct PreviewWindow {
     surface: Surface<'static>,
     window: Arc<Window>,
     events: Events,
+    /// Has a clipboard that works on all systems. On Wayland, that has to see how the window gets the
+    /// focus before it can copy, so it is there from the start.
+    clipboard: egui_winit::State,
     event_loop: EventLoop<()>,
 }
 
@@ -210,6 +213,10 @@ impl PreviewWindow {
         events.opened = Instant::now();
         // Otherwise the next event could open a second one.
         events.window = Some(Ok(window.clone()));
+
+        let context = egui::Context::default();
+        let clipboard =
+            egui_winit::State::new(context, egui::ViewportId::ROOT, &window, None, None, None);
 
         let instance = Instance::new(InstanceDescriptor::new_with_display_handle(Box::new(
             event_loop.owned_display_handle(),
@@ -269,6 +276,7 @@ impl PreviewWindow {
             surface,
             window,
             events,
+            clipboard,
             event_loop,
         };
         Ok((gpu, window))
@@ -285,6 +293,12 @@ impl PreviewWindow {
 
     pub fn has_panel(&self) -> bool {
         self.events.panel.is_some()
+    }
+
+    /// Places a text on the clipboard. It stays there while the preview is open, on some systems also
+    /// after that.
+    pub fn copy(&mut self, text: &str) {
+        self.clipboard.set_clipboard_text(text.to_string());
     }
 
     /// Whether the panel has to be shown again, although the painting is the same.
@@ -380,6 +394,9 @@ impl PreviewWindow {
             panel.update(&self.gpu, &self.window, size)?;
             if panel.take_change() {
                 self.events.actions.push(Action::Change);
+            }
+            if panel.take_copy() {
+                self.events.actions.push(Action::Copy);
             }
         }
         let window = (self.config.width, self.config.height);

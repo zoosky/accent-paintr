@@ -43,6 +43,9 @@ Each field needs a `default`, and numbers also need `min` and `max`, all of the 
 - a number, such as `f32` or `u32`, which gets a slider. Click on the number next to it to type a value
 - `bool`, which gets a checkbox
 - an enum that derives `Choice`, which gets a list
+- `String`, which gets a text field. The text is one line with a maximum of 500 characters
+- `LinSrgb`, which gets a button for a color. Write the default as `hex(0xff7a3d)`
+- `Photo`, which gets a text field for the name of a file. It needs no default. `look.photo.image()` returns the image, or nothing if there is no photo
 
 The comment above a field is shown when the mouse is over its name, and in the help of the command line.
 
@@ -79,5 +82,13 @@ cargo run --release -- --rings 20 --palette deep-sea --filled false
 ```
 
 Use this to export a picture with the values that you have found. You do not have to write them down: saved pictures contain them, as described in [Painting a Picture Again](/posts/running-a-painting#painting-a-picture-again).
+
+Write a color as `--color '#ff7a3d'`, and a photo as `--photo storm.jpg`. Saved pictures contain only the name of the photo, not its folder.
+
+### Copying a Recipe
+
+Press **C** in the preview, or click on **Copy as recipe**. This copies the seed, the size and all values as a [recipe](/posts/other-programs#recipes). The terminal also shows the recipe.
+
+The `style` in the recipe is the name of your program. Change it if the other program has a different name for the painting. A recipe always shows frame 1, and it cannot use custom shaders.
 
 With `--watch`, the values that you have changed are kept when the code changes.

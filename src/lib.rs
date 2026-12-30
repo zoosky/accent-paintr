@@ -42,7 +42,7 @@ pub use self::{
 };
 pub use accent_paintr_core::{
     Angle, Context, P2, P3, Picture, Result, S2, SvgOptions, V2, V3, World, attributes, canvas,
-    forms, gradient, paint, path, picture, text, transforms,
+    forms, gradient, paint, path, picture, recipe, text, transforms,
 };
 
 use self::{
@@ -58,10 +58,11 @@ use render::*;
 use settings::Commit;
 use std::{
     cell::RefCell,
+    collections::HashMap,
     panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
     rc::Rc,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use video::Video;
 use watch::{State, Watcher};
@@ -260,9 +261,32 @@ where
     F: FnMut(Context, &mut Canvas),
 {
     let controls = Controls::new(&parameters);
+    // A slider must not read large photos again.
+    let known = RefCell::new(HashMap::new());
     run_loop(options, controls, |gpu, world, values, rng| {
-        f(gpu, world, P::from_values(values), rng)
+        let mut parameters = P::from_values(values);
+        let mut photos = HashMap::new();
+        for photo in parameters.photos() {
+            photo.load(|name| {
+                let key = (name.to_string(), change_time(name));
+                let image = match known.borrow().get(&key) {
+                    Some(image) => Image::clone(image),
+                    None => Image::load(name)?,
+                };
+                photos.insert(key, image.clone());
+                Ok(image)
+            })?;
+        }
+        *known.borrow_mut() = photos;
+        f(gpu, world, parameters, rng)
     })
+}
+
+/// Returns when a file was changed, if that is known.
+fn change_time(file: &str) -> Option<SystemTime> {
+    std::fs::metadata(file)
+        .and_then(|data| data.modified())
+        .ok()
 }
 
 fn run_loop<F>(
@@ -480,6 +504,7 @@ where
                 video: &mut video,
                 watcher: watcher.as_ref(),
                 parameters: now.arguments(),
+                controls: &controls,
                 rng: &mut rng,
                 output_width,
                 output_height,
@@ -588,7 +613,13 @@ fn wait_for_change<F>(
             .rebuild
             // There is no frame to switch the colors of.
             .retain(|action| {
-                let others = [Action::Quit, Action::Save, Action::Pause, Action::WebColors];
+                let others = [
+                    Action::Quit,
+                    Action::Save,
+                    Action::Pause,
+                    Action::WebColors,
+                    Action::Copy,
+                ];
                 !others.contains(action)
             });
         if watcher.is_some_and(Watcher::is_ready) {

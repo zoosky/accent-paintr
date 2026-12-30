@@ -90,6 +90,61 @@ fn jpeg() -> Result<Vec<u8>> {
 
 ![Layers of hills in front of a low sun.](hills.jpg)
 
+### Recipes
+
+A recipe is a short text that names a painting and its values. Use it when the person who wants a picture does not write code, for example the author of an article:
+
+```yaml
+style: tide
+title: What the tide brings
+color: "#ff7a3d"
+waves: 40
+```
+
+The values are the [parameters](/posts/parameters) of the painting:
+
+```rust
+#[derive(Parameters)]
+struct Tide {
+    #[parameter(default = "Untitled")]
+    title: String,
+    #[parameter(default = hex(0x4e8098))]
+    color: LinSrgb,
+    #[parameter(default = 24, min = 1, max = 80)]
+    waves: u32,
+    /// Shown behind the waves
+    photo: Photo,
+}
+```
+
+Give your program a list of paintings. `add` gets a name and the setup function. The function `paint` reads the recipe:
+
+```rust
+fn svg(recipe: &str) -> Result<String> {
+    let paintings = Paintings::new().add("tide", tide);
+    let picture = paintings.paint(recipe, &RecipeOptions::default())?;
+    picture.svg(&SvgOptions::new("tide"))
+}
+```
+
+![Orange waves below the title "What the tide brings".](tide.svg)
+
+Each line has a name, a colon, a space and a value. This is a small part of YAML:
+
+- `style` is necessary. It is the name of the painting
+- `seed`, `width` and `height` are possible in each recipe
+- `#` starts a comment. Thus a color needs quotes, and also a text that contains a colon and a space
+
+A mistake gives a `RecipeError` with the line and with the values that are possible.
+
+A recipe without a `seed` gets one from its `title`. Thus each title has a different picture. If the author changes the title, the whole picture changes. To keep a picture, write its seed into the recipe. `picture.world().seed` contains it.
+
+`RecipeOptions` contains the decisions of your program:
+
+- `size` and `scale` set the size of a picture if the recipe does not set it
+- `photos` is a function that gets the name of a photo and returns the image. Without this function, a photo in a recipe is an error. Check the name and the size of the file before you load it, because recipes can come from other people
+- `limits` sets the maximum number of pixels, paths and points. If a painting needs more, you get an error and no picture. The function `stop` can end a painting that needs too much time
+
 ### Differences to the Desktop Tool
 
 - Shaders are missing. A path with a custom shader gets its plain color, and `picture.has_shader()` tells you

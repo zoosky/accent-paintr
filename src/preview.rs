@@ -16,7 +16,8 @@ use winit::{
 pub const KEYS: &str = "\
 Keys: Left and Right for the previous and next seed, R for a random seed,
       S to save, Space to pause, Enter to start again, Escape to close,
-      W to switch the view between print colors and web colors";
+      W to switch the view between print colors and web colors,
+      C to copy the values as a recipe";
 
 /// Prints a line in the terminal. It does not matter if nobody reads it.
 pub fn tell(line: &str) {
@@ -76,6 +77,8 @@ pub enum Action {
     RandomSeed,
     /// Switches the view between print colors and web colors.
     WebColors,
+    /// Copies the seed, the size and the parameters as a recipe.
+    Copy,
     /// Goes on with the new code.
     Replace,
     /// Shows or hides the sliders.
@@ -100,6 +103,7 @@ impl Action {
                     "r" => Some(Self::RandomSeed),
                     "p" => Some(Self::Parameters),
                     "w" => Some(Self::WebColors),
+                    "c" => Some(Self::Copy),
                     " " => Some(Self::Pause),
                     _ => None,
                 }
@@ -109,6 +113,7 @@ impl Action {
                 PhysicalKey::Code(KeyCode::KeyR) => Some(Self::RandomSeed),
                 PhysicalKey::Code(KeyCode::KeyP) => Some(Self::Parameters),
                 PhysicalKey::Code(KeyCode::KeyW) => Some(Self::WebColors),
+                PhysicalKey::Code(KeyCode::KeyC) => Some(Self::Copy),
                 _ => None,
             },
             _ => None,
@@ -326,6 +331,7 @@ mod test {
         assert_eq!(action("o", KeyCode::KeyS), None);
         assert_eq!(action("r", KeyCode::KeyO), Some(Action::RandomSeed));
         assert_eq!(action("w", KeyCode::KeyW), Some(Action::WebColors));
+        assert_eq!(action("c", KeyCode::KeyC), Some(Action::Copy));
         // A Cyrillic layout.
         assert_eq!(action("\u{446}", KeyCode::KeyW), Some(Action::WebColors));
         assert_eq!(action("\u{44b}", KeyCode::KeyS), Some(Action::Save));

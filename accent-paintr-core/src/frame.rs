@@ -2,7 +2,7 @@
 
 use crate::element::Element;
 use crate::{
-    Canvas, Context, Result, World,
+    Canvas, Context, Limits, Result, World,
     svg::{self, SvgOptions},
 };
 use rand::SeedableRng;
@@ -29,12 +29,24 @@ impl Picture {
     where
         F: FnMut(Context, &mut Canvas),
     {
+        Self::paint_all(None, world, frame, setup)
+    }
+
+    fn paint_all<F>(
+        limits: Option<&Limits>,
+        world: World,
+        frame: usize,
+        setup: impl FnOnce(World, &mut ChaCha20Rng) -> Result<F>,
+    ) -> Result<Self>
+    where
+        F: FnMut(Context, &mut Canvas),
+    {
         world.check()?;
         let mut rng = ChaCha20Rng::seed_from_u64(world.seed);
         let mut paint = setup(world, &mut rng)?;
         let mut number = 0;
         loop {
-            let mut canvas = Canvas::new(world.scale);
+            let mut canvas = Canvas::new(world.scale).with_limits(limits.cloned());
             paint(Context::new(world, number, &mut rng), &mut canvas);
             canvas.check()?;
             if number == frame {
@@ -46,6 +58,29 @@ impl Picture {
             }
             number += 1;
         }
+    }
+
+    /// Paints a frame, or returns an error if it needs more than the limits.
+    pub fn paint_within<F>(
+        limits: &Limits,
+        world: World,
+        frame: usize,
+        setup: impl FnOnce(World, &mut ChaCha20Rng) -> Result<F>,
+    ) -> Result<Self>
+    where
+        F: FnMut(Context, &mut Canvas),
+    {
+        world.check()?;
+        let scale = f64::from(world.scale);
+        let pixels = f64::from(world.width) * scale * f64::from(world.height) * scale;
+        if pixels > limits.pixels as f64 {
+            anyhow::bail!(
+                "the picture has {:.0} pixels, but the limit is {}",
+                pixels,
+                limits.pixels
+            );
+        }
+        Self::paint_all(Some(limits), world, frame, setup)
     }
 
     /// Returns the picture as SVG that can be placed inside of a web page.

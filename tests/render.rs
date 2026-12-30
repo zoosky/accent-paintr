@@ -359,22 +359,31 @@ fn check_gallery(name: &str, seed: u64, output: &Path) -> Result<(), String> {
 }
 
 /// Runs the example of the core, which has no command line and saves its pictures in the current folder.
-fn check_core(output: &Path) -> Result<(), String> {
+fn run_core(example: &str, output: &Path) -> Result<PathBuf, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let output = output.join("docs_other_programs");
+    let output = output.join(example);
     fs::create_dir_all(&output).map_err(|e| e.to_string())?;
     let result = Command::new(env!("CARGO"))
         .args(["run", "--release", "--quiet", "--manifest-path"])
         .arg(root.join("Cargo.toml"))
         .args(["-p", "accent-paintr-core"])
-        .args(["--example", "docs_other_programs"])
+        .args(["--example", example])
         .current_dir(&output)
         .output()
         .map_err(|e| e.to_string())?;
     if !result.status.success() {
         return Err(String::from_utf8_lossy(&result.stderr).into_owned());
     }
-    let page = root.join("docs/content/posts/other-programs/hills.jpg");
+    Ok(output)
+}
+
+const PAGE: &str = "docs/content/posts/other-programs";
+
+fn check_hills(output: &Path) -> Result<(), String> {
+    let output = run_core("docs_other_programs", output)?;
+    let page = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(PAGE)
+        .join("hills.jpg");
     let published = image::open(page).map_err(|e| e.to_string())?;
     let jpeg = image::open(output.join("hills.jpg")).map_err(|e| e.to_string())?;
     let svg = draw_svg(&output.join("hills.svg"), published.dimensions())?;
@@ -385,6 +394,16 @@ fn check_core(output: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn check_recipe(output: &Path) -> Result<(), String> {
+    let output = run_core("docs_recipes", output)?;
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join(PAGE);
+    let [published, painted] = [page, output].map(|folder| fs::read(folder.join("tide.svg")));
+    match published.map_err(|e| e.to_string())? == painted.map_err(|e| e.to_string())? {
+        true => Ok(()),
+        false => Err("tide.svg differs from the one on the page".to_string()),
+    }
 }
 
 /// Returns the `docs_*` and `gallery_*` examples that are not listed above.
@@ -420,7 +439,8 @@ fn main() {
     for (name, seed) in GALLERY {
         report(name, check_gallery(name, *seed, &output));
     }
-    report("docs_other_programs", check_core(&output));
+    report("docs_other_programs", check_hills(&output));
+    report("docs_recipes", check_recipe(&output));
     for name in missing() {
         report(
             &name,

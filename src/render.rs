@@ -4,6 +4,7 @@ use crate::{
     Context, FileFormat, Options, Result, World,
     canvas::*,
     gpu::*,
+    parameters::Controls,
     prelude::ChaCha20Rng,
     preview::{self, Action},
     progress::Progress,
@@ -20,6 +21,7 @@ use accent_paintr_core::{
 use png::{BitDepth, ColorType, Encoder, PixelDimensions, SrgbRenderingIntent, Unit};
 use rayon::prelude::*;
 use std::{
+    cell::RefCell,
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -131,6 +133,8 @@ pub struct Renderer<'a, F> {
     pub watcher: Option<&'a Watcher>,
     /// The parameters of the painting as options for the command line.
     pub parameters: String,
+    /// The current values of the sliders, which can be newer than the frame.
+    pub controls: &'a RefCell<Controls>,
     pub rng: &'a mut ChaCha20Rng,
     pub output_width: u32,
     pub output_height: u32,
@@ -206,6 +210,14 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
                     Err(e) => eprintln!("could not save the picture: {}", e),
                 }
             }
+            if actions.contains(&Action::Copy)
+                && let RenderStrategy::Screen { window, .. } = self.strategy
+            {
+                let world = World::from(self.options.world);
+                let recipe = self.controls.borrow().recipe(&world);
+                window.copy(&recipe);
+                preview::tell(&format!("copied this recipe:\n\n{}", recipe));
+            }
             if actions.contains(&Action::Quit) {
                 return Ok(Some(RenderReport {
                     explicit_quit: true,
@@ -216,7 +228,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
             let is_switched = switches % 2 == 1 && self.switch_web_colors();
             let (pauses, rebuild): (Vec<_>, Vec<_>) = actions
                 .into_iter()
-                .filter(|action| ![Action::Save, Action::WebColors].contains(action))
+                .filter(|action| ![Action::Save, Action::WebColors, Action::Copy].contains(action))
                 .partition(|action| *action == Action::Pause);
             if !rebuild.is_empty() {
                 return Ok(Some(RenderReport {

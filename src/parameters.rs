@@ -3,14 +3,15 @@
 pub use accent_paintr_core::parameters::*;
 
 use crate::{
-    Options, preview,
+    Options, World, preview,
     watch::{self, State},
 };
+use accent_paintr_core::recipe;
 use clap::{
     Arg, ArgMatches, Command, CommandFactory, FromArgMatches,
     builder::{PossibleValuesParser, TypedValueParser},
 };
-use std::{ffi::OsString, panic::catch_unwind};
+use std::{ffi::OsString, panic::catch_unwind, path::Path};
 
 /// Other options have no ids like this one.
 fn id(parameter: &Parameter) -> String {
@@ -26,8 +27,12 @@ fn argument(parameter: Parameter) -> Arg {
         .long(parameter.name)
         .help(help.trim().to_string())
         .help_heading("Parameters of this painting")
-        .allow_negative_numbers(true)
-        .default_value(parameter.text(parameter.default));
+        .allow_negative_numbers(true);
+    let default = parameter.text(&parameter.default);
+    let argument = match default.as_str() {
+        "" => argument,
+        _ => argument.default_value(default),
+    };
     match parameter.kind {
         Kind::Number { .. } => argument
             .value_name("NUMBER")
@@ -39,6 +44,15 @@ fn argument(parameter: Parameter) -> Arg {
         Kind::Choice(names) => argument.value_name("VALUE").value_parser(
             PossibleValuesParser::new(names).try_map(move |text| parameter.parse(&text)),
         ),
+        Kind::Text => argument
+            .value_name("TEXT")
+            .value_parser(move |text: &str| parameter.parse(text)),
+        Kind::Color => argument
+            .value_name("COLOR")
+            .value_parser(move |text: &str| parameter.parse(text)),
+        Kind::Photo => argument
+            .value_name("FILE")
+            .value_parser(move |text: &str| parameter.parse(text)),
     }
 }
 
@@ -65,9 +79,10 @@ fn read<P: Parameters>(matches: &ArgMatches) -> Result<(Options, P), clap::Error
     let values: Vec<_> = P::parameters()
         .iter()
         .map(|parameter| {
-            *matches
+            matches
                 .get_one(&id(parameter))
                 .unwrap_or(&parameter.default)
+                .clone()
         })
         .collect();
     Ok((options, P::from_values(&values)))
@@ -122,24 +137,57 @@ impl Controls {
         self.values != self.start
     }
 
+    /// Returns the values as people can publish them. The folders of photos stay private.
+    fn public_values(&self) -> Vec<Value> {
+        let values = self.values.iter().cloned();
+        values
+            .map(|value| match value {
+                Value::Photo(name) => {
+                    let file = Path::new(&name).file_name();
+                    Value::Photo(file.map_or(name.clone(), |file| file.to_string_lossy().into()))
+                }
+                value => value,
+            })
+            .collect()
+    }
+
     /// Returns the options for the command line that set these values.
     pub fn arguments(&self) -> String {
-        let options = self.parameters.iter().zip(&self.values);
+        let values = self.public_values();
+        let options = self.parameters.iter().zip(&values);
         let options: Vec<_> = options
-            .map(|(parameter, value)| format!("--{} {}", parameter.name, parameter.text(*value)))
+            .map(|(parameter, value)| {
+                let text = parameter.text(value);
+                // Otherwise it looks like an option.
+                let is_text = matches!(parameter.kind, Kind::Text | Kind::Photo);
+                let space = if is_text && text.starts_with('-') {
+                    '='
+                } else {
+                    ' '
+                };
+                format!("--{}{}{}", parameter.name, space, quote(&text))
+            })
             .collect();
         options.join(" ")
+    }
+
+    /// Returns a recipe with these values. The painting has the name of the running program.
+    pub fn recipe(&self, world: &World) -> String {
+        let program = std::env::current_exe().unwrap_or_default();
+        let name = program.file_stem().unwrap_or_default().to_string_lossy();
+        let name = name.replace('_', "-").to_lowercase();
+        recipe::write(&name, world, &self.parameters, &self.public_values())
     }
 
     /// Returns the values of the command line, and those that were changed with sliders, both for
     /// `restore`.
     pub fn changes(&self) -> [String; 2] {
-        let defaults: Vec<_> = self.parameters.iter().map(|p| p.default).collect();
+        let defaults: Vec<_> = self.parameters.iter().map(|p| p.default.clone()).collect();
         [(&self.start, &defaults), (&self.values, &self.start)].map(|(values, before)| {
             let mut text = String::new();
             for ((parameter, value), before) in self.parameters.iter().zip(values).zip(before) {
                 if value != before {
-                    text += &format!("{}={}\n", parameter.name, parameter.text(*value));
+                    text += &format!("{}={}\n", parameter.name, parameter.text(value));
                 }
             }
             text
@@ -176,6 +224,15 @@ impl Controls {
             }
         }
         others
+    }
+}
+
+/// Returns a text as a single word for a shell.
+fn quote(text: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_./:,+".contains(c);
+    match !text.is_empty() && text.chars().all(is_plain) {
+        true => text.to_string(),
+        false => format!("'{}'", text.replace('\'', r"'\''")),
     }
 }
 
@@ -268,6 +325,71 @@ mod test {
         let arguments = "--watch --ring-count 9 --seed 4 --wobble=0.5 -f 3";
         let others = new.remove_from(arguments.split(' ').map(OsString::from));
         assert_eq!(others, ["--watch", "--seed", "4", "-f", "3"]);
+    }
+
+    #[derive(Parameters, Debug)]
+    struct Cover {
+        #[parameter(default = "The quiet hours")]
+        title: String,
+        #[parameter(default = crate::prelude::hex(0xff7a3d))]
+        color: crate::prelude::LinSrgb,
+        /// Behind the title
+        photo: Photo,
+    }
+
+    fn cover(arguments: &[&str]) -> Controls {
+        let arguments = [&["test"], arguments].concat();
+        let matches = command::<Cover>().try_get_matches_from(arguments).unwrap();
+        Controls::new(&read::<Cover>(&matches).unwrap().1)
+    }
+
+    #[test]
+    fn texts_colors_and_photos_are_read_and_written() {
+        let controls = cover(&[]);
+        let text = "--title 'The quiet hours' --color '#ff7a3d' --photo ''";
+        assert_eq!(controls.arguments(), text);
+        assert_eq!(
+            cover(&["--title", "The quiet hours", "--photo", ""]).arguments(),
+            text
+        );
+
+        let title = "- it's \"5 $HOME\"";
+        let title_option = format!("--title={}", title);
+        let photo = "/home/somebody/storm at sea.jpg";
+        let controls = cover(&[&title_option, "--color", "08f", "--photo", photo]);
+        // The folder is private, because people publish this.
+        let text = "--title='- it'\\''s \"5 $HOME\"' --color '#0088ff' --photo 'storm at sea.jpg'";
+        assert_eq!(controls.arguments(), text);
+        let recipe = controls.recipe(&World::new(1200., 630., 42));
+        let end = "seed: 42\nwidth: 1200\nheight: 630\ntitle: \"- it's \\\"5 $HOME\\\"\"\n\
+                   color: \"#0088ff\"\nphoto: storm at sea.jpg\n";
+        assert!(recipe.starts_with("style: "));
+        assert!(recipe.ends_with(end), "{}", recipe);
+
+        // Another program goes on with the whole path.
+        let mut new = cover(&[]);
+        new.restore(&controls.changes()[0]);
+        assert_eq!(new.values, controls.values);
+        if cfg!(unix) {
+            let script = format!("printf '%s|' {}", text);
+            let shell = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .output();
+            let words = format!(
+                "--title={}|--color|#0088ff|--photo|storm at sea.jpg|",
+                title
+            );
+            assert_eq!(String::from_utf8(shell.unwrap().stdout).unwrap(), words);
+        }
+        // zsh would replace this with the path of the program.
+        assert_eq!(quote("=ls"), "'=ls'");
+        for wrong in ["--color=red", "--title=a\nb"] {
+            assert!(
+                command::<Cover>()
+                    .try_get_matches_from(["test", wrong])
+                    .is_err()
+            );
+        }
     }
 
     #[derive(Parameters)]

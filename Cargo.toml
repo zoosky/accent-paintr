@@ -16,7 +16,7 @@ members = ["accent-paintr-core", "accent-paintr_derive"]
 wgpu = { version = "31.0", default-features = false, features = ["std", "metal", "vulkan", "dx12", "wgsl", "glsl"] }
 # Without the default features, because `ttf-parser` in them is no longer maintained.
 egui = { version = "0.38", features = ["bytemuck", "default_fonts"] }
-egui-winit = { version = "0.38", default-features = false, features = ["wayland", "x11"] }
+egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "wayland", "x11"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 pollster = "1.0"
 bytemuck = { version = "1.25", features = ["derive"] }

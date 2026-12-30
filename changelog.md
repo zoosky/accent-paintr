@@ -8,6 +8,8 @@ New:
 
 - `Picture::paint` paints a frame without the desktop tool, and `Picture::svg` returns it for a web page: with its own ids, a size limit, a title and a description for screen readers, and photos as links
 - `Picture::image_file` returns it as a JPEG or PNG file, painted without a graphics card
+- Recipes: a few lines of text name a painting, its seed, its size and its parameters. `Paintings` reads them, with limits for the size, the paths and the time. **C** in the preview copies the current values as a recipe
+- Parameters can also be a text, a color or a photo, with the types `String`, `LinSrgb` and `Photo`
 - **W** in the preview switches the view between print colors and web colors, which are those that readers of a web page see. With `--format svg`, it starts with web colors
 
 What to change:

@@ -1,0 +1,538 @@
+//! Recipes: a few lines of text that name a painting and its values.
+//!
+//! ```yaml
+//! style: rings
+//! title: The quiet hours before a storm
+//! seed: 42
+//! color: "#ff7a3d"
+//! ```
+//!
+//! This is a small part of YAML. Everything that would mean something else there is an error.
+
+use crate::{
+    Canvas, Context, Image, Limits, Picture, World,
+    parameters::{Kind, Parameter, Parameters, Value},
+};
+use rand_chacha::ChaCha20Rng;
+use std::{collections::HashMap, fmt};
+
+/// Names that belong to the recipe. The last two are for later.
+const RESERVED: [&str; 6] = ["style", "seed", "width", "height", "version", "script"];
+
+/// The frame that a recipe shows. The desktop tool saves the same one if nothing else is set.
+const FRAME: usize = 1;
+
+/// A mistake in a recipe.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecipeError {
+    /// The line, starting with 1, if the mistake is in one.
+    pub line: Option<usize>,
+    pub message: String,
+}
+
+impl fmt::Display for RecipeError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self.line {
+            Some(line) => write!(f, "line {}: {}", line, self.message),
+            None => self.message.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for RecipeError {}
+
+struct Line {
+    number: usize,
+    name: String,
+    text: String,
+}
+
+impl Line {
+    fn error(&self, message: impl Into<String>) -> RecipeError {
+        RecipeError {
+            line: Some(self.number),
+            message: message.into(),
+        }
+    }
+
+    /// Says that the value is wrong, and what is possible.
+    fn wrong_value(&self, possible: &str) -> RecipeError {
+        let mut text: String = self.text.chars().take(40).collect();
+        if text.len() < self.text.len() {
+            text += "…";
+        }
+        self.error(format!("{} cannot be {:?}: {}", self.name, text, possible))
+    }
+}
+
+fn read(recipe: &str) -> Result<Vec<Line>, RecipeError> {
+    let recipe = recipe.strip_prefix('\u{feff}').unwrap_or(recipe);
+    let mut lines: Vec<Line> = vec![];
+    let mut names = HashMap::new();
+    for (i, line) in recipe.lines().enumerate() {
+        let error = |message: String| RecipeError {
+            line: Some(i + 1),
+            message,
+        };
+        let content = line.trim_matches([' ', '\t']);
+        if content.is_empty() || content.starts_with('#') {
+            continue;
+        }
+        if line.starts_with([' ', '\t']) {
+            return Err(error("a line cannot start with a space".to_string()));
+        }
+        let name = content.split(':').next().unwrap_or_default();
+        let is_name = |name: &str| {
+            let is_valid = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+            name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(is_valid)
+        };
+        let Some(rest) = content[name.len()..]
+            .strip_prefix(':')
+            .filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+            .filter(|_| is_name(name))
+        else {
+            return Err(error(
+                "a line needs a name in lowercase letters, a colon, a space and a value, such as \
+                 `seed: 42`"
+                    .to_string(),
+            ));
+        };
+        if let Some(first) = names.insert(name, i + 1) {
+            return Err(error(format!("line {} has {} already", first, name)));
+        }
+        lines.push(Line {
+            number: i + 1,
+            name: name.to_string(),
+            text: read_value(rest.trim_matches([' ', '\t']))
+                .map_err(|e| error(format!("{} {}", name, e)))?,
+        });
+    }
+    Ok(lines)
+}
+
+/// Reads a value with or without quotes. The error goes on after the name.
+fn read_value(text: &str) -> Result<String, String> {
+    if text.contains(char::is_control) {
+        return Err("cannot have control characters".to_string());
+    }
+    let (value, rest) = match text.chars().next() {
+        Some('"') => read_double_quoted(&text[1..])?,
+        Some('\'') => read_single_quoted(&text[1..])?,
+        _ => return read_plain(text),
+    };
+    let comment = rest.trim_start_matches(' ');
+    if comment.is_empty() || (comment.starts_with('#') && comment.len() < rest.len()) {
+        return Ok(value);
+    }
+    Err("has something after the quotes".to_string())
+}
+
+const NO_END: &str = "starts with a quote, but does not end with one";
+
+fn read_double_quoted(text: &str) -> Result<(String, &str), String> {
+    let mut value = String::new();
+    let mut characters = text.char_indices();
+    while let Some((i, character)) = characters.next() {
+        match character {
+            '"' => return Ok((value, &text[i + 1..])),
+            '\\' => match characters.next() {
+                Some((_, escaped @ ('"' | '\\'))) => value.push(escaped),
+                _ => return Err(r#"can only have \" and \\ after a backslash"#.to_string()),
+            },
+            _ => value.push(character),
+        }
+    }
+    Err(NO_END.to_string())
+}
+
+fn read_single_quoted(text: &str) -> Result<(String, &str), String> {
+    let mut value = String::new();
+    let mut rest = text;
+    while let Some(end) = rest.find('\'') {
+        value += &rest[..end];
+        rest = &rest[end + 1..];
+        // Two of them are one in the text.
+        match rest.strip_prefix('\'') {
+            Some(more) => {
+                value.push('\'');
+                rest = more;
+            }
+            None => return Ok((value, rest)),
+        }
+    }
+    Err(NO_END.to_string())
+}
+
+fn read_plain(text: &str) -> Result<String, String> {
+    // This would be a comment, but it is nearly always a color.
+    if text.starts_with('#') {
+        return Err(format!("needs quotes: {}", quote(text)));
+    }
+    let end = text.find(" #").or(text.find("\t#")).unwrap_or(text.len());
+    let text = text[..end].trim_end_matches([' ', '\t']);
+    let mut characters = text.chars();
+    let is_special = match characters.next() {
+        Some('-' | '?' | ':') => matches!(characters.next(), None | Some(' ')),
+        Some(first) => "!&*%@`|>{}[],\"'".contains(first),
+        None => false,
+    };
+    if is_special || text.contains(": ") || text.contains(":\t") || text.ends_with(':') {
+        return Err(format!("needs quotes: {}", quote(text)));
+    }
+    Ok(text.to_string())
+}
+
+fn quote(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', r"\\").replace('"', "\\\""))
+}
+
+/// Returns a text as it can be written in a recipe.
+fn write_value(text: &str) -> String {
+    // Other programs would read these as something else than a text.
+    let words = [
+        "true", "false", "null", "yes", "no", "on", "off", "y", "n", "nan",
+    ];
+    let is_word = words.contains(&text.to_lowercase().as_str());
+    let is_plain = text.starts_with(char::is_alphabetic) && !is_word;
+    match read_plain(text) {
+        Ok(same) if same == text && is_plain => same,
+        _ => quote(text),
+    }
+}
+
+/// Returns the recipe that paints these values.
+#[doc(hidden)]
+pub fn write(style: &str, world: &World, parameters: &[Parameter], values: &[Value]) -> String {
+    let mut recipe = format!(
+        "style: {}\nseed: {}\nwidth: {}\nheight: {}\n",
+        write_value(style),
+        world.seed,
+        world.width,
+        world.height
+    );
+    for (parameter, value) in parameters.iter().zip(values) {
+        let text = parameter.text(value);
+        // Nothing to say, such as a photo that is not there.
+        if text.is_empty() && parameter.text(&parameter.default).is_empty() {
+            continue;
+        }
+        let text = match parameter.kind {
+            Kind::Number { .. } | Kind::Switch | Kind::Choice(_) => text,
+            Kind::Text | Kind::Color | Kind::Photo => write_value(&text),
+        };
+        recipe += &format!("{}: {}\n", parameter.name, text);
+    }
+    recipe
+}
+
+/// Returns the seed of a painting that has a title but no seed. It never changes, or else pictures in
+/// old articles would.
+fn seed_from(title: &str) -> u64 {
+    // FNV-1a.
+    let hash = title.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    // Half the possible length keeps the number easy to write down.
+    (hash >> 32) ^ (hash & 0xffff_ffff)
+}
+
+/// What the program decides that paints a recipe.
+pub struct RecipeOptions<'a> {
+    /// The width and height for recipes that do not set them.
+    pub size: (f32, f32),
+    /// The pixels for each unit of the width and height.
+    pub scale: f32,
+    pub limits: Limits,
+    /// Returns the photo with the name in the recipe, for example from `Image::load` or
+    /// `Image::linked`. Recipes can come from other people, so check the name, and the size of the
+    /// file, before you load it.
+    pub photos: &'a dyn Fn(&str) -> crate::Result<Image>,
+}
+
+impl Default for RecipeOptions<'_> {
+    /// Returns options for a picture with 1200 by 630 pixels and without photos.
+    fn default() -> Self {
+        Self {
+            size: (1200., 630.),
+            scale: 1.,
+            limits: Limits::default(),
+            photos: &|_| anyhow::bail!("photos are not possible here"),
+        }
+    }
+}
+
+type PaintFn = dyn Fn(
+    World,
+    &[Value],
+    &Limits,
+    &dyn Fn(&str) -> crate::Result<Image>,
+) -> crate::Result<Picture>;
+
+struct Painting {
+    name: String,
+    parameters: Vec<Parameter>,
+    paint: Box<PaintFn>,
+}
+
+/// The paintings that a recipe can name.
+#[derive(Default)]
+pub struct Paintings {
+    paintings: Vec<Painting>,
+}
+
+impl Paintings {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a painting with its name, in lowercase letters. The function is the one for `run_fn_with`
+    /// in the desktop tool, but without the graphics card.
+    ///
+    /// Panics if the name is taken, or if a parameter has a name that every recipe has, such as
+    /// `seed`.
+    pub fn add<P, F>(
+        mut self,
+        name: &str,
+        setup: impl Fn(World, P, &mut ChaCha20Rng) -> crate::Result<F> + 'static,
+    ) -> Self
+    where
+        P: Parameters,
+        F: FnMut(Context, &mut Canvas),
+    {
+        let parameters = P::parameters();
+        assert!(
+            self.paintings.iter().all(|painting| painting.name != name),
+            "there are two paintings with the name {}",
+            name
+        );
+        for parameter in &parameters {
+            assert!(
+                !RESERVED.contains(&parameter.name),
+                "the painting {} cannot have the parameter {}, because every recipe has it",
+                name,
+                parameter.name
+            );
+        }
+        self.paintings.push(Painting {
+            name: name.to_string(),
+            parameters,
+            paint: Box::new(move |world, values, limits, photos| {
+                let mut values = P::from_values(values);
+                for photo in values.photos() {
+                    photo.load(photos)?;
+                }
+                Picture::paint_within(limits, world, FRAME, |world, rng| setup(world, values, rng))
+            }),
+        });
+        self
+    }
+
+    /// Paints a recipe. A mistake in it is a [`RecipeError`] with its line.
+    ///
+    /// Without a seed, the seed comes from the title, so each title has its own picture. If somebody
+    /// changes the title, the whole picture changes. `Picture::world` tells the seed, for people who
+    /// want to keep it.
+    pub fn paint(&self, recipe: &str, options: &RecipeOptions) -> crate::Result<Picture> {
+        let lines = read(recipe)?;
+        let line = |name: &str| lines.iter().find(|line| line.name == name);
+        let names: Vec<_> = self.paintings.iter().map(|p| p.name.as_str()).collect();
+        let names = names.join(", ");
+        let Some(style) = line("style") else {
+            let message = format!("a recipe needs a line with its style, one of {}", names);
+            return Err(RecipeError {
+                line: None,
+                message,
+            }
+            .into());
+        };
+        let painting = self
+            .paintings
+            .iter()
+            .find(|painting| painting.name == style.text)
+            .ok_or_else(|| style.wrong_value(&format!("it has to be one of {}", names)))?;
+
+        let mut world = World {
+            scale: options.scale,
+            ..World::new(options.size.0, options.size.1, 0)
+        };
+        let mut values: Vec<_> = painting
+            .parameters
+            .iter()
+            .map(|parameter| parameter.default.clone())
+            .collect();
+        for line in &lines {
+            match line.name.as_str() {
+                "style" => {}
+                "seed" => {
+                    world.seed = line.text.parse().map_err(|_| {
+                        line.wrong_value("it has to be a whole number from 0 to 2^64 - 1")
+                    })?;
+                }
+                "width" => world.width = read_length(line)?,
+                "height" => world.height = read_length(line)?,
+                name => {
+                    let place = painting.parameters.iter().position(|p| p.name == name);
+                    let Some(place) = place else {
+                        let possible = painting.parameters.iter().map(|p| p.name);
+                        let possible: Vec<_> =
+                            possible.chain(["seed", "width", "height"]).collect();
+                        let message = format!(
+                            "the style {} has no {}, but it has {}",
+                            painting.name,
+                            name,
+                            possible.join(", ")
+                        );
+                        return Err(line.error(message).into());
+                    };
+                    values[place] = painting.parameters[place]
+                        .parse(&line.text)
+                        .map_err(|e| line.wrong_value(&e))?;
+                }
+            }
+        }
+        if line("seed").is_none() {
+            let titles = painting.parameters.iter().zip(&values);
+            let title = titles.into_iter().find_map(|(p, value)| match value {
+                Value::Text(title) if p.name == "title" => Some(title.as_str()),
+                _ => None,
+            });
+            world.seed = title.filter(|t| !t.is_empty()).map_or(0, seed_from);
+        }
+        let is_photo = |name: &str| {
+            let mut parameters = painting.parameters.iter();
+            parameters.any(|p| p.name == name && p.kind == Kind::Photo)
+        };
+        (painting.paint)(world, &values, &options.limits, &|name| {
+            (options.photos)(name).map_err(|e| {
+                let line = lines
+                    .iter()
+                    .find(|line| line.text == name && is_photo(&line.name));
+                RecipeError {
+                    line: line.map(|line| line.number),
+                    message: format!("could not use the photo {:?}: {:#}", name, e),
+                }
+                .into()
+            })
+        })
+    }
+}
+
+fn read_length(line: &Line) -> Result<f32, RecipeError> {
+    let length = line.text.parse().ok();
+    length
+        .filter(|length: &f32| length.is_finite() && *length > 0.)
+        .ok_or_else(|| line.wrong_value("it has to be a number above 0"))
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    fn value(text: &str) -> Result<String, String> {
+        read(&format!("name: {}", text))
+            .map(|lines| lines[0].text.clone())
+            .map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn values_mean_the_same_as_in_yaml() {
+        for (text, expected) in [
+            ("plain words  ", "plain words"),
+            ("4 # a comment", "4"),
+            ("C# is a language", "C# is a language"),
+            ("ends at 10:30", "ends at 10:30"),
+            ("-5", "-5"),
+            ("?why", "?why"),
+            ("it's \"fine\"", "it's \"fine\""),
+            ("\"a: b # c\" # d", "a: b # c"),
+            (r#""a \"b\" \\ c""#, r#"a "b" \ c"#),
+            (r"'it''s \n'", r"it's \n"),
+            ("''", ""),
+            ("", ""),
+        ] {
+            assert_eq!(value(text).as_deref(), Ok(expected), "{}", text);
+        }
+        for (wrong, message) in [
+            ("#ff7a3d", "needs quotes: \"#ff7a3d\""),
+            ("Wind: a story", "needs quotes: \"Wind: a story\""),
+            ("Why:", "needs quotes"),
+            ("- a", "needs quotes"),
+            ("-", "needs quotes"),
+            ("[a, b]", "needs quotes"),
+            ("*star*", "needs quotes"),
+            ("@home", "needs quotes"),
+            ("| ", "needs quotes"),
+            ("\"open", "does not end with one"),
+            ("'open''", "does not end with one"),
+            ("\"a\" b", "after the quotes"),
+            ("\"a\"#b", "after the quotes"),
+            (r#""a\n""#, "after a backslash"),
+            ("a\u{7}", "control characters"),
+        ] {
+            let error = value(wrong).unwrap_err();
+            assert!(error.starts_with("line 1: name "), "{}", error);
+            assert!(error.contains(message), "{}", error);
+        }
+    }
+
+    #[test]
+    fn lines_have_a_name() {
+        let names = |text: &str| -> Result<Vec<_>, (Option<usize>, String)> {
+            let lines = read(text).map_err(|e| (e.line, e.message))?;
+            Ok(lines
+                .into_iter()
+                .map(|line| (line.number, line.name))
+                .collect())
+        };
+        let recipe = "\u{feff}# first\r\nstyle: a\r\n\r\n  # more\ntop-2:\n";
+        let expected = [(2, "style".to_string()), (5, "top-2".to_string())];
+        assert_eq!(names(recipe).unwrap(), expected);
+        for wrong in [
+            "a", "a:b", "A: b", "a b: c", ": b", "- a: b", "---", " a: b", "\"a\": b",
+        ] {
+            let error = names(&format!("\n{}\n", wrong)).unwrap_err();
+            assert_eq!(error.0, Some(2), "{}", wrong);
+        }
+        let error = names("a: 1\nb: 2\na: 3").unwrap_err();
+        assert_eq!(error, (Some(3), "line 1 has a already".to_string()));
+    }
+
+    #[test]
+    fn written_values_are_read_again() {
+        for text in [
+            "The quiet hours",
+            "",
+            " ",
+            "a ",
+            "#ff7a3d",
+            "true",
+            "No",
+            "2026",
+            "007",
+            "~",
+            "a: b",
+            "a #b",
+            "\"",
+            "\\",
+            "it's",
+            "- x",
+            "漢字",
+            "é",
+            "…",
+            "10:30",
+            "a\u{a0}",
+        ] {
+            let written = write_value(text);
+            assert_eq!(value(&written).as_deref(), Ok(text), "{}", written);
+        }
+        assert_eq!(write_value("The quiet hours"), "The quiet hours");
+        assert_eq!(write_value("2026"), "\"2026\"");
+    }
+
+    /// If this fails, pictures in old articles change.
+    #[test]
+    fn seeds_from_titles_stay_the_same() {
+        assert_eq!(seed_from("a"), 0xaf63_dc4c ^ 0x8601_ec8c);
+        assert_ne!(seed_from("The quiet hours"), seed_from("The quiet hour"));
+    }
+}

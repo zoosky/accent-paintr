@@ -169,7 +169,8 @@ fn code_blocks_match_the_code() {
     let mut problems = vec![];
     for block in &blocks {
         let result = match block.language.as_str() {
-            "rust" => find(&block.code, &rust),
+            // Recipes are texts in the examples.
+            "rust" | "yaml" => find(&block.code, &rust),
             // GLSL, highlighted as C.
             "c" => {
                 if shaders

@@ -28,6 +28,7 @@ Without `--output`, the painting opens in a window and runs until you close it. 
 - **Space** pauses and continues
 - **Enter** starts again with the same seed
 - **W** switches the view between print colors and web colors. It saves nothing
+- **C** copies the seed, the size and the parameters as a [recipe](/posts/parameters#copying-a-recipe)
 - **P** shows or hides the sliders, if the painting has [parameters](/posts/parameters)
 - **Escape** closes the window
 

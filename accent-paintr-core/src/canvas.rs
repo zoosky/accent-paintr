@@ -72,6 +72,40 @@ pub struct Canvas {
     path_problem: Option<String>,
     /// The first problem of a path that was painted.
     problem: Option<String>,
+    limits: Option<Limits>,
+    paths: usize,
+    points: usize,
+    /// Whether a limit was reached. Then nothing more is painted.
+    is_over: bool,
+}
+
+/// What a painting can use. If it needs more, there is an error instead of a picture, so a picture is
+/// never cut.
+///
+/// These numbers also limit the memory. The code of a painting still runs to its end, but nothing more
+/// is painted.
+#[derive(Clone)]
+pub struct Limits {
+    /// The pixels of the picture: its width, multiplied with its height and twice with its scale.
+    pub pixels: u64,
+    /// The paths of a frame, with those of clips.
+    pub paths: usize,
+    /// The points of all paths of a frame, with those between that bend curves.
+    pub points: usize,
+    /// Returns whether painting took too long. It runs often, once for each path.
+    pub stop: Option<Rc<dyn Fn() -> bool>>,
+}
+
+impl Default for Limits {
+    /// Returns limits that are enough for most pictures on web pages.
+    fn default() -> Self {
+        Self {
+            pixels: 16_000_000,
+            paths: 100_000,
+            points: 2_000_000,
+            stop: None,
+        }
+    }
 }
 
 impl Canvas {
@@ -93,7 +127,41 @@ impl Canvas {
             elements: vec![],
             path_problem: None,
             problem: None,
+            limits: None,
+            paths: 0,
+            points: 0,
+            is_over: false,
         }
+    }
+
+    pub(crate) fn with_limits(self, limits: Option<Limits>) -> Self {
+        Self { limits, ..self }
+    }
+
+    /// Counts what is painted. Returns whether there can be more.
+    fn count(&mut self, paths: usize, points: usize) -> bool {
+        self.paths += paths;
+        self.points += points;
+        let Some(limits) = &self.limits else {
+            return true;
+        };
+        if self.is_over {
+            return false;
+        }
+        let problem = if self.paths > limits.paths {
+            format!("the painting has more than {} paths", limits.paths)
+        } else if self.points > limits.points {
+            format!("the painting has more than {} points", limits.points)
+        } else if paths > 0 && limits.stop.as_ref().is_some_and(|stop| stop()) {
+            "painting took too long".to_string()
+        } else {
+            return true;
+        };
+        self.is_over = true;
+        self.problem = Some(problem);
+        self.clear_path();
+        self.elements.clear();
+        false
     }
 
     /// Returns an error if a path with invalid numbers was painted.
@@ -116,6 +184,9 @@ impl Canvas {
 
     /// Whether all numbers are finite. If not, remembers the problem for `check`.
     fn accept(&mut self, what: &str, numbers: &[f32]) -> bool {
+        if !self.count(0, 1) {
+            return false;
+        }
         let valid = numbers.iter().all(|n| n.is_finite());
         if !valid && self.path_problem.is_none() {
             self.path_problem = Some(format!("the {} {:?}", what, numbers));
@@ -185,7 +256,8 @@ impl Canvas {
         if self.started || self.path_problem.is_some() {
             self.fill();
         }
-        let shapes = self.elements.split_off(start);
+        // Nothing is left after a limit.
+        let shapes = self.elements.split_off(start.min(self.elements.len()));
         self.clip = outer.clone();
         (self.color, self.brush, self.shader) = (color, brush, shader);
         (self.stroke_width, self.line_ends, self.line_corners) = line;
@@ -364,6 +436,9 @@ impl Canvas {
         std::mem::swap(&mut self.path, &mut path);
         self.started = false;
         self.joins_overlaps = false;
+        if !self.count(1, 0) {
+            return;
+        }
         if let Some(problem) = self.path_problem.take() {
             self.problem.get_or_insert(format!(
                 "cannot paint a path with {}, because the number is not finite",

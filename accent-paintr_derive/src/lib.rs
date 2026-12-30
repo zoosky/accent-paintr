@@ -69,7 +69,7 @@ fn impl_parameters(input: DeriveInput) -> Result<TokenStream> {
     };
     let ident = input.ident;
     let (mut parameters, mut values, mut names) = (vec![], vec![], vec![]);
-    let mut checks = vec![];
+    let (mut checks, mut photos) = (vec![], vec![]);
     for (i, field) in fields.named.iter().enumerate() {
         let name = field.ident.as_ref().expect("the fields have names");
         let kind = &field.ty;
@@ -90,6 +90,10 @@ fn impl_parameters(input: DeriveInput) -> Result<TokenStream> {
                     Ok(())
                 })?;
             }
+        }
+        // A painting works without a photo.
+        if default.is_none() && is_one_of(kind, &["Photo"]) {
+            default = Some(parse_quote!(::std::default::Default::default()));
         }
         let Some(default) = default else {
             return Err(Error::new(
@@ -112,6 +116,10 @@ fn impl_parameters(input: DeriveInput) -> Result<TokenStream> {
                 ));
             }
         };
+        let default = match is_one_of(kind, &["String"]) {
+            true => quote!(::std::string::String::from(#default)),
+            false => quote!(#default),
+        };
         let option = kebab(&name.to_string());
         let help = first_paragraph(&field.attrs);
         parameters.push(quote!(
@@ -121,6 +129,7 @@ fn impl_parameters(input: DeriveInput) -> Result<TokenStream> {
         names.push(quote!(
             #name: ::accent_paintr::parameters::ParameterType::from_value(&values[#i])
         ));
+        photos.push(quote!(::accent_paintr::parameters::ParameterType::photo(&mut self.#name)));
     }
     Ok(quote!(
         #(#checks)*
@@ -136,6 +145,13 @@ fn impl_parameters(input: DeriveInput) -> Result<TokenStream> {
 
             fn from_values(values: &[::accent_paintr::parameters::Value]) -> Self {
                 Self { #(#names),* }
+            }
+
+            fn photos(&mut self) -> ::std::vec::Vec<&mut ::accent_paintr::parameters::Photo> {
+                let photos: ::std::vec::Vec<
+                    ::std::option::Option<&mut ::accent_paintr::parameters::Photo>
+                > = ::std::vec![#(#photos),*];
+                photos.into_iter().flatten().collect()
             }
         }
     ))

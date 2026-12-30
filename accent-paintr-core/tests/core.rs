@@ -6,7 +6,7 @@ extern crate accent_paintr_core as accent_paintr;
 #[path = "shared/harbor.rs"]
 mod harbor;
 
-use accent_paintr::{parameters::Parameters as _, prelude::*, svg::Svg};
+use accent_paintr::{canvas::Limits, parameters::Parameters as _, prelude::*, svg::Svg};
 use harbor::{LOOK, Light, Look, harbor};
 
 fn paint(seed: u64, look: Look) -> Picture {
@@ -229,4 +229,223 @@ fn mistakes_give_an_error() {
     assert!(point.contains("not finite"), "{}", point);
     let size = paint(World::new(9., 0., 0), 1.).unwrap();
     assert!(size.contains("height must be above 0"), "{}", size);
+}
+
+#[derive(Parameters, Debug)]
+struct Cover {
+    /// Shown at the top
+    #[parameter(default = "Untitled")]
+    title: String,
+    #[parameter(default = hex(0xff7a3d))]
+    color: LinSrgb,
+    #[parameter(default = 3, min = 1, max = 5000)]
+    dots: u32,
+    #[parameter(default = false)]
+    round: bool,
+    photo: Photo,
+}
+
+fn paintings() -> Paintings {
+    Paintings::new()
+        .add("harbor", harbor)
+        .add("cover", |world: World, look: Cover, rng| {
+            let start: f32 = rng.random_range(0.0..world.width);
+            Ok(move |_: Context, canvas: &mut Canvas| {
+                if let Some(image) = look.photo.image() {
+                    canvas.set_image(&image.covering(world.rect()));
+                    canvas.paint(Filled(world));
+                }
+                canvas.set_color(look.color);
+                for i in 0..look.dots {
+                    let place = P2::new((start + i as f32 * 9.) % world.width, world.height / 2.);
+                    canvas.paint(Filled(match look.round {
+                        true => Ellipse::circle(place, 3.),
+                        false => Ellipse::new(place, V2::new(3., 1.)),
+                    }));
+                }
+            })
+        })
+}
+
+fn svg_of(recipe: &str) -> Result<String> {
+    let options = RecipeOptions {
+        photos: &|name| match name {
+            "storm.jpg" => Image::linked("/media/storm.jpg", (1200, 800)),
+            _ => anyhow::bail!("there is no such file"),
+        },
+        ..Default::default()
+    };
+    let picture = paintings().paint(recipe, &options)?;
+    picture.svg(&SvgOptions::new("a"))
+}
+
+#[test]
+fn recipes_set_everything() {
+    let recipe =
+        "# For the front page\nstyle: harbor\nseed: 3\nwidth: 300\nheight: 200\nboats: 7\n";
+    let picture = paintings().paint(recipe, &Default::default()).unwrap();
+    let same = paint(3, LOOK).svg(&page("a")).unwrap();
+    assert_eq!(picture.svg(&page("a")).unwrap(), same);
+
+    let plain = svg_of("style: cover").unwrap();
+    assert!(plain.contains("viewBox=\"0 0 1200 630\""), "{}", plain);
+    assert_eq!(plain, svg_of("style: cover").unwrap());
+    let mut all = vec![plain];
+    for line in [
+        "title: Wind",
+        "color: \"#0088ff\"",
+        "dots: 4",
+        "round: true",
+        "photo: storm.jpg",
+        "seed: 9",
+        "width: 640",
+        "height: 640",
+    ] {
+        let svg = svg_of(&format!("style: cover\n{}\n", line)).unwrap();
+        assert!(!all.contains(&svg), "{} changes nothing", line);
+        all.push(svg);
+    }
+    assert!(all[5].contains("/media/storm.jpg"));
+}
+
+#[test]
+fn titles_give_a_seed() {
+    let seed = |recipe: &str| {
+        let recipe = format!("style: cover\n{}", recipe);
+        let picture = paintings().paint(&recipe, &Default::default()).unwrap();
+        picture.world().seed
+    };
+    assert_eq!(seed("title: Wind"), seed("dots: 9\ntitle: \"Wind\" # new"));
+    assert_ne!(seed("title: Wind"), seed("title: Winds"));
+    assert_eq!(seed("title: Wind\nseed: 5"), 5);
+    assert_eq!(seed("title: \"\""), 0);
+    // It is written on the command line.
+    assert!(seed("title: Wind") <= u32::MAX.into());
+}
+
+#[test]
+fn mistakes_in_recipes_say_where_and_what_is_possible() {
+    for (recipe, line, message) in [
+        ("title: a", None, "one of harbor, cover"),
+        (
+            "\nstyle: harbour",
+            Some(2),
+            "\"harbour\": it has to be one of harbor, cover",
+        ),
+        (
+            "style: cover\n\ncolour: 1",
+            Some(3),
+            "has title, color, dots, round, photo, seed, width",
+        ),
+        ("style: cover\ndots: 5001", Some(2), "from 1 to 5000"),
+        ("style: cover\ndots:", Some(2), "it is not a number"),
+        ("style: cover\ncolor: red", Some(2), "such as \"#ff7a3d\""),
+        ("style: cover\nround: yes", Some(2), "true or false"),
+        ("style: harbor\nlight: dawn", Some(2), "one of dusk, noon"),
+        ("style: cover\nseed: -1", Some(2), "from 0 to 2^64 - 1"),
+        ("style: cover\nwidth: 0", Some(2), "above 0"),
+        ("style: cover\nheight: NaN", Some(2), "above 0"),
+        (
+            "style: cover\ntitle: b.jpg\nphoto: b.jpg",
+            Some(3),
+            "\"b.jpg\": there is no such",
+        ),
+        (
+            "style: cover\nstyle: harbor",
+            Some(2),
+            "line 1 has style already",
+        ),
+    ] {
+        let error = svg_of(recipe).unwrap_err();
+        let mistake = error.downcast_ref::<RecipeError>().unwrap();
+        assert_eq!(mistake.line, line, "{}", error);
+        assert!(mistake.message.contains(message), "{}", error);
+    }
+    let error = paintings().paint("style: cover\nphoto: a", &Default::default());
+    let error = error.err().unwrap().to_string();
+    assert!(error.starts_with("line 2: could not use the photo \"a\": photos are not"));
+}
+
+#[test]
+fn long_recipes_are_read_quickly() {
+    let lines: String = (0..100_000).map(|i| format!("a{}:\n", i)).collect();
+    let start = std::time::Instant::now();
+    assert!(svg_of(&lines).is_err());
+    assert!(start.elapsed().as_secs() < 5);
+    assert!(svg_of("style: cover\nwidth: 0.9\nheight: 0.5").is_ok());
+}
+
+#[test]
+fn recipes_stay_within_their_limits() {
+    let with = |recipe: &str, limits| {
+        let options = RecipeOptions {
+            limits,
+            ..Default::default()
+        };
+        let picture = paintings().paint(&format!("style: cover\n{}", recipe), &options);
+        picture.map(|_| ()).map_err(|e| e.to_string())
+    };
+    let limits = Limits::default;
+    let error = with("width: 5000\nheight: 4000", limits()).unwrap_err();
+    assert!(
+        error.contains("has 20000000 pixels, but the limit is 16000000"),
+        "{}",
+        error
+    );
+    assert!(with("width: 1e30\nheight: 1e30", limits()).is_err());
+
+    let paths = |paths| Limits { paths, ..limits() };
+    assert_eq!(with("dots: 50", paths(50)), Ok(()));
+    let error = with("dots: 51", paths(50)).unwrap_err();
+    assert_eq!(error, "the painting has more than 50 paths");
+    let points = |points| Limits { points, ..limits() };
+    assert!(with("dots: 50", points(5000)).is_ok());
+    assert!(
+        with("dots: 5000", points(5000))
+            .unwrap_err()
+            .contains("5000 points")
+    );
+
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+    let stop = std::rc::Rc::new({
+        let calls = calls.clone();
+        move || {
+            calls.set(calls.get() + 1);
+            calls.get() > 70
+        }
+    });
+    let limits = Limits {
+        stop: Some(stop),
+        ..limits()
+    };
+    let error = with("dots: 5000", limits).unwrap_err();
+    assert_eq!(error, "painting took too long");
+    assert_eq!(calls.get(), 71);
+}
+
+#[test]
+fn limits_count_clips_and_unfinished_paths() {
+    let limits = Limits {
+        paths: 10,
+        points: 100,
+        ..Default::default()
+    };
+    let paint = |f: fn(&mut Canvas)| {
+        let world = World::new(10., 10., 0);
+        let picture = Picture::paint_within(&limits, world, 0, |_, _| {
+            Ok(move |_: Context, canvas: &mut Canvas| f(canvas))
+        });
+        picture.err().map(|e| e.to_string())
+    };
+    assert_eq!(paint(|canvas| canvas.line_to(P2::new(1., 1.))), None);
+    let endless = paint(|canvas| (0..1000).for_each(|i| canvas.line_to(P2::new(i as f32, 1.))));
+    assert!(endless.unwrap().contains("100 points"));
+    let clips = paint(|canvas| {
+        for _ in 0..6 {
+            canvas.clip(Filled(Ellipse::circle(P2::new(5., 5.), 1.)), |canvas| {
+                canvas.paint(Filled(Ellipse::circle(P2::new(5., 5.), 1.)));
+            });
+        }
+    });
+    assert!(clips.unwrap().contains("10 paths"));
 }
