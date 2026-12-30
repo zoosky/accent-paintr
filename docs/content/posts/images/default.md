@@ -102,7 +102,9 @@ canvas.set_color(title.color);
 canvas.paint(Filled(title.title.clone()));
 ```
 
-![A painting with many thin black and white lines. Behind the white title at the lower left, the painting is darker.](photo-title.jpg)
+![A windsurfer on the sea at sunset. The white title is in the clouds, where the photo is darker, and does not cover the sail.](photo-title.jpg)
+
+Photo: © 2026 Zoo Sky. All rights reserved.
 
 You can change the options:
 

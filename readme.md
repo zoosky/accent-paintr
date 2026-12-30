@@ -46,4 +46,4 @@ accent-paintr is partially based on [valora](https://github.com/turnage/valora) 
 
 ## License
 
-[MIT](license.md)
+[MIT](license.md). The photos in `examples/photos/` are © 2026 Zoo Sky, all rights reserved, see [their license](examples/photos/license.md).

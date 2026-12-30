@@ -60,6 +60,6 @@ As built:
 - Each pixel of the original photo behind the title counts. Thus, the contrast is sufficient in all sizes. The goal is 12 % higher than 4.5, because programs mix colors in different ways
 - The strength of the shade has one direction, up or across. It covers the smaller part of the picture
 
-Test with 57 photos of the owner in three formats: the lowest measured contrast in 171 pictures was 5.0. The photos show snow, fog, night, markets, bookshelves, patterns and close views. They are not in the repository. The test in the repository uses pictures from the gallery.
+Test with 57 photos of the owner in three formats: the lowest measured contrast in 171 pictures was 5.0. The photos show snow, fog, night, markets, bookshelves, patterns and close views. Eight of them are in `examples/photos/`, with their own license. The test in the repository uses four.
 
 On a portrait, the title can cover the face. The author sets the place then.

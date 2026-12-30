@@ -61,6 +61,7 @@ accent-paintr-core/     what a picture is; no window, no graphics card, no comma
   tests/shared/         a painting that the tests of both crates paint, and its SVG for web pages
   tests/wasi.mjs        runs the tests in WebAssembly with Node.js
 accent-paintr_derive/   proc-macro crate: the derives UniformSet, Parameters and Choice
+examples/photos/        photos of the owner for examples and tests; not under the MIT license
 examples/               simple.rs, diamonds.rs (+ pattern.frag, red.frag);
                         docs_* hold the code shown in docs/content/, and
                         gallery_* paint the pictures in the gallery

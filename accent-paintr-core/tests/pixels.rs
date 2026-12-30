@@ -356,9 +356,11 @@ fn titles_on_pictures_have_contrast() {
     let font = include_bytes!("../../examples/docs_text/InstrumentSans.ttf");
     let font = Font::from_bytes(&font[..]).unwrap();
     let world = World::new(1200., 630., 0);
-    let pictures: [&[u8]; 2] = [
-        include_bytes!("../../docs/content/posts/gallery/gallery-estuary.png"),
-        include_bytes!("../../docs/content/posts/gallery/gallery-strata.png"),
+    let pictures: [&[u8]; 4] = [
+        include_bytes!("../../examples/photos/vegetables.jpg"),
+        include_bytes!("../../examples/photos/night.jpg"),
+        include_bytes!("../../examples/photos/door.jpg"),
+        include_bytes!("../../examples/photos/fog.jpg"),
     ];
     for (i, file) in pictures.into_iter().enumerate() {
         let photo = Image::from_bytes(file).unwrap().covering(world.rect());

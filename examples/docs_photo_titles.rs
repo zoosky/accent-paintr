@@ -9,7 +9,7 @@ use accent_paintr::prelude::*;
 fn main() -> Result<()> {
     run_fn(Options::from_args(), |_gpu, world, _rng| {
         let font = Font::from_bytes(include_bytes!("docs_text/InstrumentSans.ttf"))?;
-        let photo = Image::load("docs/content/posts/gallery/gallery-downpour.png")?;
+        let photo = Image::load("examples/photos/windsurfer.jpg")?;
         let photo = photo.covering(world.rect());
         let options = PlaceOptions::new(&world);
         let title = photo.title(&world, &font, "The quiet hours before a storm", &options)?;
