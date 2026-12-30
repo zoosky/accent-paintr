@@ -72,6 +72,8 @@ site:
           url: /posts
         - name: Gallery
           url: /posts/gallery
+        - name: Glossary
+          url: /glossary
         - name: Search
           url: /search
           icon: search        # shows an icon instead of the name

@@ -1,0 +1,26 @@
+{#- The page of one glossary term. The body of the page has the notes. -#}
+{%- extends "base.html.jinja" -%}
+{%- from "_macros/glossary.jinja" import links -%}
+
+{#- Search engines and shared links show the definition, not the start of the notes. -#}
+{% block head_meta %}
+{% set tags %}{% include "partials/head_meta.html.jinja" %}{% endset %}
+{{ tags | string | replace(page.description | escape | string, page.custom.definition | escape | string) | safe }}
+{% endblock %}
+
+{% block content %}
+<article class="post-single glossary-page">
+    <header class="post-header">
+        {% include "partials/breadcrumbs.html.jinja" %}
+        <h1 class="post-title">{{ page.title }}</h1>
+        <div class="post-description">{{ page.custom.definition }}</div>
+    </header>
+    {% if page.content | trim %}
+    <div class="post-content md-content">
+        {{ page.content | safe }}
+    </div>
+    {% endif %}
+    {{ links(page, all_pages) }}
+    <p class="glossary-back"><a href="{{ page.parent.url }}">All terms</a></p>
+</article>
+{% endblock %}

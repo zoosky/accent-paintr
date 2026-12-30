@@ -1,0 +1,23 @@
+{#- The parts of a term that the glossary page and the page of the term share.
+    `pages` is `all_pages`. A path without a page stays a link, so that the link
+    check of the build finds it. -#}
+{%- macro page_link(path, pages) -%}
+{%- set target = pages | selectattr("url", "equalto", url(path)) | first -%}
+<a href="{{ url(path) }}">{{ target.title if target else path }}</a>
+{%- endmacro -%}
+
+{%- macro links(term, pages) -%}
+{%- if term.custom.avoid or term.custom.related or term.custom.chapter -%}
+<dl class="term-links">
+    {% if term.custom.related %}
+    <div><dt>See also</dt><dd>{% for path in term.custom.related %}{{ page_link(path, pages) }}{% if not loop.last %}, {% endif %}{% endfor %}</dd></div>
+    {% endif %}
+    {% if term.custom.chapter %}
+    <div><dt>Chapter</dt><dd>{{ page_link(term.custom.chapter, pages) }}</dd></div>
+    {% endif %}
+    {% if term.custom.avoid %}
+    <div><dt>Other names</dt><dd>{{ term.custom.avoid | join(", ") }}</dd></div>
+    {% endif %}
+</dl>
+{%- endif -%}
+{%- endmacro -%}

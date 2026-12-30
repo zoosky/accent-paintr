@@ -1,0 +1,44 @@
+# From the model of the same name in specs/. The changes: `related` is a list of
+# checked page paths, `chapter` is new, and the file names have no number.
+name: Glossary Term
+description: >-
+  One term of the public glossary. Each term has its own page in
+  content/glossary/. The page title is the term. The page body is optional and
+  has notes that do not fit in the definition.
+extends: base
+
+fields:
+  definition:
+    type: text
+    required: true
+    label: Definition
+    description: >-
+      One to three sentences that make the difference to other terms clear. Do
+      not use a word from an Avoid list. Use plain text, and put code in the page
+      body. Write terms with a capital letter.
+  avoid:
+    type: list
+    items: { type: string }
+    required: false
+    label: Avoid
+    default: []
+    description: >-
+      Other names that a reader can know. This site does not use them for this
+      concept. The website shows them as "Other names", and the filter finds them.
+  related:
+    type: list
+    items: { type: reference }
+    required: false
+    label: Related Terms
+    default: []
+    description: Paths of related terms, for example /glossary/seed.
+  chapter:
+    type: reference
+    required: false
+    label: Chapter
+    description: Path of the chapter that tells more, for example /posts/parameters.
+
+filename:
+  file:
+    pattern: "{slug}.md"
+    description: The term in lowercase kebab-case, for example blend-mode.md.

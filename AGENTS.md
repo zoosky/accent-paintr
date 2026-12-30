@@ -115,8 +115,8 @@ cargo run --example simple       # run an example (opens a window)
 
 `docs/` is an [accent CMS](https://accentcms.dev) site (the project's documentation):
 
-- Content: `docs/content/` (home, posts, about, archives, search)
-- Models: `docs/models/` (site-wide frontmatter defaults)
+- Content: `docs/content/` (home, posts, glossary, about, archives, search)
+- Models: `docs/models/` (site-wide frontmatter defaults, and the model of a glossary term)
 - Theme: `docs/themes/papermood/` (papermood theme)
 - Config: `docs/config.yaml`
 
@@ -136,6 +136,31 @@ Pushing a change in `docs/` to `main` builds the site with the `accent` version 
 `specs/` is an Accent site too. Make new pages with `accent new`, which gives them the next number and the
 right file name, such as `dNNN-title.md` for decisions. The rules are in `specs/models/`, and
 `.github/workflows/specs.yml` runs `accent validate` for each change.
+
+### Language
+
+Write all text in `docs/` and `specs/` in ASD-STE100 Simplified Technical English (STE):
+
+- Use the approved words of the STE dictionary, each with its one approved meaning. Names from the code,
+  such as `Canvas`, and terms from `specs/content/glossary/` are permitted as technical names.
+- Use the same word for the same thing everywhere.
+- Use the active voice and simple verb tenses. Write instructions as commands, one for each sentence.
+- Write a maximum of 20 words in a sentence of an instruction, and 25 in a sentence of a description.
+- Write a maximum of 6 sentences in a paragraph, about one topic.
+
+This does not apply to code blocks, the CLI help text and quotations.
+
+### Glossary
+
+`docs/content/glossary/` has one page for each term of the public website. `specs/content/glossary/` is for the
+work on the project, and also has terms for features that do not exist yet. When you change a term that is in
+both, change both.
+
+To add a term, run `accent new glossary "Term" --path content/glossary/` in `docs/`. Delete the
+heading from the page body, because the template shows the title. Write the definition as plain text, and put
+code names in the page body. Build the site: it finds wrong paths in `related` and `chapter`.
+
+### Moving pages
 
 When moving or renaming a page, use `accent content move` — not `mv` — so the
 move keeps the page's on-disk shape and rewrites references.

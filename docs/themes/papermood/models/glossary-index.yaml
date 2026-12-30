@@ -1,0 +1,4 @@
+# The model of the glossary page. It binds to `template: glossary-index`.
+name: Glossary
+description: The list of all glossary terms. It adds no fields to the base model.
+extends: base

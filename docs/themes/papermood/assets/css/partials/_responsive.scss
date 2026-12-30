@@ -24,7 +24,7 @@
         font-size: 17px;
     }
 
-    // Name, menu and theme button share one row down to 360px.
+    // Name, menu and theme button share one row down to 460px.
     .header-nav {
         column-gap: 0;
     }
@@ -61,7 +61,12 @@
     }
 }
 
-@include below(350px) {
+// The menu has its own row, below the name and the theme button.
+@include below(460px) {
+    :root {
+        --header-height: 88px;
+    }
+
     .menu {
         order: 1;
         width: 100%;

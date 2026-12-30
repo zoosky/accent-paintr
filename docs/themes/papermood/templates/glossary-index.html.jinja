@@ -1,0 +1,61 @@
+{#- The glossary: all pages of the section that have a `definition`, by letter,
+    with a filter. The fields come from models/glossary.yaml of the site. -#}
+{%- extends "base.html.jinja" -%}
+{%- from "_macros/glossary.jinja" import links -%}
+
+{% block body_class %}list{% endblock %}
+
+{% block content %}
+{% set section = (page.url ~ '/') | replace('//', '/') %}
+{% set terms = all_pages | selectattr("url", "startingwith", section) | selectattr("custom.definition") | sort(attribute="title") | list %}
+{% set ns = namespace(letters=[]) %}
+{% for term in terms %}
+{% set letter = term.title[:1] | upper %}
+{% if letter not in ns.letters %}{% set ns.letters = ns.letters + [letter] %}{% endif %}
+{% endfor %}
+<header class="page-header">
+    {% include "partials/breadcrumbs.html.jinja" %}
+    <h1>{{ page.title }}</h1>
+    {% if page.lead %}
+    <div class="post-description">{{ page.lead }}</div>
+    {% endif %}
+</header>
+
+{% if page.content | trim %}
+<div class="post-content md-content">
+    {{ page.content | safe }}
+</div>
+{% endif %}
+
+<div class="glossary" id="glossary">
+    <div class="glossary-tools">
+        {#- Without JavaScript, the filter does nothing, so it stays hidden. -#}
+        <label class="glossary-filter" hidden>
+            <span>Filter the terms</span>
+            <input type="search" autocomplete="off" placeholder="For example: color">
+        </label>
+        <nav class="glossary-letters" aria-label="Letters">
+            {% for letter in ns.letters %}
+            <a href="#letter-{{ letter | lower }}">{{ letter }}</a>
+            {% endfor %}
+        </nav>
+    </div>
+
+    {% for letter in ns.letters %}
+    <section class="glossary-group" aria-labelledby="letter-{{ letter | lower }}">
+        <h2 id="letter-{{ letter | lower }}">{{ letter }}</h2>
+        <div>
+            {% for term in terms if (term.title[:1] | upper) == letter %}
+            <article class="glossary-term" id="{{ term.url | replace(section, '') | replace('/', '') }}">
+                <h3><a href="{{ term.url }}">{{ term.title }}</a></h3>
+                <p>{{ term.custom.definition }}</p>
+                {{ links(term, all_pages) }}
+            </article>
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+    <p class="glossary-empty" role="status"></p>
+</div>
+<script nonce="{{ nonce }}" src="{{ url('/' ~ ('theme/assets/js/glossary.js' | fingerprint)) }}" defer></script>
+{% endblock %}
