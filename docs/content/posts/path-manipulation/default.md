@@ -10,7 +10,7 @@ menu:
   order: 5
 ---
 
-To change a path point by point, use a [Polygon](https://github.com/zoosky/accent-paintr/blob/main/src/forms/polygon.rs). You can make one from any iterator over points. An `Ngon` is such an iterator:
+To change a path point by point, use a [Polygon](https://github.com/zoosky/accent-paintr/blob/main/accent-paintr-core/src/forms/polygon.rs). You can make one from any iterator over points. An `Ngon` is such an iterator:
 
 ```rust
 let square = Polygon::from(Ngon::square(world.center(), 200.));

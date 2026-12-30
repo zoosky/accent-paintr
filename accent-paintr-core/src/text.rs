@@ -347,7 +347,10 @@ mod test {
     use super::*;
 
     fn font() -> Font {
-        Font::from_bytes(include_bytes!("../examples/docs_text/InstrumentSans.ttf")).unwrap()
+        Font::from_bytes(include_bytes!(
+            "../../examples/docs_text/InstrumentSans.ttf"
+        ))
+        .unwrap()
     }
 
     fn is_close(a: P2, b: P2) -> bool {

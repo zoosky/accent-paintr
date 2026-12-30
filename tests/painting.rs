@@ -4,6 +4,7 @@
 //! `PAINTING`.
 
 use accent_paintr::prelude::*;
+use accent_paintr_core::svg::Svg;
 use image::{DynamicImage, GenericImageView};
 use std::{
     env, fs,
@@ -12,6 +13,10 @@ use std::{
     thread::sleep,
     time::{Duration, Instant},
 };
+
+/// The tests of the core paint it too.
+#[path = "../accent-paintr-core/tests/shared/harbor.rs"]
+mod harbor;
 
 /// The width and height of the world.
 const SIZE: u32 = 64;
@@ -221,20 +226,17 @@ fn turned_photo() -> Vec<u8> {
     file
 }
 
-fn with_image(name: &str, gpu: &Gpu) -> Result<PaintFn> {
+fn with_image(name: &str) -> Result<PaintFn> {
     let image = match name {
-        "image_turned" => Image::from_bytes(gpu, turned_photo())?,
-        "image_edges" => Image::from_bytes(gpu, png(8, |_, _| image::Rgba([9, 9, 9, 255])))?,
+        "image_turned" => Image::from_bytes(turned_photo())?,
+        "image_edges" => Image::from_bytes(png(8, |_, _| image::Rgba([9, 9, 9, 255])))?,
         // A pattern of single pixels.
-        "image_small" => Image::from_bytes(
-            gpu,
-            png(500, |x, y| {
-                let light = (x + y) as u8 % 2 * 255;
-                image::Rgba([light, light, light, 255])
-            }),
-        )?,
-        "image_missing" => Image::load(gpu, "missing.png")?,
-        _ => Image::from_bytes(gpu, png(SIZE, noise))?,
+        "image_small" => Image::from_bytes(png(500, |x, y| {
+            let light = (x + y) as u8 % 2 * 255;
+            image::Rgba([light, light, light, 255])
+        }))?,
+        "image_missing" => Image::load("missing.png")?,
+        _ => Image::from_bytes(png(SIZE, noise))?,
     };
     let name = name.to_string();
     Ok(Box::new(move |ctx, canvas| {
@@ -1093,7 +1095,7 @@ fn parameters_are_saved(output: &Path) {
 
 fn images_keep_their_colors(output: &Path) {
     let open = |name: &str| image::open(&save(output, name, &[])[0]).unwrap();
-    for name in ["image", "image_colors"] {
+    for name in ["image", "image_colors", "image_twice"] {
         let image = open(name);
         for (x, y, pixel) in image.pixels() {
             let expected = noise(x, y);
@@ -1179,6 +1181,23 @@ fn svg_files_hold_the_paths(output: &Path) {
     assert!(text(&save(output, "line", &settings)) == kept);
 }
 
+/// The harbor does not know which crate paints it.
+fn the_core_paints_the_same(output: &Path) {
+    let args = ["--format", "svg", "--seed", "3"];
+    let desktop = fs::read_to_string(&save(output, "harbor", &args)[0]).unwrap();
+
+    let world = World::new(SIZE as f32, SIZE as f32, 3);
+    let picture = Picture::paint(world, 1, |world, rng| {
+        harbor::harbor(world, harbor::LOOK, rng)
+    });
+    let mut svg = Svg::new(&world, None);
+    svg.add(picture.unwrap().canvas().elements()).unwrap();
+    let core = svg.file(&[]).unwrap();
+
+    let paths = |file: &str| file.split("</metadata>").nth(1).unwrap().to_string();
+    assert!(paths(&core) == paths(&desktop));
+}
+
 fn svg_files_warn_about_shaders(output: &Path) {
     let warnings = |name: &str| {
         let args = ["--format", "svg", "--frames", "3", "--output"];
@@ -1233,23 +1252,37 @@ fn main() -> Result<()> {
                 })
             });
         }
-        return run_fn(
-            Options::from_args(),
-            |gpu, _world, _rng| -> Result<PaintFn> {
-                if name == "values" || name == "edited" {
-                    return with_shader(&name, &gpu);
-                }
-                if name.starts_with("image") {
-                    return with_image(&name, &gpu);
-                }
-                let name = name.clone();
-                Ok(Box::new(move |ctx, canvas| paint(&name, ctx, canvas)))
-            },
-        );
+        // A program can keep an image for several paintings.
+        if name == "image_twice" {
+            let image = Image::from_bytes(png(SIZE, noise))?;
+            for _ in 0..2 {
+                run_fn(Options::from_args(), |_gpu, world, _rng| {
+                    let placed = image.within(world.rect());
+                    Ok(move |ctx: Context, canvas: &mut Canvas| {
+                        canvas.set_image(&placed);
+                        canvas.paint(Filled(ctx.world));
+                    })
+                })?;
+            }
+            return Ok(());
+        }
+        return run_fn(Options::from_args(), |gpu, world, rng| -> Result<PaintFn> {
+            if name == "values" || name == "edited" {
+                return with_shader(&name, &gpu);
+            }
+            if name.starts_with("image") {
+                return with_image(&name);
+            }
+            if name == "harbor" {
+                return Ok(Box::new(harbor::harbor(world, harbor::LOOK, rng)?));
+            }
+            let name = name.clone();
+            Ok(Box::new(move |ctx, canvas| paint(&name, ctx, canvas)))
+        });
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 29] = [
+    let tests: [(&str, Test); 30] = [
         ("parameters_are_saved", parameters_are_saved),
         ("gif_files_have_all_frames", gif_files_have_all_frames),
         ("mp4_files_have_all_frames", mp4_files_have_all_frames),
@@ -1269,6 +1302,7 @@ fn main() -> Result<()> {
             gradients_look_the_same_at_every_scale,
         ),
         ("svg_files_hold_the_paths", svg_files_hold_the_paths),
+        ("the_core_paints_the_same", the_core_paints_the_same),
         ("svg_files_warn_about_shaders", svg_files_warn_about_shaders),
         (
             "settings_paint_the_same_picture",

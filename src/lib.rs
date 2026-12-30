@@ -8,9 +8,9 @@
 // The derive macros name this crate.
 extern crate self as accent_paintr;
 
+mod brushes;
 mod glsl;
 mod gpu;
-mod noise_traits;
 mod panel;
 mod paper;
 mod preview;
@@ -18,86 +18,40 @@ mod progress;
 mod raster;
 mod render;
 mod settings;
-mod svg;
 mod video;
 mod watch;
 mod window;
 
-pub mod attributes;
-pub mod canvas;
-pub mod forms;
-pub mod gradient;
-pub mod paint;
 pub mod parameters;
-pub mod path;
-pub mod picture;
 pub mod shaders;
-pub mod text;
-pub mod transforms;
 pub mod uniforms;
-
-/// Colors with hue, saturation and value, in linear light like everything that is painted.
-///
-/// The types of palette use sRGB if nothing else is given, and cannot be painted directly.
-mod colors {
-    use palette::encoding::{Linear, Srgb};
-
-    pub type Hsv<S = Linear<Srgb>, T = f32> = palette::Hsv<S, T>;
-    pub type Hsva<S = Linear<Srgb>, T = f32> = palette::Hsva<S, T>;
-    pub type Hsl<S = Linear<Srgb>, T = f32> = palette::Hsl<S, T>;
-    pub type Hsla<S = Linear<Srgb>, T = f32> = palette::Hsla<S, T>;
-    pub type Hwb<S = Linear<Srgb>, T = f32> = palette::Hwb<S, T>;
-    pub type Hwba<S = Linear<Srgb>, T = f32> = palette::Hwba<S, T>;
-}
 
 /// Everything needed for painting.
 pub mod prelude {
-    pub use self::{
-        attributes::*,
-        canvas::*,
-        forms::*,
-        gradient::*,
-        paint::*,
-        parameters::{Choice, Parameters},
-        path::*,
-        picture::*,
-        text::*,
-        transforms::*,
-        uniforms::*,
-    };
-    pub use super::colors::{Hsl, Hsla, Hsv, Hsva, Hwb, Hwba};
     pub use super::*;
-    pub use ::euclid;
-    // palette has these two names as well.
-    pub use noise::{self, Clamp, math, *};
-    pub use noise_traits::*;
-    pub use rand_chacha::ChaCha20Rng;
-    pub use rayon::{self, prelude::*};
+    pub use accent_paintr_core::prelude::*;
+    pub use uniforms::*;
 
     pub use clap::Parser;
-    pub use palette::{self, *};
-    pub use rand::{self, Rng, RngExt, SeedableRng};
-
-    pub use std::f32::consts::PI;
 }
 
 pub use self::{
     gpu::{Gpu, Shader},
     paper::PaperSize,
-    render::Context,
     shaders::ShaderProgram,
+};
+pub use accent_paintr_core::{
+    Angle, Context, P2, P3, Picture, Result, S2, V2, V3, World, attributes, canvas, forms,
+    gradient, paint, path, picture, text, transforms,
 };
 
 use self::{
     gpu::*,
     prelude::*,
     preview::{Action, Seeds},
-    raster::Method,
 };
-use anyhow::Error;
+use accent_paintr_core::svg::Svg;
 use clap::{Args, ValueEnum};
-use euclid::{Point3D, Size2D, UnknownUnit, Vector2D, Vector3D};
-use lyon_path::math::Point;
 use parameters::{Controls, Value as ParameterValue};
 use progress::Progress;
 use render::*;
@@ -109,30 +63,8 @@ use std::{
     rc::Rc,
     time::Duration,
 };
-use svg::Svg;
 use video::Video;
 use watch::{State, Watcher};
-
-/// A two dimensional point.
-pub type P2 = Point;
-
-/// A three dimensional point.
-pub type P3 = Point3D<f32, UnknownUnit>;
-
-/// A two dimensional vector.
-pub type V2 = Vector2D<f32, UnknownUnit>;
-
-/// A three dimensional vector.
-pub type V3 = Vector3D<f32, UnknownUnit>;
-
-/// A two dimensional size.
-pub type S2 = Size2D<f32, UnknownUnit>;
-
-/// An angle.
-pub type Angle = euclid::Angle<f32>;
-
-/// A value or an error.
-pub type Result<T> = std::result::Result<T, Error>;
 
 /// Command line options for a painting run.
 ///
@@ -141,7 +73,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[command(name = "accent-paintr", version, about, long_about = None)]
 pub struct Options {
     #[command(flatten)]
-    pub world: World,
+    pub world: WorldOptions,
 
     /// Compare seeds, or repeat the preview.
     ///
@@ -232,9 +164,9 @@ impl Options {
     }
 }
 
-/// The world in which the painting takes place.
+/// The world of a painting on the command line.
 #[derive(Args, Debug, Copy, Clone)]
-pub struct World {
+pub struct WorldOptions {
     /// The RNG seed for this painting.
     #[arg(short = 'e', long = "seed", default_value = "0")]
     pub seed: u64,
@@ -273,35 +205,16 @@ pub struct World {
     pub framerate: usize,
 }
 
-impl World {
-    /// Normalizes coordinates into the range [0, 1] by dividing them by the coordinate space dimensions.
-    pub fn normalize(&self, p: P2) -> P2 {
-        P2::new(p.x / self.width, p.y / self.height)
-    }
-
-    /// Returns the center of the coordinate space.
-    pub fn center(&self) -> P2 {
-        P2::new(self.width / 2.0, self.height / 2.0)
-    }
-
-    /// Returns a `Rect` representing the entire frame.
-    pub fn rect(&self) -> Rect {
-        Rect {
-            bottom_left: P2::new(0., 0.),
-            width: self.width,
-            height: self.height,
+impl From<WorldOptions> for World {
+    fn from(options: WorldOptions) -> Self {
+        Self {
+            seed: options.seed,
+            width: options.width,
+            height: options.height,
+            scale: options.scale,
+            frames: options.frames,
+            framerate: options.framerate,
         }
-    }
-}
-
-/// Draws a rectangle path covering the entire canvas.
-impl Paint for World {
-    fn paint(&self, comp: &mut Canvas) {
-        comp.line_to(P2::new(0.0, 0.0));
-        comp.line_to(P2::new(self.width, 0.0));
-        comp.line_to(P2::new(self.width, self.height));
-        comp.line_to(P2::new(0.0, self.height));
-        comp.line_to(P2::new(0.0, 0.0));
     }
 }
 
@@ -382,7 +295,7 @@ where
     }
     let (output_width, output_height) = if let Some(size) = options.size {
         let dpi = *options.dpi.get_or_insert(paper::DEFAULT_DPI);
-        let (output, scale) = size.output(&options.world, dpi)?;
+        let (output, scale) = size.output(&options.world.into(), dpi)?;
         options.world.scale = scale;
         output
     } else {
@@ -520,7 +433,11 @@ where
         }
         _ => None,
     };
-    let mut svg = Svg::new(&options.world, options.size);
+    let size = options.size.map(|paper| {
+        let paper = paper.turned(&options.world.into());
+        (paper.width, paper.height)
+    });
+    let mut svg = Svg::new(&options.world.into(), size);
     loop {
         let current_seed = seeds.current();
         if let RenderStrategy::Screen { window, .. } = &strategy {
@@ -531,13 +448,13 @@ where
         }
 
         let mut rng = ChaCha20Rng::seed_from_u64(current_seed);
-        let world = World {
+        let world = WorldOptions {
             seed: current_seed,
             ..options.world
         };
         let now = controls.borrow().clone();
         let mut run = || -> Result<RenderReport> {
-            let mut paint_fn = f(gpu.clone(), world, &now.values, &mut rng)?;
+            let mut paint_fn = f(gpu.clone(), world.into(), &now.values, &mut rng)?;
 
             let mut renderer = Renderer {
                 strategy: &mut strategy,
@@ -746,7 +663,8 @@ mod test {
             let world = &mut options.world;
             let output = match options.size {
                 Some(size) => {
-                    let (output, scale) = size.output(world, options.dpi.unwrap()).unwrap();
+                    let (output, scale) =
+                        size.output(&(*world).into(), options.dpi.unwrap()).unwrap();
                     world.scale = scale;
                     output
                 }
@@ -779,19 +697,5 @@ mod test {
         let dpi = suggestion(&format!("{} 1200", paper)).unwrap_err();
         assert_eq!(dpi, "--dpi 350");
         assert_eq!(suggestion(&format!("{} 350", paper)), Ok(()));
-    }
-
-    /// If this fails after an update, seeds give other pictures than before.
-    #[test]
-    fn seeds_stay_valid() {
-        let mut rng = ChaCha20Rng::seed_from_u64(7);
-        assert_eq!(rng.random::<u32>(), 659178777);
-        assert_eq!(rng.random_range(0.0..1_f32), 0.023335576);
-        assert_eq!(rng.random_range(0..1000_usize), 836);
-        assert_eq!(rng.random_range(0..1000_i32), 534);
-        let coins: Vec<_> = (0..8).map(|_| rng.random_bool(0.5)).collect();
-        assert_eq!(coins, [false, true, true, true, true, false, false, false]);
-        let noise = Fbm::<Perlin>::new(7).noise(P2::new(0.31, 1.7));
-        assert!((noise + 0.14372535).abs() < 1e-5, "{}", noise);
     }
 }

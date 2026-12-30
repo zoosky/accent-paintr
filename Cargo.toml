@@ -1,6 +1,6 @@
 [package]
 name = "accent-paintr"
-version = "0.0.20"
+version = "0.0.21"
 authors = ["Zoo Sky <zoosky@gmail.com>"]
 edition = "2024"
 description = "A brush for generative art."
@@ -10,7 +10,7 @@ repository = "https://github.com/zoosky/accent-paintr.git"
 readme = "readme.md"
 
 [workspace]
-members = ["accent-paintr_derive"]
+members = ["accent-paintr-core", "accent-paintr_derive"]
 
 [dependencies]
 wgpu = { version = "31.0", default-features = false, features = ["std", "metal", "vulkan", "dx12", "wgsl", "glsl"] }
@@ -23,7 +23,6 @@ bytemuck = { version = "1.25", features = ["derive"] }
 half = { version = "2", features = ["bytemuck"] }
 clap = { version = "4.6", features = ["derive", "wrap_help", "string"] }
 rand = "0.10"
-rand_chacha = "0.10"
 itertools = "0.16"
 anyhow = "1.0"
 png = "0.18"
@@ -31,14 +30,10 @@ gif = "0.14"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 lyon_path = "1.0"
 lyon_tessellation = "1.0"
-skrifa = "0.50"
-harfrust = "0.16"
-euclid = "0.22"
 palette = "0.7"
 rayon = "1.12"
-arrayvec = "0.7"
+accent-paintr-core = { version = "0.0.21", path = "accent-paintr-core" }
 accent-paintr_derive = { version = "0.1.0", path = "accent-paintr_derive" }
-noise = "0.9"
 
 [dev-dependencies]
 # Without text, which needs `ttf-parser`.
@@ -54,4 +49,4 @@ name = "painting"
 harness = false
 
 [features]
-ci = []
+ci = ["accent-paintr-core/ci"]

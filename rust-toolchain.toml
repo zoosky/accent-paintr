@@ -3,3 +3,5 @@
 channel = "1.101.0"
 profile = "minimal"
 components = ["rustfmt", "clippy", "rust-analyzer", "rust-src"]
+# Plugins of Accent CMS use this one, see accent-paintr-core.
+targets = ["wasm32-wasip1"]

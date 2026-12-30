@@ -5,38 +5,14 @@ use crate::{
     canvas::{LineCorners, LineEnds},
     gpu::GpuVertex,
 };
+use accent_paintr_core::element::{Line, Method};
 use lyon_path::{Path, PathEvent};
 use lyon_tessellation::{
-    BuffersBuilder, FillOptions, FillRule, FillTessellator, FillVertex, LineCap, LineJoin,
-    StrokeOptions, StrokeTessellator, StrokeVertex, VertexBuffers,
+    BuffersBuilder, FillOptions, FillTessellator, FillVertex, LineCap, LineJoin, StrokeOptions,
+    StrokeTessellator, StrokeVertex, VertexBuffers,
 };
 use palette::LinSrgba;
 use std::mem::replace;
-
-/// The method by which the rasterizer will rasterize the vector path.
-#[derive(Debug, Clone, Copy)]
-pub enum Method {
-    /// In fill method, the rasterizer will treat all the area inside the path as part of the
-    /// raster area. In this method, paths are automatically closed by assuming an edge from the
-    /// last to the first vertex.
-    Fill(FillRule),
-    /// In stroke method, the rasterizer will treat the area immediately adjacent the path within
-    /// the given width as part of the rastered area. In this method, paths are left open
-    /// and no edge between the last and first vertex is assumed.
-    Stroke(Line),
-}
-
-/// How a path is stroked.
-#[derive(Debug, Clone, Copy)]
-pub struct Line {
-    pub width: f32,
-    pub ends: LineEnds,
-    pub corners: LineCorners,
-}
-
-/// The longest pointed corner of a line, in line widths. Corners under about 29 degrees would be
-/// longer. They are cut off one line width from the corner, as in lyon_tessellation 0.15.
-pub const MITER_LIMIT: f32 = 2.;
 
 pub fn raster_path(
     path: &Path,
@@ -90,7 +66,7 @@ pub fn raster_path(
                         LineCorners::Round => LineJoin::Round,
                         LineCorners::Cut => LineJoin::Bevel,
                     })
-                    .with_miter_limit(MITER_LIMIT)
+                    .with_miter_limit(Line::MITER_LIMIT)
                     .with_line_width(line.width.abs())
                     .with_tolerance(0.05);
                 let mut builder = BuffersBuilder::new(&mut buffers, ctor);
@@ -263,6 +239,7 @@ fn directions(segment: &PathEvent) -> Option<(V2, V2)> {
 #[cfg(test)]
 mod test {
     use super::*;
+    use accent_paintr_core::element::FillRule;
 
     /// Strokes a path with a width of 10, and returns the vertices.
     fn stroke(points: &[(f32, f32)], close: bool) -> Vec<P2> {

@@ -14,7 +14,7 @@ An `Image` comes from a PNG or JPEG file. Load it when you set up the painting, 
 
 ```rust
 let file = "docs/content/posts/gallery/gallery-boulevard.png";
-let photo = Image::load(&gpu, file)?.covering(world.rect());
+let photo = Image::load(file)?.covering(world.rect());
 ```
 
 There are three ways to place an image:

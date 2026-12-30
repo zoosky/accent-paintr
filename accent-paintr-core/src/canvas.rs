@@ -1,15 +1,13 @@
 //! A painting surface.
 
 use crate::{
-    Angle, Element, Gradient, Method, P2, PlacedImage, Result, V2,
-    gpu::{Brush, Clip, Shader},
+    Angle, Gradient, P2, PlacedImage, Result, V2,
+    element::{Brush, Clip, CustomShader, Element, FillRule, Line, Method},
     paint::Paint,
-    raster::Line,
     transforms::Rotate,
 };
 use euclid::approxeq::ApproxEq;
 use lyon_path::{Path, builder::WithSvg, path::BuilderImpl};
-use lyon_tessellation::FillRule;
 use palette::{Alpha, LinSrgb, LinSrgba, convert::IntoColorUnclamped};
 use std::rc::Rc;
 
@@ -56,11 +54,9 @@ pub struct Canvas {
     path: WithSvg<BuilderImpl>,
     /// Whether the current path has a first point.
     started: bool,
-    shader: Shader,
+    shader: Option<CustomShader>,
     color: LinSrgba,
-    gradient_shader: Shader,
-    /// Used instead of the color and the shader, with its own shader.
-    brush: Option<(Brush, Shader)>,
+    brush: Brush,
     stroke_width: f32,
     line_ends: LineEnds,
     line_corners: LineCorners,
@@ -79,13 +75,13 @@ pub struct Canvas {
 }
 
 impl Canvas {
-    pub(crate) fn new(default_shader: Shader, gradient_shader: Shader, scale: f32) -> Self {
+    /// Returns an empty canvas. It multiplies all numbers with the scale.
+    pub fn new(scale: f32) -> Self {
         Self {
             path: Path::svg_builder(),
             started: false,
-            shader: default_shader,
-            gradient_shader,
-            brush: None,
+            shader: None,
+            brush: Brush::Color,
             color: Alpha::<LinSrgb, _>::new(1., 1., 1., 1.),
             scale,
             stroke_width: scale,
@@ -101,7 +97,7 @@ impl Canvas {
     }
 
     /// Returns an error if a path with invalid numbers was painted.
-    pub(crate) fn check(&self) -> Result<()> {
+    pub fn check(&self) -> Result<()> {
         match &self.problem {
             Some(problem) => Err(anyhow::anyhow!("{}", problem)),
             None => Ok(()),
@@ -109,8 +105,13 @@ impl Canvas {
     }
 
     /// What was painted so far.
-    pub(crate) fn elements(&self) -> &[Element] {
+    pub fn elements(&self) -> &[Element] {
         &self.elements
+    }
+
+    /// What the numbers of the elements are multiplied with.
+    pub fn scale(&self) -> f32 {
+        self.scale
     }
 
     /// Whether all numbers are finite. If not, remembers the problem for `check`.
@@ -138,7 +139,7 @@ impl Canvas {
             color: color.into_color_unclamped(),
             alpha,
         };
-        self.brush = None;
+        self.brush = Brush::Color;
     }
 
     /// Paints with a gradient instead of a color, until the next color or shader is set.
@@ -149,10 +150,7 @@ impl Canvas {
             self.problem.get_or_insert(problem);
             return;
         }
-        let shader = self
-            .gradient_shader
-            .with_values(gradient.uniforms(self.scale));
-        self.brush = Some((Brush::Gradient(Rc::new(gradient.clone())), shader));
+        self.brush = Brush::Gradient(Rc::new(gradient.clone()));
     }
 
     /// Paints with an image instead of a color, until the next color or shader is set. A path shows
@@ -162,7 +160,7 @@ impl Canvas {
             self.problem.get_or_insert(problem);
             return;
         }
-        self.brush = Some((Brush::Image(image.clone()), image.shader(self.scale)));
+        self.brush = Brush::Image(Rc::new(image.clone()));
     }
 
     /// Sets how the next paths are mixed with the paint below.
@@ -356,9 +354,9 @@ impl Canvas {
     /// Changing shaders requires making a new draw call to the GPU and tearing down some state.
     /// Changing shaders 0-10 times per frame is likely to be fast enough. Changing shaders 500
     /// times per frame will be slow.
-    pub fn set_shader(&mut self, shader: Shader) {
-        self.shader = shader;
-        self.brush = None;
+    pub fn set_shader(&mut self, shader: impl Into<CustomShader>) {
+        self.shader = Some(shader.into());
+        self.brush = Brush::Color;
     }
 
     fn push_element(&mut self, raster_method: Method) {
@@ -374,15 +372,11 @@ impl Canvas {
             return;
         }
 
-        let (brush, shader) = match &self.brush {
-            Some((brush, shader)) => (brush.clone(), shader.clone()),
-            None => (Brush::Color, self.shader.clone()),
-        };
         self.elements.push(Element {
             path: path.build(),
             color: self.color,
-            shader,
-            brush,
+            shader: self.shader.clone(),
+            brush: self.brush.clone(),
             blend: self.blend,
             clip: self.clip.clone(),
             raster_method,

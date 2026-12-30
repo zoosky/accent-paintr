@@ -7,34 +7,26 @@ You write visual compositions as code; the crate renders them to an image,
 frame by frame, with repeatable RNG seeds and per-path GLSL shaders.
 
 - Crate name: `accent-paintr` (lib name `accent_paintr`)
-- Version: 0.0.20
+- Version: 0.0.21, the same as `accent-paintr-core`
 - Rust: edition 2024, with the release and tools from `rust-toolchain.toml`
-- Workspace member: `accent-paintr_derive` (proc-macro crate, path dependency)
+- Workspace members: `accent-paintr-core` (pictures without a graphics card) and
+  `accent-paintr_derive` (proc-macro crate), both path dependencies
 - License: MIT
 
 ## Repository layout
 
 ```
-src/                    library source
-  lib.rs                crate root: Options/World CLI, run_fn/run, prelude
-  canvas.rs             Canvas — the painting surface
-  forms/                Ngon, Ellipse, Polygon, Rect — shapes
-  transforms/           rotate, scale, subdivide, translate
-  attributes/           center
-  paint.rs              Paint trait — how shapes get drawn
-  path.rs               Path — held, mutable paths
-  gradient.rs           Gradient — linear and radial, painted with shaders/gradient.frag
-  picture.rs            Image — PNG and JPEG files, painted with shaders/image.wgsl
-  text.rs               Font, Text, Letter — text from font files as paths
+src/                    the desktop tool: window, graphics card, command line
+  lib.rs                crate root: Options CLI, run_fn/run, prelude; exports the core
+  brushes.rs            values and textures for the shaders of gradients and images
   raster.rs             Path rasterizer — turns vector paths into GPU vertices
-  svg.rs                saves the paths as SVG files
   gpu.rs                GPU handle (wgpu), painting and reading pictures
   glsl.rs               loads GLSL with #include, and adapts it from OpenGL to wgpu
   video.rs              saves all frames as an MP4 file (with ffmpeg) or a GIF file
   watch.rs              --watch: builds the painting again and replaces the program
   window.rs             the preview window (winit)
   render.rs             Renderer — frames, file/screen strategies
-  parameters.rs         Parameters, Choice — values with sliders and command line options
+  parameters.rs         parameters as command line options, and those of a running painting
   panel.rs              the panel with the sliders (egui), painted with shaders/panel.wgsl
   paper.rs              paper sizes and dots per inch for printing
   preview.rs            keys and seeds of the preview window
@@ -42,6 +34,25 @@ src/                    library source
   uniforms.rs           OwnedUniforms — derive-based GLSL uniform interface
   shaders/              paint.wgsl / default.frag / gradient.frag / image.wgsl / average.wgsl / window.wgsl /
                         panel.wgsl
+accent-paintr-core/     what a picture is; no window, no graphics card, no command line
+  src/lib.rs            crate root: prelude and types such as P2
+  src/world.rs          World, Context
+  src/frame.rs          Picture — paints a frame without the desktop tool
+  src/canvas.rs         Canvas — the painting surface
+  src/element.rs        what a canvas collects: Element, Brush, Clip, CustomShader
+  src/forms/            Ngon, Ellipse, Polygon, Rect — shapes
+  src/transforms/       rotate, scale, subdivide, translate
+  src/attributes/       center
+  src/paint.rs          Paint trait — how shapes get drawn
+  src/path.rs           FlatIterPath — paths from points
+  src/gradient.rs       Gradient — linear and radial
+  src/picture.rs        Image — PNG and JPEG files
+  src/text.rs           Font, Text, Letter — text from font files as paths
+  src/parameters.rs     Parameters, Choice — names, kinds and limits of parameters
+  src/svg.rs            Svg — the paths as an SVG file
+  src/encode.rs         painted pixels as sRGB
+  tests/shared/         a painting that the tests of both crates paint
+  tests/wasi.mjs        runs the tests in WebAssembly with Node.js
 accent-paintr_derive/   proc-macro crate: the derives UniformSet, Parameters and Choice
 examples/               simple.rs, diamonds.rs (+ pattern.frag, red.frag);
                         docs_* hold the code shown in docs/content/, and
@@ -52,6 +63,7 @@ tests/painting.rs       checks what a painting saves, and its command line; MP4 
 tests/docs.rs           checks the code blocks in docs/content/ against the code
 docs/                   accent CMS documentation site (config.yaml + content/)
 specs/                  accent CMS site with decisions, epics, features, bugs, glossary
+changelog.md            what to change in paintings after an update
 ```
 
 ## Build and test
@@ -68,6 +80,12 @@ cargo run --example simple       # run an example (opens a window)
 
 - The `ci` feature turns warnings into errors (`#![cfg_attr(feature = "ci", deny(warnings))]`).
   CI runs `cargo check --features=ci`, Clippy, `cargo build --all`, and `cargo test --all`.
+- The tests of the core also run in WebAssembly, with Node.js:
+
+  ```bash
+  export CARGO_TARGET_WASM32_WASIP1_RUNNER="node --no-warnings $PWD/accent-paintr-core/tests/wasi.mjs"
+  cargo test -p accent-paintr-core --target wasm32-wasip1
+  ```
 - Examples are binaries built from `examples/`; they use the CLI generated by clap
   from the `Options` struct in `src/lib.rs`.
 
@@ -75,6 +93,10 @@ cargo run --example simple       # run an example (opens a window)
 
 - The crate name in Cargo.toml (`accent-paintr`) maps to the lib name `accent_paintr`;
   imports in examples use `use accent_paintr::prelude::*;`.
+- `accent-paintr-core` never depends on wgpu, winit, egui or clap, and prints nothing. It keeps a
+  shader as a `CustomShader`, which only the desktop tool can read. CI checks the dependencies.
+- The derives name the crate `accent_paintr`. Programs that only use the core rename it in their
+  `Cargo.toml`, see `accent-paintr-core/src/lib.rs`.
 - GLSL uniform names use the underscore form (`_accent_paintr_width`) because hyphens
   are invalid in GLSL identifiers.
 - The derive crate is a path dependency: `accent-paintr_derive = { version = "0.1.0", path = "accent-paintr_derive" }`.
@@ -117,7 +139,7 @@ move keeps the page's on-disk shape and rewrites references.
   docs content where it applies.
 - Do not edit `docs/output/` — it is generated.
 - `rust` and GLSL (`c`) blocks in `docs/content/` must appear word for word (indentation aside)
-  in `examples/` or `src/`, and the CLI help block must match `--help`. `tests/docs.rs` checks
+  in `examples/`, `src/` or `accent-paintr-core/src/`, and the CLI help block must match `--help`. `tests/docs.rs` checks
   this. When you change an example, copy the formatted code into the page; when you add a block,
   add its code to a `docs_*` example. Examples in a subfolder need a `main.rs`, or cargo skips them.
   Also add new `docs_*` examples to `tests/render.rs`, which needs a graphics card, or
@@ -133,4 +155,4 @@ move keeps the page's on-disk shape and rewrites references.
   pictures of `gallery_estuary` as JPEG files from `docs/content/home/`. After changing that example,
   paint them again with the command on the page.
 - Keep the docs consistent with the crate: crate names, uniform names, and the CLI help text
-  in `docs/content/` should match `src/` and the examples.
+  in `docs/content/` should match `src/`, `accent-paintr-core/src/` and the examples.

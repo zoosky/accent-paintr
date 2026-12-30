@@ -1,18 +1,11 @@
 //! Gradients.
 
-use crate::{
-    P2,
-    uniforms::{IntoUniformValue, UniformValue},
-};
+use crate::{P2, element::GradientShape};
 use palette::{
     Alpha, LinSrgb, LinSrgba,
     convert::IntoColorUnclamped,
     encoding::{FromLinear, Srgb},
 };
-use std::collections::HashMap;
-
-/// How many colors `gradient.frag` has space for.
-const MAX_COLORS: usize = 16;
 
 /// Colors that change along a line or from a center to the outside. Use it with
 /// `Canvas::set_gradient`.
@@ -21,22 +14,19 @@ const MAX_COLORS: usize = 16;
 /// the same.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gradient {
-    pub(crate) shape: Shape,
+    shape: GradientShape,
     /// Sorted by their place.
     colors: Vec<(f32, LinSrgba)>,
 }
 
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub(crate) enum Shape {
-    Linear { from: P2, to: P2 },
-    Radial { center: P2, radius: f32 },
-}
-
 impl Gradient {
+    /// The desktop tool has space for this many colors in its shader.
+    pub const MAX_COLORS: usize = 16;
+
     /// The colors change from one point to the other.
     pub fn linear(from: P2, to: P2) -> Self {
         Self {
-            shape: Shape::Linear { from, to },
+            shape: GradientShape::Linear { from, to },
             colors: vec![],
         }
     }
@@ -44,7 +34,7 @@ impl Gradient {
     /// The colors change from the center to a circle with the radius.
     pub fn radial(center: P2, radius: f32) -> Self {
         Self {
-            shape: Shape::Radial { center, radius },
+            shape: GradientShape::Radial { center, radius },
             colors: vec![],
         }
     }
@@ -75,8 +65,8 @@ impl Gradient {
     /// Returns what is wrong with the gradient.
     pub(crate) fn problem(&self) -> Option<String> {
         let shape = match self.shape {
-            Shape::Linear { from, to } => vec![from.x, from.y, to.x, to.y],
-            Shape::Radial { center, radius } => vec![center.x, center.y, radius],
+            GradientShape::Linear { from, to } => vec![from.x, from.y, to.x, to.y],
+            GradientShape::Radial { center, radius } => vec![center.x, center.y, radius],
         };
         let colors = self.colors.iter().flat_map(|(_, color)| {
             let LinSrgb {
@@ -84,11 +74,12 @@ impl Gradient {
             } = color.color;
             [red, green, blue, color.alpha]
         });
-        if self.colors.is_empty() || self.colors.len() > MAX_COLORS {
+        if self.colors.is_empty() || self.colors.len() > Self::MAX_COLORS {
             let count = self.colors.len();
             return Some(format!(
                 "a gradient needs 1 to {} colors, but it has {}",
-                MAX_COLORS, count
+                Self::MAX_COLORS,
+                count
             ));
         }
         if let Some((place, _)) = self.colors.iter().find(|(p, _)| !(0. ..=1.).contains(p)) {
@@ -106,33 +97,15 @@ impl Gradient {
         None
     }
 
-    /// Returns the values for `gradient.frag`. The shader works in pixels.
-    pub(crate) fn uniforms(&self, scale: f32) -> HashMap<String, UniformValue> {
-        let (start, end, radius) = match self.shape {
-            Shape::Linear { from, to } => (from, to, 0.),
-            Shape::Radial { center, radius } => (center, center, radius),
-        };
-        let mut places = [[0_f32; 4]; 4];
-        let mut colors = [[[0_f32; 4]; 4]; 4];
-        for (i, (place, color)) in self.colors.iter().take(MAX_COLORS).enumerate() {
-            places[i / 4][i % 4] = *place;
-            colors[i / 4][i % 4] = premultiply(*color);
-        }
-        let point = |p: P2| (p * scale).to_array().into_uniform_value();
-        let mut values = HashMap::from([
-            ("start".to_string(), point(start)),
-            ("end".to_string(), point(end)),
-            ("radius".to_string(), (radius * scale).into_uniform_value()),
-            (
-                "count".to_string(),
-                (self.colors.len() as i32).into_uniform_value(),
-            ),
-            ("places".to_string(), places.into_uniform_value()),
-        ]);
-        for (i, colors) in colors.iter().enumerate() {
-            values.insert(format!("colors_{}", i), colors.into_uniform_value());
-        }
-        values
+    pub fn shape(&self) -> GradientShape {
+        self.shape
+    }
+
+    /// Returns the places and colors for painting. The colors are multiplied with their opacity.
+    pub fn premultiplied_colors(&self) -> impl Iterator<Item = (f32, [f32; 4])> {
+        self.colors
+            .iter()
+            .map(|(place, color)| (*place, premultiply(*color)))
     }
 
     /// Returns the colors with others between them, for programs that mix them in sRGB and without

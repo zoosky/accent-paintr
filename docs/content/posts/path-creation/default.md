@@ -47,14 +47,14 @@ for triangle in repeated.take(15) {
 
 accent-paintr has these shapes:
 
-- [Ngon](https://github.com/zoosky/accent-paintr/blob/main/src/forms/ngon.rs), a regular polygon: `Ngon::triangle`, `Ngon::square`, `Ngon::diamond`, or `Ngon::new` with any number of corners. The radius is the distance from the center to the corners
-- [Ellipse](https://github.com/zoosky/accent-paintr/blob/main/src/forms/ellipse.rs): `Ellipse::circle` with one radius, or `Ellipse::new` with two
-- [Rect](https://github.com/zoosky/accent-paintr/blob/main/src/forms/rect.rs), a rectangle with a bottom left corner, a width and a height. `world.rect()` returns the whole painting
-- [Polygon](https://github.com/zoosky/accent-paintr/blob/main/src/forms/polygon.rs), any other shape with straight edges. [Path Manipulation](/posts/path-manipulation) shows what you can do with it
+- [Ngon](https://github.com/zoosky/accent-paintr/blob/main/accent-paintr-core/src/forms/ngon.rs), a regular polygon: `Ngon::triangle`, `Ngon::square`, `Ngon::diamond`, or `Ngon::new` with any number of corners. The radius is the distance from the center to the corners
+- [Ellipse](https://github.com/zoosky/accent-paintr/blob/main/accent-paintr-core/src/forms/ellipse.rs): `Ellipse::circle` with one radius, or `Ellipse::new` with two
+- [Rect](https://github.com/zoosky/accent-paintr/blob/main/accent-paintr-core/src/forms/rect.rs), a rectangle with a bottom left corner, a width and a height. `world.rect()` returns the whole painting
+- [Polygon](https://github.com/zoosky/accent-paintr/blob/main/accent-paintr-core/src/forms/polygon.rs), any other shape with straight edges. [Path Manipulation](/posts/path-manipulation) shows what you can do with it
 
 ### Open Paths
 
-These shapes are all closed. For a line with two ends, pass points to [FlatIterPath](https://github.com/zoosky/accent-paintr/blob/main/src/path.rs), which joins them:
+These shapes are all closed. For a line with two ends, pass points to [FlatIterPath](https://github.com/zoosky/accent-paintr/blob/main/accent-paintr-core/src/path.rs), which joins them:
 
 ```rust
 let points = (0..=100).map(|i| {

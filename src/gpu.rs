@@ -2,22 +2,21 @@
 
 use crate::{
     Result,
-    canvas::BlendMode,
+    brushes::{Values, gradient_values, image_values, smaller_versions},
+    canvas::{BlendMode, Canvas},
     glsl::{self, Fragment},
-    gradient::Gradient,
-    picture::PlacedImage,
-    raster::{Method, raster_path},
+    picture::Image,
+    raster::raster_path,
     uniforms::*,
     watch::WindowState,
     window::PreviewWindow,
 };
+use accent_paintr_core::element::{Brush, Clip, CustomShader, Element, count_same};
 use anyhow::{anyhow, bail};
 use bytemuck::{Pod, Zeroable};
 use itertools::Itertools;
-use lyon_path::Path;
-use palette::LinSrgba;
 use rand::random;
-use std::{cell::OnceCell, collections::HashMap, ops::Range, rc::Rc};
+use std::{cell::OnceCell, ops::Range, rc::Rc};
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingResource, BindingType, BlendComponent, BlendFactor,
@@ -138,78 +137,32 @@ pub struct Program {
     fragment: Fragment,
 }
 
-/// A shape that paint is limited to.
-pub struct Clip {
-    pub outer: Option<Rc<Clip>>,
-    /// How many clips there are, with this one and the outer ones.
-    pub level: u32,
-    pub shapes: Vec<Element>,
-}
-
-impl Clip {
-    /// The largest number in `CLIP_FORMAT` is 255, and blend modes need one more than there are clips.
-    pub const MAX_LEVEL: u32 = 254;
-
-    /// Returns the outer clips and this one, from the outermost.
-    pub fn chain(clip: Option<&Rc<Self>>) -> Vec<Rc<Self>> {
-        let mut chain: Vec<_> =
-            std::iter::successors(clip.cloned(), |clip| clip.outer.clone()).collect();
-        chain.reverse();
-        chain
-    }
-}
-
-/// Returns how many clips at the start are the same.
-pub fn count_same<'a>(
-    a: impl IntoIterator<Item = &'a Rc<Clip>>,
-    b: impl IntoIterator<Item = &'a Rc<Clip>>,
-) -> usize {
-    a.into_iter()
-        .zip(b)
-        .take_while(|(a, b)| Rc::ptr_eq(a, b))
-        .count()
-}
-
 /// A shader which can be used to shade paths. See `ShaderProgram` for construction.
 #[derive(Clone)]
 pub struct Shader {
     id: u64,
     program: Rc<Program>,
-    uniforms: Rc<HashMap<String, UniformValue>>,
-    /// The image, if the program needs one.
-    image: Option<BindGroup>,
+    uniforms: Rc<Values>,
 }
 
-/// A rasterable element in a composition.
-pub struct Element {
-    pub path: Path,
-    pub color: LinSrgba,
-    pub raster_method: Method,
-    pub shader: Shader,
-    pub brush: Brush,
-    pub blend: BlendMode,
-    pub clip: Option<Rc<Clip>>,
-}
-
-/// What an element is painted with. The shader has the values for it.
-#[derive(Clone)]
-pub enum Brush {
-    /// The color, or a custom shader.
-    Color,
-    Gradient(Rc<Gradient>),
-    Image(PlacedImage),
-}
-
-impl Shader {
-    /// Returns the same shader with other values.
-    pub(crate) fn with_values(&self, values: HashMap<String, UniformValue>) -> Self {
-        Self {
-            id: random(),
-            program: self.program.clone(),
-            uniforms: Rc::new(values),
-            image: self.image.clone(),
-        }
+impl From<Shader> for CustomShader {
+    fn from(shader: Shader) -> Self {
+        Self::new(shader)
     }
+}
+
+/// Returns numbers that are the same for elements with the same shader and values.
+fn brush_id(element: &Element) -> (u8, u64) {
+    match &element.brush {
+        Brush::Color => (0, custom_shader(element).map_or(0, |shader| shader.id)),
+        // The elements keep them, so no other one has the same address.
+        Brush::Gradient(gradient) => (1, Rc::as_ptr(gradient).addr() as u64),
+        Brush::Image(image) => (2, Rc::as_ptr(image).addr() as u64),
+    }
+}
+
+fn custom_shader(element: &Element) -> Option<&Shader> {
+    element.shader.as_ref()?.get()
 }
 
 /// How often a picture is painted, each time shifted by less than a pixel. The mean has smoother
@@ -293,6 +246,8 @@ impl Sheet {
 /// A handle to the GPU for managing buffers and shaders.
 #[derive(Clone)]
 pub struct Gpu {
+    /// Textures belong to one device, and a program can use several, one for each run.
+    id: u64,
     device: Device,
     queue: Queue,
     format: TextureFormat,
@@ -324,7 +279,7 @@ struct Triangles {
 struct Batch {
     pipelines: Vec<RenderPipeline>,
     uniforms: BindGroup,
-    image: Option<BindGroup>,
+    image: Option<Rc<BindGroup>>,
     triangles: Triangles,
     /// How many clips there are around it.
     level: u32,
@@ -517,6 +472,7 @@ impl Gpu {
         });
 
         let mut gpu = Gpu {
+            id: random(),
             device,
             queue,
             format,
@@ -599,29 +555,11 @@ impl Gpu {
         })
     }
 
-    /// Whether a shader is the one that paints with the plain color.
-    pub(crate) fn is_default(&self, shader: &Shader) -> bool {
-        self.program
-            .as_ref()
-            .is_some_and(|program| Rc::ptr_eq(program, &shader.program))
-    }
-
-    /// Returns the shader for gradients, which still needs its values.
-    pub(crate) fn gradient_shader(&self) -> Shader {
-        Shader {
-            id: random(),
-            program: self.gradient.clone().expect("it is set in the constructor"),
-            uniforms: Default::default(),
-            image: None,
-        }
-    }
-
     pub(crate) fn default_shader(&self) -> Shader {
         Shader {
             id: random(),
             program: self.program.clone().expect("it is set in the constructor"),
             uniforms: Default::default(),
-            image: None,
         }
     }
 
@@ -803,19 +741,25 @@ impl Gpu {
         self.build_program(shader, layout, fragment)
     }
 
-    /// Returns a shader for an image, which still needs the values for its place. The versions of
-    /// the image have half the size each.
-    pub(crate) fn build_image(
-        &self,
-        size: (u32, u32),
-        versions: &[Vec<[half::f16; 4]>],
-    ) -> Result<Shader> {
+    /// Copies an image to the graphics card.
+    fn build_image(&self, image: &Image) -> Result<BindGroup> {
+        let (size, limit) = (image.size(), self.largest_side());
+        if size.0.max(size.1) > limit {
+            bail!(
+                "an image has {} by {} pixels, but this graphics card can only use {} by {}",
+                size.0,
+                size.1,
+                limit,
+                limit
+            );
+        }
+        let versions = smaller_versions(size, image.pixels());
         let size = Extent3d {
             width: size.0,
             height: size.1,
             depth_or_array_layers: 1,
         };
-        let image = self.check(|| {
+        self.check(|| {
             let texture = self.device.create_texture(&TextureDescriptor {
                 label: Some("image"),
                 size,
@@ -827,7 +771,7 @@ impl Gpu {
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             });
-            for (level, pixels) in (0..).zip(versions) {
+            for (level, pixels) in (0..).zip(&versions) {
                 let size = size.mip_level_size(level, TextureDimension::D2);
                 self.queue.write_texture(
                     TexelCopyTextureInfo {
@@ -876,12 +820,6 @@ impl Gpu {
                     },
                 ],
             })
-        })?;
-        Ok(Shader {
-            id: random(),
-            program: self.image.clone().expect("it is set in the constructor"),
-            uniforms: Default::default(),
-            image: Some(image),
         })
     }
 
@@ -890,7 +828,7 @@ impl Gpu {
         program: Rc<Program>,
         uniforms: &dyn OwnedUniforms,
     ) -> Result<Shader> {
-        let mut values = HashMap::new();
+        let mut values = Values::new();
         uniforms.visit_owned_values(&mut |name, value| {
             values.insert(name.to_string(), value.into_uniform_value());
         });
@@ -900,7 +838,6 @@ impl Gpu {
             id: random(),
             program,
             uniforms: Rc::new(values),
-            image: None,
         })
     }
 
@@ -1002,12 +939,12 @@ impl Gpu {
     pub(crate) fn paint(
         &self,
         output: (u32, u32),
-        elements: &[Element],
+        canvas: &Canvas,
         sheet: &Sheet,
         clear: bool,
     ) -> Result<()> {
         let output = [output.0 as f32, output.1 as f32];
-        let steps = self.build_steps(output, elements)?;
+        let steps = self.build_steps(output, canvas)?;
 
         let passes = sheet.passes.0;
         let part = 1. / passes.len() as f64;
@@ -1054,7 +991,7 @@ impl Gpu {
                             pass.set_stencil_reference(batch.level);
                             pass.set_bind_group(1, &batch.uniforms, &[]);
                             if let Some(image) = &batch.image {
-                                pass.set_bind_group(2, image, &[]);
+                                pass.set_bind_group(2, image.as_ref(), &[]);
                             }
                             if let [pipeline] = &batch.pipelines[..] {
                                 pass.set_pipeline(pipeline);
@@ -1097,13 +1034,14 @@ impl Gpu {
         Ok(())
     }
 
-    fn build_steps(&self, output: [f32; 2], elements: &[Element]) -> Result<Vec<Work>> {
+    fn build_steps(&self, output: [f32; 2], canvas: &Canvas) -> Result<Vec<Work>> {
         let mut steps = vec![];
         // The clips around the current element, with their triangles.
         let mut open: Vec<(Rc<Clip>, Option<Rc<Triangles>>)> = vec![];
-        let batches = elements
+        let batches = canvas
+            .elements()
             .iter()
-            .chunk_by(|e| (e.shader.id, e.blend, e.clip.as_ref().map(Rc::as_ptr)));
+            .chunk_by(|e| (brush_id(e), e.blend, e.clip.as_ref().map(Rc::as_ptr)));
         for (_, batch) in &batches {
             let batch: Vec<_> = batch.collect();
             let clips = Clip::chain(batch[0].clip.as_ref());
@@ -1126,26 +1064,47 @@ impl Gpu {
             }
             // Nothing is inside of a clip without a shape.
             if open.iter().all(|(_, triangles)| triangles.is_some()) {
-                steps.extend(self.build_batch(output, &batch)?.map(Work::Paint));
+                steps.extend(
+                    self.build_batch(output, canvas.scale(), &batch)?
+                        .map(Work::Paint),
+                );
             }
         }
         Ok(steps)
     }
 
     /// Returns nothing if there is nothing to paint.
-    fn build_batch(&self, output: [f32; 2], elements: &[&Element]) -> Result<Option<Batch>> {
+    fn build_batch(
+        &self,
+        output: [f32; 2],
+        scale: f32,
+        elements: &[&Element],
+    ) -> Result<Option<Batch>> {
         let Some(triangles) = self.build_triangles(elements.iter().copied())? else {
             return Ok(None);
         };
         let Element {
-            shader,
-            blend,
-            clip,
-            ..
+            brush, blend, clip, ..
         } = elements[0];
 
+        let mut texture = None;
+        let (program, mut values) = match brush {
+            Brush::Color => match custom_shader(elements[0]) {
+                Some(shader) => (Some(&shader.program), shader.uniforms.as_ref().clone()),
+                None => (self.program.as_ref(), Values::new()),
+            },
+            Brush::Gradient(gradient) => (self.gradient.as_ref(), gradient_values(gradient, scale)),
+            Brush::Image(placed) => {
+                texture = Some(
+                    placed
+                        .image
+                        .prepare(self.id, |image| self.build_image(image))?,
+                );
+                (self.image.as_ref(), image_values(placed, scale))
+            }
+        };
+        let program = program.expect("it is set in the constructor");
         // TODO: reconcile conflicts between user uniforms and the defaults
-        let mut values = shader.uniforms.as_ref().clone();
         for (name, value) in [
             ("width", output[0]),
             ("height", output[1]),
@@ -1156,8 +1115,8 @@ impl Gpu {
                 value.into_uniform_value(),
             );
         }
-        let uniforms = shader.program.fragment.encode(&values)?;
-        let pipeline = |step| self.pipeline(&shader.program, step);
+        let uniforms = program.fragment.encode(&values)?;
+        let pipeline = |step| self.pipeline(program, step);
         let limit = || self.limit.clone().expect("it is set in the constructor");
         // The numbers are places in `STEPS`.
         let pipelines = match blend {
@@ -1170,7 +1129,7 @@ impl Gpu {
         Ok(Some(Batch {
             pipelines,
             uniforms,
-            image: shader.image.clone(),
+            image: texture,
             triangles,
             level: clip.as_ref().map_or(0, |clip| clip.level),
         }))

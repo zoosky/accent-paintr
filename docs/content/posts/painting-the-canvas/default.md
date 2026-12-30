@@ -10,7 +10,7 @@ menu:
   order: 3
 ---
 
-You paint on a [Canvas](https://github.com/zoosky/accent-paintr/blob/main/src/canvas.rs). It has drawing operations for building a path, and for filling or stroking it. For example, this strokes a triangle:
+You paint on a [Canvas](https://github.com/zoosky/accent-paintr/blob/main/accent-paintr-core/src/canvas.rs). It has drawing operations for building a path, and for filling or stroking it. For example, this strokes a triangle:
 
 ```rust
 canvas.set_color(LinSrgb::new(1., 0., 1.));
@@ -155,7 +155,7 @@ Colors are mixed as light. Programs for SVG files mix their sRGB values, so mixe
 
 ### The Paint Trait
 
-You rarely have to work at this low level. Any type that implements [Paint](https://github.com/zoosky/accent-paintr/blob/main/src/paint.rs) knows how to draw its own path, and the shapes in accent-paintr do. Wrap a shape in `Filled` or `Stroked` to paint it. This strokes an equilateral triangle:
+You rarely have to work at this low level. Any type that implements [Paint](https://github.com/zoosky/accent-paintr/blob/main/accent-paintr-core/src/paint.rs) knows how to draw its own path, and the shapes in accent-paintr do. Wrap a shape in `Filled` or `Stroked` to paint it. This strokes an equilateral triangle:
 
 ```rust
 canvas.set_color(LinSrgb::new(1., 0., 1.));

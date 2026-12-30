@@ -23,6 +23,7 @@ accent-paintr is a graphics library and command line tool for print and web. You
 * Live editing of shaders, with `#include` support
 * Uniforms from plain Rust structs, with a derive macro
 * Animation, and a brainstorm mode to compare seeds
+* A [core](accent-paintr-core) without a window or a graphics card, for other programs and WebAssembly
 
 ## Getting Started
 

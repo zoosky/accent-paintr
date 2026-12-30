@@ -1,11 +1,6 @@
 //! Image files.
 
-use crate::{
-    Center, Gpu, P2, Rect, Result, V2,
-    gpu::Shader,
-    render::encode_pixel,
-    uniforms::{IntoUniformValue, UniformValue},
-};
+use crate::{Center, P2, Rect, Result, V2, encode::encode_pixel};
 use half::f16;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, metadata::Orientation};
 use palette::{
@@ -13,10 +8,10 @@ use palette::{
     encoding::{IntoLinear, Srgb},
 };
 use rayon::prelude::*;
-use std::{collections::HashMap, io::Cursor, path::Path, rc::Rc};
+use std::{any::Any, cell::RefCell, io::Cursor, path::Path, rc::Rc};
 
 /// A pixel in linear light, multiplied with its opacity.
-type Pixel = [f16; 4];
+pub(crate) type Pixel = [f16; 4];
 
 /// An image from a PNG or JPEG file. Clones share their memory.
 ///
@@ -28,23 +23,24 @@ struct Content {
     size: (u32, u32),
     /// From the top left.
     pixels: Vec<Pixel>,
-    shader: Shader,
+    /// What the last painter has prepared, and its number.
+    prepared: RefCell<Option<(u64, Rc<dyn Any>)>>,
     /// The JPEG file without its metadata, if it shows the same as the pixels.
     jpeg: Option<Vec<u8>>,
 }
 
 impl Image {
     /// Reads an image file.
-    pub fn load(gpu: &Gpu, file: impl AsRef<Path>) -> Result<Self> {
+    pub fn load(file: impl AsRef<Path>) -> Result<Self> {
         let file = file.as_ref();
         std::fs::read(file)
             .map_err(anyhow::Error::from)
-            .and_then(|content| Self::from_bytes(gpu, content))
+            .and_then(Self::from_bytes)
             .map_err(|e| anyhow::anyhow!("could not load the image {}: {}", file.display(), e))
     }
 
     /// Uses the content of an image file, for example from `include_bytes!`.
-    pub fn from_bytes(gpu: &Gpu, content: impl Into<Vec<u8>>) -> Result<Self> {
+    pub fn from_bytes(content: impl Into<Vec<u8>>) -> Result<Self> {
         let content = content.into();
         let reader = ImageReader::new(Cursor::new(&content)).with_guessed_format()?;
         let format = reader.format();
@@ -52,22 +48,10 @@ impl Image {
         // Cameras save how they were held.
         let orientation = decoder.orientation()?;
         let has_profile = decoder.icc_profile()?.is_some();
-        let size = decoder.dimensions();
-        let limit = gpu.largest_side();
-        if size.0.max(size.1) > limit {
-            anyhow::bail!(
-                "it has {} by {} pixels, but this graphics card can only use {} by {}",
-                size.0,
-                size.1,
-                limit,
-                limit
-            );
-        }
         let mut image = DynamicImage::from_decoder(decoder)?;
         image.apply_orientation(orientation);
         let size = (image.width(), image.height());
         let pixels = decode(image);
-        let shader = gpu.build_image(size, &smaller_versions(size, &pixels))?;
         let is_same = orientation == Orientation::NoTransforms && !has_profile;
         let jpeg = match format {
             Some(ImageFormat::Jpeg) if is_same => without_metadata(&content),
@@ -76,7 +60,7 @@ impl Image {
         Ok(Self(Rc::new(Content {
             size,
             pixels,
-            shader,
+            prepared: RefCell::default(),
             jpeg,
         })))
     }
@@ -114,6 +98,30 @@ impl Image {
             width,
             height,
         })
+    }
+
+    /// Returns the pixels in linear light, multiplied with their opacity, from the top left.
+    pub fn pixels(&self) -> &[[f16; 4]] {
+        &self.0.pixels
+    }
+
+    /// Returns what a painter needs to paint the image, such as a texture on the graphics card. The
+    /// function runs only if the last call had another painter. The result is kept with the image.
+    pub fn prepare<T: Any>(
+        &self,
+        painter: u64,
+        f: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<Rc<T>> {
+        let known = match &*self.0.prepared.borrow() {
+            Some((last, prepared)) if *last == painter => prepared.clone().downcast().ok(),
+            _ => None,
+        };
+        if let Some(prepared) = known {
+            return Ok(prepared);
+        }
+        let new = Rc::new(f(self)?);
+        *self.0.prepared.borrow_mut() = Some((painter, new.clone()));
+        Ok(new)
     }
 
     pub(crate) fn is_same(&self, other: &Self) -> bool {
@@ -178,20 +186,6 @@ impl PlacedImage {
             && height > 0.;
         (!is_valid).then(|| format!("an image needs a width and height, but has {:?}", self.rect))
     }
-
-    /// Returns the shader that paints the image. It works in pixels.
-    pub(crate) fn shader(&self, scale: f32) -> Shader {
-        let Rect {
-            bottom_left,
-            width,
-            height,
-        } = self.rect;
-        let pair = |x: f32, y: f32| -> UniformValue { [x * scale, y * scale].into_uniform_value() };
-        self.image.0.shader.with_values(HashMap::from([
-            ("corner".to_string(), pair(bottom_left.x, bottom_left.y)),
-            ("size".to_string(), pair(width, height)),
-        ]))
-    }
 }
 
 /// Returns a JPEG file with only what is needed to show it. Returns nothing if the file is unusual.
@@ -252,42 +246,6 @@ fn decode(image: DynamicImage) -> Vec<Pixel> {
         .collect()
 }
 
-/// Returns the image and versions of it with half the size each, down to one pixel. Without them, an
-/// image that is painted much smaller would show only some of its pixels.
-fn smaller_versions(size: (u32, u32), pixels: &[Pixel]) -> Vec<Vec<Pixel>> {
-    let mut versions = vec![pixels.to_vec()];
-    let (mut width, mut height) = (size.0 as usize, size.1 as usize);
-    while width > 1 || height > 1 {
-        let large = &versions[versions.len() - 1];
-        let small = ((width / 2).max(1), (height / 2).max(1));
-        // The pixels of the large version that belong to one of the small version. With an odd
-        // size, these are up to three.
-        let range = |i: usize, small: usize, large: usize| {
-            i * large / small..((i + 1) * large).div_ceil(small)
-        };
-        let next = (0..small.0 * small.1)
-            .into_par_iter()
-            .map(|i| {
-                let rows = range(i / small.0, small.1, height);
-                let columns = range(i % small.0, small.0, width);
-                let count = (rows.len() * columns.len()) as f32;
-                let mut sum = [0.; 4];
-                for y in rows {
-                    for pixel in &large[y * width + columns.start..y * width + columns.end] {
-                        for (sum, value) in sum.iter_mut().zip(pixel) {
-                            *sum += value.to_f32();
-                        }
-                    }
-                }
-                sum.map(|sum: f32| f16::from_f32(sum / count))
-            })
-            .collect();
-        versions.push(next);
-        (width, height) = small;
-    }
-    versions
-}
-
 #[cfg(test)]
 mod test {
     use super::*;
@@ -311,16 +269,5 @@ mod test {
         // A file that was cut off.
         assert_eq!(without_metadata(&file[..file.len() / 2]), None);
         assert_eq!(without_metadata(b""), None);
-    }
-
-    #[test]
-    fn smaller_versions_have_the_mean_color() {
-        let pixel = |value: f32| [f16::from_f32(value); 4];
-        let pixels: Vec<_> = (0..15).map(|i| pixel(i as f32)).collect();
-        let versions = smaller_versions((5, 3), &pixels);
-        let sizes: Vec<_> = versions.iter().map(Vec::len).collect();
-        assert_eq!(sizes, [15, 2, 1]);
-        assert_eq!(versions[1], [pixel(6.), pixel(8.)]);
-        assert_eq!(versions[2], [pixel(7.)]);
     }
 }

@@ -1,6 +1,6 @@
 //! Keeps the code in `docs/content` working.
 //!
-//! Cargo compiles everything in `examples/` and `src/` when it runs the tests. This test checks
+//! Cargo compiles everything in `examples/` and the `src/` folders when it runs the tests. This test checks
 //! that each code block in the docs appears there word for word (apart from indentation), so a
 //! refactoring that breaks a documented example breaks the build, and fixing the example without
 //! fixing the docs fails here.
@@ -124,7 +124,8 @@ fn find(code: &str, sources: &[(String, String)]) -> std::result::Result<(), Str
         }
     }
     Err(if best.0 == 0 {
-        "is not in any file in examples/ or src/; add it to an example".to_string()
+        "is not in any file in examples/, src/ or accent-paintr-core/src/; add it to an example"
+            .to_string()
     } else {
         best.1
     })
@@ -153,7 +154,9 @@ fn code_blocks_match_the_code() {
         path.components().count() == 2
             || (path.components().count() == 3 && path.ends_with("main.rs"))
     });
-    rust.extend(read_files(&root().join("src"), "rs"));
+    for folder in ["src", "accent-paintr-core/src"] {
+        rust.extend(read_files(&root().join(folder), "rs"));
+    }
     let shaders = read_files(&root().join("examples"), "frag");
 
     let blocks = blocks();

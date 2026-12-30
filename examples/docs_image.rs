@@ -7,9 +7,9 @@
 use accent_paintr::prelude::*;
 
 fn main() -> Result<()> {
-    run_fn(Options::from_args(), |gpu, world, _rng| {
+    run_fn(Options::from_args(), |_gpu, world, _rng| {
         let file = "docs/content/posts/gallery/gallery-boulevard.png";
-        let photo = Image::load(&gpu, file)?.covering(world.rect());
+        let photo = Image::load(file)?.covering(world.rect());
 
         Ok(move |ctx: Context, canvas: &mut Canvas| {
             canvas.set_color(LinSrgb::new(1., 1., 1.));

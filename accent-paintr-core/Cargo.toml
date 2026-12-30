@@ -1,0 +1,32 @@
+[package]
+name = "accent-paintr-core"
+version = "0.0.21"
+authors = ["Zoo Sky <zoosky@gmail.com>"]
+edition = "2024"
+description = "Paint without a window and without a graphics card, for accent-paintr and for other programs."
+license = "MIT"
+homepage = "https://github.com/zoosky/accent-paintr"
+repository = "https://github.com/zoosky/accent-paintr.git"
+
+# Nothing here may need a window or a graphics card. CI builds this crate for `wasm32-wasip1`.
+[dependencies]
+half = "2"
+rand = "0.10"
+rand_chacha = "0.10"
+anyhow = "1.0"
+png = "0.18"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+lyon_path = "1.0"
+itertools = "0.16"
+arrayvec = "0.7"
+skrifa = "0.50"
+harfrust = "0.16"
+euclid = "0.22"
+palette = "0.7"
+# Without threads, as in WebAssembly, it uses the current one.
+rayon = "1.12"
+accent-paintr_derive = { version = "0.1.0", path = "../accent-paintr_derive" }
+noise = "0.9"
+
+[features]
+ci = []

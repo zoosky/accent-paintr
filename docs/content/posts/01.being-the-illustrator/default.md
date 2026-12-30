@@ -56,7 +56,7 @@ The setup function receives:
 - `world`, with the `width`, `height`, `scale` and `seed` of the painting
 - `rng`, a random number generator that starts from the seed
 
-The paint function receives a [Canvas](https://github.com/zoosky/accent-paintr/blob/main/src/canvas.rs) to [paint on](/posts/painting-the-canvas), and a [Context](https://github.com/zoosky/accent-paintr/blob/main/src/render.rs) with:
+The paint function receives a [Canvas](https://github.com/zoosky/accent-paintr/blob/main/accent-paintr-core/src/canvas.rs) to [paint on](/posts/painting-the-canvas), and a [Context](https://github.com/zoosky/accent-paintr/blob/main/accent-paintr-core/src/world.rs) with:
 
 - `ctx.world`, the same world as in the setup
 - `ctx.frame`, the number of the frame, starting at 0

@@ -1,21 +1,18 @@
 //! Paintings as SVG files.
 
 use crate::{
-    Gpu, Gradient, Image, P2, PaperSize, PlacedImage, Result, World,
+    Gradient, Image, P2, PlacedImage, Result, World,
     canvas::{BlendMode, LineCorners, LineEnds},
-    gpu::{Brush, Clip, Element, count_same},
-    gradient::Shape,
-    raster::Method,
-    render::encode_pixel,
+    element::{Brush, Clip, Element, FillRule, GradientShape, Line, Method, count_same},
+    encode::encode_pixel,
 };
 use lyon_path::{Path, PathEvent};
-use lyon_tessellation::FillRule;
 use palette::LinSrgba;
 use std::{fmt::Write, rc::Rc};
 
 /// Corners that are longer than this many line widths are cut off. SVG counts the whole corner, and
 /// the rasterizer half of it, so this is twice its limit.
-const MITER_LIMIT: f32 = 2. * crate::raster::MITER_LIMIT;
+const MITER_LIMIT: f32 = 2. * Line::MITER_LIMIT;
 
 /// Collects paths and writes them as an SVG file.
 pub struct Svg {
@@ -45,20 +42,20 @@ pub struct Svg {
     limit: usize,
     /// Whether there were more paths than that.
     is_full: bool,
-    warned: bool,
+    lost_shader: bool,
 }
 
 impl Svg {
-    pub fn new(world: &World, paper: Option<PaperSize>) -> Self {
+    /// Without a paper, the file has the size of the world. The paper has a width and height in mm.
+    pub fn new(world: &World, paper: Option<(f64, f64)>) -> Self {
         let (width, height) = (f64::from(world.width), f64::from(world.height));
         let (size, view) = match paper {
             Some(paper) => {
-                let paper = paper.turned(world);
                 // As in PNG files, a part of a millimeter can be cut off.
-                let mm = (paper.width / width).max(paper.height / height);
+                let mm = (paper.0 / width).max(paper.1 / height);
                 (
-                    (format!("{}mm", paper.width), format!("{}mm", paper.height)),
-                    (paper.width / mm, paper.height / mm),
+                    (format!("{}mm", paper.0), format!("{}mm", paper.1)),
+                    (paper.0 / mm, paper.1 / mm),
                 )
             }
             None => ((width.to_string(), height.to_string()), (width, height)),
@@ -80,10 +77,16 @@ impl Svg {
             in_group: false,
             limit: 1_000_000_000,
             is_full: false,
-            warned: false,
+            lost_shader: false,
         }
     }
 
+    /// Whether an element had a custom shader. SVG files cannot have them, so it has its plain color.
+    pub fn has_lost_shader(&self) -> bool {
+        self.lost_shader
+    }
+
+    /// Removes everything, for another frame.
     pub fn clear(&mut self) {
         self.paths.clear();
         self.gradient = None;
@@ -97,17 +100,10 @@ impl Svg {
         self.is_full = false;
     }
 
-    /// Adds what was painted on a canvas. Warns once if a custom shader gets lost.
-    pub fn add(&mut self, elements: &[Element], gpu: &Gpu) -> Result<()> {
+    /// Adds what was painted on a canvas.
+    pub fn add(&mut self, elements: &[Element]) -> Result<()> {
         for element in elements {
-            let is_custom =
-                matches!(element.brush, Brush::Color) && !gpu.is_default(&element.shader);
-            if is_custom && !self.warned {
-                eprintln!(
-                    "SVG files cannot have custom shaders. The paths get their plain color instead."
-                );
-                self.warned = true;
-            }
+            self.lost_shader |= element.has_shader();
             if self.is_full {
                 return Ok(());
             }
@@ -272,8 +268,8 @@ impl Svg {
         self.gradients += 1;
         let number = |number: f32| round(number.into(), self.digits);
         let height = |y: f32| round(self.view.1 - f64::from(y), self.digits);
-        let (name, shape) = match gradient.shape {
-            Shape::Linear { from, to } => (
+        let (name, shape) = match gradient.shape() {
+            GradientShape::Linear { from, to } => (
                 "linearGradient",
                 format!(
                     "x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"",
@@ -283,7 +279,7 @@ impl Svg {
                     height(to.y)
                 ),
             ),
-            Shape::Radial { center, radius } => (
+            GradientShape::Radial { center, radius } => (
                 "radialGradient",
                 format!(
                     "cx=\"{}\" cy=\"{}\" r=\"{}\"",
@@ -397,7 +393,7 @@ impl Svg {
         }
         let mut info = String::new();
         for (name, text) in texts {
-            let _ = writeln!(info, "{}: {}", name, text);
+            let _ = writeln!(info, "{}: {}", escape(name), escape(text));
         }
         Ok(format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" \
@@ -412,6 +408,25 @@ impl Svg {
             self.paths
         ))
     }
+}
+
+/// Makes any text safe inside of an element or an attribute. Leaves out characters that XML cannot have.
+fn escape(text: &str) -> String {
+    let mut safe = String::with_capacity(text.len());
+    for letter in text.chars() {
+        match letter {
+            '&' => safe += "&amp;",
+            '<' => safe += "&lt;",
+            '>' => safe += "&gt;",
+            '"' => safe += "&quot;",
+            '\'' => safe += "&#39;",
+            '\t' | '\n' | '\r' => safe.push(letter),
+            '\u{fffe}' | '\u{ffff}' => {}
+            _ if letter.is_control() => {}
+            _ => safe.push(letter),
+        }
+    }
+    safe
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -448,19 +463,29 @@ fn round(number: f64, digits: usize) -> String {
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::{Options, raster::Line};
-    use clap::Parser;
     use palette::LinSrgb;
 
-    fn svg(args: &str) -> Svg {
-        let options = Options::parse_from(format!("test {}", args).split(' '));
-        Svg::new(&options.world, options.size)
+    fn svg(width: f32, height: f32, scale: f32) -> Svg {
+        let world = World {
+            scale,
+            ..World::new(width, height, 0)
+        };
+        Svg::new(&world, None)
     }
 
     #[test]
     fn files_are_encoded() {
         let texts = ["", "f", "fo", "foo", "foob"].map(|t| base64(t.as_bytes()));
         assert_eq!(texts, ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]);
+    }
+
+    #[test]
+    fn texts_cannot_add_elements() {
+        let texts = [("Title", "</metadata><script>\0a & 'b'\"é".to_string())];
+        let file = svg(10., 10., 1.).file(&texts).unwrap();
+        let safe = "Title: &lt;/metadata&gt;&lt;script&gt;a &amp; &#39;b&#39;&quot;é\n";
+        assert!(file.contains(safe), "{}", file);
+        assert_eq!(file.matches("</metadata>").count(), 1);
     }
 
     #[test]
@@ -479,7 +504,7 @@ mod test {
         path.cubic_bezier_to(P2::new(1., 2.), P2::new(3., 4.), P2::new(5., 6.));
         path.close();
         let path = path.build();
-        let mut svg = svg("--width 100 --height 50 --scale 2");
+        let mut svg = svg(100., 50., 2.);
         assert_eq!(
             svg.outline(&path),
             "M0 50Q10 50 10 30C0.5 49 1.5 48 2.5 47Z"
@@ -511,7 +536,7 @@ mod test {
 
     #[test]
     fn paths_share_a_gradient() {
-        let mut svg = svg("--width 100 --height 50");
+        let mut svg = svg(100., 50., 1.);
         let white = LinSrgb::new(1., 1., 1.);
         let gradient = |x| {
             let gradient = Gradient::linear(P2::new(x, 0.), P2::new(20., 50.));
@@ -533,7 +558,7 @@ mod test {
         path.move_to(P2::new(0., 0.));
         path.line_to(P2::new(1., 1.));
         let path = path.build();
-        let mut svg = svg("--width 10");
+        let mut svg = svg(10., 650., 1.);
         svg.limit = 100;
         svg.add_path(&path, "#ffffff", 1., Method::Fill(FillRule::EvenOdd), "");
         assert!(svg.file(&[]).is_ok());
@@ -548,19 +573,11 @@ mod test {
 
     #[test]
     fn the_size_is_the_one_of_the_world_or_the_paper() {
-        let start = |args: &str| {
-            svg(args)
-                .file(&[])
-                .unwrap()
-                .lines()
-                .next()
-                .unwrap()
-                .to_string()
-        };
-        let world = start("--width 30 --height 40.5 --scale 7");
+        let start = |svg: Svg| svg.file(&[]).unwrap().lines().next().unwrap().to_string();
+        let world = start(svg(30., 40.5, 7.));
         assert!(world.contains("width=\"30\" height=\"40.5\" viewBox=\"0 0 30 40.5\""));
-        // Turned to match the world.
-        let paper = start("--width 420 --height 297 --size A3");
-        assert!(paper.contains("width=\"420mm\" height=\"297mm\" viewBox=\"0 0 420 297\""));
+        let paper = Svg::new(&World::new(42., 29.7, 0), Some((420., 297.)));
+        let paper = start(paper);
+        assert!(paper.contains("width=\"420mm\" height=\"297mm\" viewBox=\"0 0 42 29.7\""));
     }
 }

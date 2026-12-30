@@ -1,43 +1,24 @@
 //! Canvas rendering.
 
 use crate::{
-    FileFormat, Options, Result, World,
+    Context, FileFormat, Options, Result, World,
     canvas::*,
     gpu::*,
+    prelude::ChaCha20Rng,
     preview::{self, Action},
     progress::Progress,
     settings::{self, Commit},
-    svg::Svg,
     video::Video,
     watch::Watcher,
     window::PreviewWindow,
 };
-use palette::{
-    encoding::{FromLinear, Srgb},
-    stimulus::IntoStimulus,
-};
+use accent_paintr_core::{encode::encode_pixel, svg::Svg};
 use png::{BitDepth, ColorType, Encoder, PixelDimensions, SrgbRenderingIntent, Unit};
-use rand_chacha::ChaCha20Rng;
 use rayon::prelude::*;
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
-
-/// The context of the current render frame.
-#[derive(Debug)]
-pub struct Context<'a> {
-    /// A random number generator. This is shared between frames.
-    ///
-    /// To branch the rng, keep a clone.
-    pub rng: &'a mut ChaCha20Rng,
-    /// The world in which painting takes place.
-    pub world: World,
-    /// The current frame in the composition.
-    pub frame: usize,
-    /// The elapsed time in the composition.
-    pub time: Duration,
-}
 
 pub struct RenderReport {
     /// Whether the user explicitly quit.
@@ -62,29 +43,6 @@ pub enum RenderStrategy<F> {
         /// SVG files need none.
         sheet: Option<Sheet>,
     },
-}
-
-/// Converts a painted pixel to sRGB, with the bits per channel of the type `T`.
-///
-/// Blending leaves colors multiplied by their opacity, while PNG stores them without it. Opacity is
-/// not a color, so it stays linear. Shaders can produce NaN, which becomes 0.
-pub fn encode_pixel<T>([red, green, blue, alpha]: [f32; 4]) -> [T; 4]
-where
-    f32: IntoStimulus<T>,
-{
-    let limit = |v: f32| if v.is_nan() { 0. } else { v.clamp(0., 1.) };
-    let alpha = limit(alpha);
-    let encode = |channel: f32| -> T {
-        let color = if alpha == 0. { 0. } else { channel / alpha };
-        let encoded: f32 = Srgb::from_linear(limit(color));
-        encoded.into_stimulus()
-    };
-    [
-        encode(red),
-        encode(green),
-        encode(blue),
-        alpha.into_stimulus(),
-    ]
 }
 
 /// PNG files store pixels per meter.
@@ -136,9 +94,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         &mut self,
         mut f: impl FnMut(Context, &mut Canvas),
     ) -> Result<RenderReport> {
-        let default_shader = self.gpu.default_shader();
-        let gradient_shader = self.gpu.gradient_shader();
-
+        let world = World::from(self.options.world);
         let mut next_frame = None;
         let mut shown: Option<(usize, Canvas)> = None;
         let end_frame = self.frames.map(|f| f + self.options.delay);
@@ -154,22 +110,8 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
             }
         }) {
             let start = Instant::now();
-            let mut canvas = Canvas::new(
-                default_shader.clone(),
-                gradient_shader.clone(),
-                self.options.world.scale,
-            );
-            f(
-                Context {
-                    rng: self.rng,
-                    world: self.options.world,
-                    frame,
-                    time: Duration::from_secs_f32(
-                        frame as f32 / self.options.world.framerate as f32,
-                    ),
-                },
-                &mut canvas,
-            );
+            let mut canvas = Canvas::new(world.scale);
+            f(Context::new(world, frame, self.rng), &mut canvas);
 
             // Until the new frame is drawn, the window shows the one before, and keys are meant for
             // that one. If there was hardly any time to press one, this can wait.
@@ -299,7 +241,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         let content = if self.options.format == FileFormat::Svg {
             if !self.options.keep_paint {
                 self.svg.clear();
-                self.svg.add(canvas.elements(), self.gpu)?;
+                self.add_to_svg(canvas)?;
             }
             self.encode_svg(frame)?
         } else if self.options.keep_paint {
@@ -313,7 +255,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
             let sheet = self
                 .gpu
                 .build_sheet(output.0, output.1, Passes::FILE, false)?;
-            self.gpu.paint(output, canvas.elements(), &sheet, true)?;
+            self.gpu.paint(output, canvas, &sheet, true)?;
             self.encode(&sheet, frame)?
         };
         let folder = std::env::current_dir()?;
@@ -325,6 +267,18 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
         };
         let file = preview::write_new_file(&folder, seed, frame, extension, &content)?;
         Ok(file)
+    }
+
+    /// Collects the paths. Warns once if a custom shader gets lost.
+    fn add_to_svg(&mut self, canvas: &Canvas) -> Result<()> {
+        let had_warning = self.svg.has_lost_shader();
+        self.svg.add(canvas.elements())?;
+        if self.svg.has_lost_shader() && !had_warning {
+            eprintln!(
+                "SVG files cannot have custom shaders. The paths get their plain color instead."
+            );
+        }
+        Ok(())
     }
 
     /// Returns the collected paths as an SVG file.
@@ -417,7 +371,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
     fn paint(&self, canvas: &Canvas, clear: bool) -> Result<()> {
         let output = (self.output_width, self.output_height);
         match self.sheet() {
-            Some(sheet) => self.gpu.paint(output, canvas.elements(), sheet, clear),
+            Some(sheet) => self.gpu.paint(output, canvas, sheet, clear),
             None => Ok(()),
         }
     }
@@ -461,7 +415,7 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
             if clear {
                 self.svg.clear();
             }
-            self.svg.add(canvas.elements(), self.gpu)?;
+            self.add_to_svg(canvas)?;
         }
 
         if let RenderStrategy::File { output_path, .. } = &*self.strategy
@@ -489,24 +443,6 @@ impl<F: Fn(usize, u64) -> PathBuf> Renderer<'_, F> {
 #[cfg(test)]
 mod test {
     use super::*;
-
-    #[test]
-    fn colors_are_saved_without_their_opacity() {
-        assert_eq!(
-            encode_pixel::<u8>([0.5, 0.5, 0.5, 0.5]),
-            [255, 255, 255, 128]
-        );
-        assert_eq!(encode_pixel::<u8>([1., 0., 0., 1.]), [255, 0, 0, 255]);
-        assert_eq!(encode_pixel::<u8>([0., 0., 0., 0.]), [0, 0, 0, 0]);
-    }
-
-    #[test]
-    fn invalid_colors_from_shaders_are_saved() {
-        let (nan, inf) = (f32::NAN, f32::INFINITY);
-        assert_eq!(encode_pixel::<u8>([nan, 1., inf, 1.]), [0, 255, 255, 255]);
-        assert_eq!(encode_pixel::<u8>([1., 1., 1., nan]), [0, 0, 0, 0]);
-        assert_eq!(encode_pixel::<u8>([nan, nan, nan, nan]), [0, 0, 0, 0]);
-    }
 
     #[test]
     fn waiting_makes_up_for_the_time_of_painting() {

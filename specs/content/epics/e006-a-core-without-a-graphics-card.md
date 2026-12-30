@@ -2,7 +2,7 @@
 title: "A core without a graphics card"
 uid: 01a2c308-9b43-7638-80d9-d3d6e5d7b6fd
 alias: e006
-state: "proposed"
+state: "in_progress"
 date: 2026-12-29
 lead: "Paint where there is no window and no graphics card, such as in a plugin of Accent CMS."
 related: ["f021", "f022", "f023", "e007", "e008"]
@@ -17,7 +17,7 @@ This epic takes over phases 1 and 2 of E054 in the Accent repository. That epic 
 | E054 | Today |
 | --- | --- |
 | Phase 0: checks for each change, rules for agents | Done, except for the row in the rules of Accent |
-| Phase 1: a core without a graphics card | Open, see f021. The library now uses wgpu instead of OpenGL |
+| Phase 1: a core without a graphics card | Done with f021 |
 | Phase 2: SVG output | Mostly done with f012. Open for web pages, see f022 |
 | Phase 5: pictures made of pixels | Open. More important than in E054, see f023 |
 | "The code is of 2020" | Solved with e004 |

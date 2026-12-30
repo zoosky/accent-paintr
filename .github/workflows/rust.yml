@@ -20,7 +20,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: Run Rustfmt
-      run: cargo fmt -- --check
+      run: cargo fmt --all -- --check
     # A Vulkan driver that paints without a graphics card, for the rendering test, and ffmpeg for the
     # test of videos.
     - name: Install a Vulkan driver and ffmpeg
@@ -33,3 +33,12 @@ jobs:
       run: cargo build --verbose --all
     - name: Run tests
       run: cargo test --verbose --all
+    # The core has to work in plugins, without a window, a graphics card, files and threads.
+    - name: Check that the core has no graphics libraries
+      run: |
+        libraries=$(cargo tree -p accent-paintr-core -e normal --target wasm32-wasip1 --prefix none)
+        ! grep -E '^(wgpu|winit|egui|clap)' <<< "$libraries"
+    - name: Run the tests of the core in WebAssembly
+      run: cargo test -p accent-paintr-core --target wasm32-wasip1
+      env:
+        CARGO_TARGET_WASM32_WASIP1_RUNNER: node --no-warnings ${{ github.workspace }}/accent-paintr-core/tests/wasi.mjs

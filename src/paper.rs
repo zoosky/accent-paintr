@@ -1,6 +1,7 @@
 //! Sizes for printing.
 
-use crate::{Error, Result, World};
+use crate::{Result, World};
+use anyhow::Error;
 use std::{fmt, str::FromStr};
 
 const MM_PER_INCH: f64 = 25.4;
@@ -130,20 +131,9 @@ impl PaperSize {
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::Options;
-    use clap::Parser;
-
-    fn world(width: f32, height: f32) -> World {
-        World {
-            width,
-            height,
-            ..Options::parse_from(["test"]).world
-        }
-    }
-
     fn output(size: &str, width: f32, height: f32, dpi: f64) -> Result<((u32, u32), f32)> {
         size.parse::<PaperSize>()?
-            .output(&world(width, height), dpi)
+            .output(&World::new(width, height, 0), dpi)
     }
 
     #[test]
