@@ -398,3 +398,86 @@ fn titles_on_pictures_have_contrast() {
         }
     }
 }
+
+/// Returns an image file with a color for each pixel.
+fn image_file(paint: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
+    let mut file = std::io::Cursor::new(vec![]);
+    image::RgbaImage::from_fn(600, 300, |x, y| image::Rgba(paint(x, y)))
+        .write_to(&mut file, image::ImageFormat::Png)
+        .unwrap();
+    file.into_inner()
+}
+
+/// The photo is brighter just outside of the title. No stroke brings that color behind the letters.
+#[test]
+fn titles_on_strokes_have_contrast() {
+    let font = include_bytes!("../../examples/docs_text/InstrumentSans.ttf");
+    let font = Font::from_bytes(&font[..]).unwrap();
+    let world = World::new(600., 300., 0);
+    let options = PlaceOptions {
+        place: Some((Align::Center, VerticalAlign::Middle)),
+        dark: hex(0xffffff),
+        light: hex(0xffffff),
+        ..PlaceOptions::new(&world)
+    };
+    let gray = |gray: u8| [gray, gray, gray, 255];
+    let load = |file| Image::from_bytes(file).unwrap().covering(world.rect());
+    let title = |photo: &PlacedImage| photo.title(&world, &font, "Quiet", &options).unwrap();
+    let bounds = title(&load(image_file(|_, _| gray(110)))).title.bounds();
+    let top = world.height - bounds.bottom_left.y - bounds.height;
+    let (left, right) = (bounds.bottom_left.x, bounds.bottom_left.x + bounds.width);
+    let photo = load(image_file(|x, y| {
+        let is_inside = (left - 1. ..right + 1.).contains(&(x as f32))
+            && (top - 1. ..top + bounds.height + 1.).contains(&(y as f32));
+        gray(if is_inside { 110 } else { 126 })
+    }));
+    let placed = title(&photo);
+    for mark in [Mark::Strokes, Mark::Dots, Mark::Lines] {
+        let picture = Picture::paint(world, 1, |world, rng| {
+            let options = StrokeOptions {
+                mark,
+                calm: Some(placed.title.bounds()),
+                ..StrokeOptions::new(&world)
+            };
+            let strokes = photo.strokes(&world, &options, rng)?;
+            let shade = placed.shade.clone();
+            Ok(move |_: Context, canvas: &mut Canvas| {
+                canvas.paint(strokes.clone());
+                canvas.paint(shade.clone());
+            })
+        });
+        let picture = open(&picture.unwrap().image_file(&ImageOptions::png()).unwrap());
+        let size = (bounds.width as u32, bounds.height as u32);
+        let behind = picture.crop_imm(left as u32 + 1, top as u32 + 1, size.0 - 1, size.1 - 1);
+        let brightest = behind
+            .to_rgb8()
+            .pixels()
+            .map(|pixel| pixel.0[1])
+            .max()
+            .unwrap();
+        let brightest = u32::from(brightest);
+        let least = contrast(placed.color, hex(brightest * 0x010101));
+        assert!(least >= 4.5, "{:?}: {} on {}", mark, least, brightest);
+    }
+}
+
+#[test]
+fn strokes_have_no_holes() {
+    let file = image_file(|x, y| [200, 180, 90, if (x, y) == (0, 0) { 254 } else { 255 }]);
+    let world = World::new(600., 300., 0);
+    let photo = Image::from_bytes(file).unwrap().covering(world.rect());
+    for mark in [Mark::Strokes, Mark::Dots, Mark::Lines] {
+        let picture = Picture::paint(world, 1, |world, rng| {
+            let options = StrokeOptions {
+                mark,
+                ..StrokeOptions::new(&world)
+            };
+            let strokes = photo.strokes(&world, &options, rng)?;
+            Ok(move |_: Context, canvas: &mut Canvas| canvas.paint(strokes.clone()))
+        });
+        let picture = open(&picture.unwrap().image_file(&ImageOptions::png()).unwrap());
+        let picture = picture.to_rgba8();
+        let holes = picture.pixels().filter(|pixel| pixel.0[3] < 255).count();
+        assert_eq!(holes, 0, "{:?}", mark);
+    }
+}

@@ -338,16 +338,8 @@ impl Map {
         let scale = POINTS / world.width.max(world.height);
         let count = |side: f32| ((side * scale).round() as usize).max(1);
         let size = (count(world.width), count(world.height));
-        let (width, height) = photo.image.size();
-        let shrink = |side: u32, shown: f32| ((shown * scale).ceil().max(1.) as u32).min(side);
         let is_link = photo.image.pixels().is_empty();
-        let photo = PlacedImage {
-            image: photo.image.shrunken((
-                shrink(width, photo.rect.width),
-                shrink(height, photo.rect.height),
-            )),
-            rect: photo.rect,
-        };
+        let photo = photo.shrunken(scale);
         // Nothing where the photo is not.
         let brightness = |x: usize, y: usize| -> Option<f32> {
             let point = P2::new((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);

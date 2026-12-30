@@ -37,6 +37,7 @@ pub mod picture;
 pub mod pixels;
 pub mod place;
 pub mod recipe;
+pub mod strokes;
 pub mod svg;
 pub mod text;
 pub mod title;
@@ -73,6 +74,7 @@ pub mod prelude {
         picture::*,
         place::*,
         recipe::{Paintings, RecipeError, RecipeOptions},
+        strokes::*,
         text::*,
         title::*,
         transforms::*,

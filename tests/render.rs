@@ -207,6 +207,12 @@ const PAINTINGS: &[Painting] = &[
         points: &[((65, 62), WHITE), ((299, 155), WHITE)],
     },
     Painting {
+        example: "docs_strokes",
+        directory: ".",
+        // Letters of the title.
+        points: &[((54, 422), WHITE), ((240, 446), WHITE)],
+    },
+    Painting {
         example: "docs_transforms",
         directory: ".",
         points: &[((10, 10), WHITE), ((256, 205), RED), ((256, 325), WHITE)],

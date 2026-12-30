@@ -325,6 +325,19 @@ impl PlacedImage {
         Some(LinSrgba::new(color(red), color(green), color(blue), alpha))
     }
 
+    /// Returns the image with at most about this many pixels per unit of the world.
+    pub(crate) fn shrunken(&self, scale: f32) -> Self {
+        let (width, height) = self.image.size();
+        let shrink = |side: u32, shown: f32| ((shown * scale).ceil().max(1.) as u32).min(side);
+        Self {
+            image: self.image.shrunken((
+                shrink(width, self.rect.width),
+                shrink(height, self.rect.height),
+            )),
+            rect: self.rect,
+        }
+    }
+
     pub(crate) fn problem(&self) -> Option<String> {
         let Rect {
             bottom_left,

@@ -119,6 +119,45 @@ The same photo and title always get the same place. The function does not know w
 
 An image that is only a link has no pixels to compare. Its title goes to the lower left, and its shade is sufficient for all photos.
 
+### Painting a Photo With Strokes
+
+`strokes` paints a photo again with brush strokes in its colors:
+
+```rust
+let options = StrokeOptions {
+    detail: 0.5,
+    calm: Some(title.title.bounds()),
+    ..StrokeOptions::new(&world)
+};
+let strokes = photo.strokes(&world, &options, rng)?;
+```
+
+Large strokes come first and cover the full photo. Smaller strokes follow where the photo has details. All strokes follow the edges in the photo. Another seed gives other strokes.
+
+Paint the strokes as an alternative to the photo:
+
+```rust
+canvas.paint(strokes.clone());
+```
+
+![Vegetables at a market, painted with wide brush strokes. The strokes behind the white title at the lower left are large and calm.](photo-strokes.jpg)
+
+Photo: © 2026 Zoo Sky. All rights reserved.
+
+You can change the options:
+
+- `mark` is `Mark::Strokes`, `Mark::Dots` or `Mark::Lines`
+- `size` is the width of the largest strokes
+- `detail` goes from 0, for only the largest strokes, to 1, for nearly a photo
+- `limit` is the maximum number of strokes, 60,000 if you do not set it. The strokes that change the picture the least are left out
+- `calm` is a place without small strokes, such as the space of a title
+
+For finer strokes, increase `detail`. The sky and other calm parts keep their large strokes. To make all strokes finer, decrease `size` also.
+
+The strokes are always opaque. Where an image has an opacity below one half, there are no strokes.
+
+The strokes need the pixels of the photo, so an image that is only a link gives an error. SVG files contain each stroke and become large. For a web page, save the picture as a JPEG file.
+
 ### Quality
 
 At its own size, an image keeps the exact color of each pixel. For printing, choose an image with enough pixels, because a larger scale does not add details.

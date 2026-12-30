@@ -254,7 +254,7 @@ impl Canvas {
         self.clear_path();
         // The shape can set these too.
         let (color, brush, shader) = (self.color, self.brush.clone(), self.shader.clone());
-        let line = (self.stroke_width, self.line_ends, self.line_corners);
+        let line = self.line_look();
         let blend = self.blend;
         shape.paint(self);
         if self.started || self.path_problem.is_some() {
@@ -264,7 +264,7 @@ impl Canvas {
         let shapes = self.elements.split_off(start.min(self.elements.len()));
         self.clip = outer.clone();
         (self.color, self.brush, self.shader) = (color, brush, shader);
-        (self.stroke_width, self.line_ends, self.line_corners) = line;
+        self.set_line_look(line);
         self.blend = blend;
 
         let level = outer.as_ref().map_or(0, |clip| clip.level) + 1;
@@ -389,6 +389,15 @@ impl Canvas {
     /// Closes the current path.
     pub fn close_path(&mut self) {
         self.path.close()
+    }
+
+    /// Returns how lines look, to set it again later.
+    pub(crate) fn line_look(&self) -> (f32, LineEnds, LineCorners) {
+        (self.stroke_width, self.line_ends, self.line_corners)
+    }
+
+    pub(crate) fn set_line_look(&mut self, look: (f32, LineEnds, LineCorners)) {
+        (self.stroke_width, self.line_ends, self.line_corners) = look;
     }
 
     /// Sets the width of lines drawn with the `stroke()`.
