@@ -37,7 +37,7 @@ The title of the window also shows the seed, and the terminal lists every seed t
 
 **S** saves into the folder that you started the painting from. The file is named after the seed and the frame, for example `7_12.png`, and never replaces another file. The terminal shows its path.
 
-Web pages mix half transparent colors in another way than the graphics card. The preview starts with print colors, which are those of saved PNG files. After **W**, it shows web colors: what readers of a page see in an [SVG or JPEG picture](/posts/other-programs). The title of the window says which colors you see. Custom shaders are missing there, and there is white where nothing is painted. This needs more time for each frame, and does not work with `--keep-paint`. **S** saves the same file in both views: a PNG file with print colors, or with `--format svg` a file that has web colors in a browser.
+Web pages mix half transparent colors in another way than the graphics card. The preview starts with print colors, which are those of saved PNG files, or with web colors if you use `--format svg`. After **W**, it shows web colors: what readers of a page see in an [SVG or JPEG picture](/posts/other-programs). The title of the window says which colors you see. Custom shaders are missing there, and there is white where nothing is painted. This needs more time for each frame, and does not work with `--keep-paint`. **S** saves the same file in both views: a PNG file with print colors, or with `--format svg` a file that has web colors in a browser.
 
 `--frames 48` closes the window after 48 frames. Add `--brainstorm`, and the painting starts over instead of closing.
 

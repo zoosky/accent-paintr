@@ -8,7 +8,7 @@ New:
 
 - `Picture::paint` paints a frame without the desktop tool, and `Picture::svg` returns it for a web page: with its own ids, a size limit, a title and a description for screen readers, and photos as links
 - `Picture::image_file` returns it as a JPEG or PNG file, painted without a graphics card
-- **W** in the preview switches the view between print colors and web colors, which are those that readers of a web page see
+- **W** in the preview switches the view between print colors and web colors, which are those that readers of a web page see. With `--format svg`, it starts with web colors
 
 What to change:
 

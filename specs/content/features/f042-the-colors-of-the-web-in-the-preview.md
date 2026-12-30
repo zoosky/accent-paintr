@@ -46,6 +46,8 @@ Out of scope:
 
 ## Design
 
+The preview starts with print colors, or with web colors for `--format svg`, because then S saves a file that looks like that. With `--keep-paint` it always has print colors.
+
 After W, the core paints the canvas with the code of `image_file`, in the size of the window, and the window shows these pixels. A second way to mix colors on the graphics card would be faster, but could differ from what readers get. So the window also shows the other limits of web pictures: custom shaders are missing, with a warning in the terminal, and very faint layers are weaker.
 
 As in a JPEG file, there is white where nothing is painted. If the core cannot paint a picture, the preview goes back to the graphics card and says why.

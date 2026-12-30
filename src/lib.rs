@@ -392,9 +392,12 @@ where
                 window,
                 frame_time,
                 sheet,
-                // The new code can keep the paint, which the colors of the web cannot.
+                // SVG files have web colors. After a change of the code, the choice of the person counts,
+                // but the new code can keep the paint, which does not work with web colors.
                 web: WebColors::new(
-                    !options.keep_paint && resumed.is_some_and(|state| state.web_colors),
+                    !options.keep_paint
+                        && resumed
+                            .map_or(options.format == FileFormat::Svg, |state| state.web_colors),
                 ),
             },
         )
