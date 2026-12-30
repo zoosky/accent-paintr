@@ -81,7 +81,7 @@ cargo run --example simple       # run an example (opens a window)
 ```
 
 - The `ci` feature turns warnings into errors (`#![cfg_attr(feature = "ci", deny(warnings))]`).
-  CI runs `cargo check --features=ci`, Clippy, `cargo build --all`, and `cargo test --all`.
+  CI runs `cargo check --features=ci`, checks with and without the feature `pixels`, Clippy, `cargo build --all`, and `cargo test --all`.
 - The tests of the core also run in WebAssembly, with Node.js:
 
   ```bash
@@ -149,7 +149,8 @@ move keeps the page's on-disk shape and rewrites references.
   this. When you change an example, copy the formatted code into the page; when you add a block,
   add its code to a `docs_*` example. Examples in a subfolder need a `main.rs`, or cargo skips them.
   Also add new `docs_*` examples to `tests/render.rs`, which needs a graphics card, or
-  on Linux the package `mesa-vulkan-drivers`, but no display.
+  on Linux the package `mesa-vulkan-drivers`, but no display. It also runs the example of the core,
+  `docs_other_programs`, and compares it with `hills.jpg` on its page.
   `tests/render.rs` also repaints the `gallery_*` examples and compares them with the pictures in
   `docs/content/posts/gallery/`. After changing one, run its command from the gallery page and
   replace the picture.

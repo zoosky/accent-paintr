@@ -358,6 +358,35 @@ fn check_gallery(name: &str, seed: u64, output: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Runs the example of the core, which has no command line and saves its pictures in the current folder.
+fn check_core(output: &Path) -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let output = output.join("docs_other_programs");
+    fs::create_dir_all(&output).map_err(|e| e.to_string())?;
+    let result = Command::new(env!("CARGO"))
+        .args(["run", "--release", "--quiet", "--manifest-path"])
+        .arg(root.join("Cargo.toml"))
+        .args(["-p", "accent-paintr-core"])
+        .args(["--example", "docs_other_programs"])
+        .current_dir(&output)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !result.status.success() {
+        return Err(String::from_utf8_lossy(&result.stderr).into_owned());
+    }
+    let page = root.join("docs/content/posts/other-programs/hills.jpg");
+    let published = image::open(page).map_err(|e| e.to_string())?;
+    let jpeg = image::open(output.join("hills.jpg")).map_err(|e| e.to_string())?;
+    let svg = draw_svg(&output.join("hills.svg"), published.dimensions())?;
+    for (name, picture) in [("hills.jpg", jpeg), ("hills.svg", svg)] {
+        let share = difference(&published, &picture)?;
+        if share > 0.01 {
+            return Err(format!("{:.1}% of {} differs", share * 100., name));
+        }
+    }
+    Ok(())
+}
+
 /// Returns the `docs_*` and `gallery_*` examples that are not listed above.
 fn missing() -> Vec<String> {
     fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples"))
@@ -391,6 +420,7 @@ fn main() {
     for (name, seed) in GALLERY {
         report(name, check_gallery(name, *seed, &output));
     }
+    report("docs_other_programs", check_core(&output));
     for name in missing() {
         report(
             &name,
