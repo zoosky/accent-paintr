@@ -43,6 +43,16 @@ pub enum Colors {
     Soft,
 }
 
+/// How thick the letters of the title are.
+#[derive(Choice, Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Weight {
+    /// The font as it is.
+    Auto,
+    Normal,
+    /// This and `Normal` need a font file that has all weights, see `Font::with_weight`.
+    Bold,
+}
+
 /// The shapes of `blocks`.
 #[derive(Choice, Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Shapes {
@@ -51,7 +61,7 @@ pub enum Shapes {
     Mixed,
 }
 
-/// Defines the parameters of a style. The first six are the same everywhere, so that a recipe still
+/// Defines the parameters of a style. The first seven are the same everywhere, so that a recipe still
 /// works after a change of its style.
 macro_rules! parameters {
     ($(#[$about:meta])* $name:ident { $($rest:tt)* }) => {
@@ -63,6 +73,9 @@ macro_rules! parameters {
             /// A second line, such as the name of the author
             #[parameter(default = "")]
             pub note: String,
+            /// The weight of the title
+            #[parameter(default = Weight::Auto)]
+            pub weight: Weight,
             pub photo: Photo,
             /// What screen readers say instead of the title and the style
             #[parameter(default = "")]
@@ -81,6 +94,7 @@ macro_rules! parameters {
                 Basics {
                     title: &self.title,
                     note: &self.note,
+                    weight: self.weight,
                     photo: self.photo.image(),
                     description: &self.description,
                     color: self.color,
@@ -626,6 +640,7 @@ fn check_proportions(world: &World) -> Result<()> {
 struct Basics<'a> {
     title: &'a str,
     note: &'a str,
+    weight: Weight,
     photo: Option<&'a Image>,
     description: &'a str,
     color: LinSrgb,
@@ -641,6 +656,16 @@ impl Basics<'_> {
             _ => palette.duotone(photo),
         };
         Some(photo.covering(world.rect()))
+    }
+
+    fn title_font(&self, fonts: &Fonts) -> Result<Font> {
+        let (name, weight) = match self.weight {
+            Weight::Auto => return Ok(fonts.title.clone()),
+            Weight::Normal => ("normal", 400.),
+            Weight::Bold => ("bold", 700.),
+        };
+        let font = fonts.title.with_weight(weight);
+        font.map_err(|error| anyhow::anyhow!("weight cannot be {:?}: {}", name, error))
     }
 
     fn style(&self, fonts: &Fonts, world: &World, is_tall: bool) -> TitleStyle {
@@ -826,6 +851,7 @@ impl Layout {
         palette: &Palette,
         is_tall: bool,
     ) -> Result<Self> {
+        let font = basics.title_font(fonts)?;
         let options = PlaceOptions {
             style: basics.style(fonts, world, is_tall),
             space: is_tall.then(|| safe_space(world)),
@@ -833,7 +859,7 @@ impl Layout {
         };
         Ok(match photo {
             Some(photo) => {
-                let placed = photo.title(world, &fonts.title, basics.title, &options)?;
+                let placed = photo.title(world, &font, basics.title, &options)?;
                 Self {
                     title: placed.title,
                     ink: placed.color,
@@ -841,7 +867,7 @@ impl Layout {
                 }
             }
             None => Self {
-                title: fit(world, &fonts.title, basics.title, &options, Align::Left)?.0,
+                title: fit(world, &font, basics.title, &options, Align::Left)?.0,
                 ink: palette.ink,
                 shade: None,
             },
@@ -1253,6 +1279,7 @@ fn grid(
     };
     let cell = short / count as f32;
     let most = ((long * 0.55 / cell) as usize).max(1);
+    let font = basics.title_font(fonts)?;
     let mut error = None;
     for used in (0..=most).rev() {
         let free = long - cell * used as f32;
@@ -1282,7 +1309,7 @@ fn grid(
             vertical: VerticalAlign::Bottom,
             ..basics.style(fonts, world, is_tall)
         };
-        match fonts.title.title(basics.title, space, &style) {
+        match font.title(basics.title, space, &style) {
             Ok(title) => {
                 let (columns, rows) = if is_wide {
                     (used, count)
@@ -1397,7 +1424,7 @@ mod test {
             Strokes::parameters().len(),
             Blocks::parameters().len(),
         ];
-        assert!(counts.iter().all(|count| *count <= 9), "{:?}", counts);
+        assert!(counts.iter().all(|count| *count <= 10), "{:?}", counts);
     }
 
     #[test]
@@ -1464,6 +1491,25 @@ mod test {
                 "{}",
                 style
             );
+        }
+    }
+
+    #[test]
+    fn bold_titles_have_thicker_letters() {
+        // With a photo, the title gets its place in another way, which is the same for all styles.
+        let photo = "rings\nphoto: market";
+        for style in STYLES.into_iter().chain([photo]) {
+            let svg = |weight| {
+                let recipe = format!("style: {style}\nseed: 1\ntitle: Wind\n{weight}");
+                let options = SvgOptions {
+                    limit: usize::MAX,
+                    ..SvgOptions::new("a")
+                };
+                paint(&recipe).unwrap().svg(&options).unwrap()
+            };
+            let normal = svg("");
+            assert!(normal == svg("weight: normal"), "{}", style);
+            assert!(normal != svg("weight: bold"), "{}", style);
         }
     }
 

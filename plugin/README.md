@@ -37,6 +37,7 @@ plugins:
 - Photos do not work yet.
 - A picture can have 2 MB, 16 million pixels, 100,000 paths and 3 seconds. A web server compresses the SVG to about a third.
 - The SVG is a part of the page, so each reader loads all of it. `print` has up to 1.8 MB, and 200 kB with `preset: bold`. The preset `fine` can be too large for `strokes` and `print`.
+- `weight: bold` makes the title bold. Italic letters and single bold words are not possible.
 - The font is Instrument Sans, for Latin letters. It has the [SIL Open Font License](../examples/docs_text/OFL.txt).
 
 The plugin has no access to files or the network.

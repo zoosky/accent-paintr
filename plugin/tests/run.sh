@@ -39,7 +39,7 @@ build output-2
 pictures=output/pictures/index.html
 cmp "$pictures" output-2/pictures/index.html || fail "two builds differ"
 
-count "$pictures" 'viewBox="0 0 1200 630"' 10
+count "$pictures" 'viewBox="0 0 1200 630"' 11
 count "$pictures" 'width="600" height="315"' 1
 count "$pictures" 'width="200" height="105"' 1
 # Texts of the author are not markup.
@@ -77,5 +77,5 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     sleep 0.5
 done
 [ -f served.html ] || fail "accent serve does not answer: $(cat serve.log)"
-count served.html 'viewBox="0 0 1200 630"' 10
+count served.html 'viewBox="0 0 1200 630"' 11
 echo "The plugin works in accent build and accent serve."

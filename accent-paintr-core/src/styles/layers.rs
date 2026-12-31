@@ -193,7 +193,8 @@ fn low_title(fonts: &Fonts, world: &World, basics: &Basics, is_tall: bool) -> Re
         width: inner.width * if is_wide(world) { 0.75 } else { 1. },
         ..inner
     };
-    let title = |space| fonts.title.title(basics.title, space, &style);
+    let font = basics.title_font(fonts)?;
+    let title = |space| font.title(basics.title, space, &style);
     title(low).or_else(|_| title(inner))
 }
 

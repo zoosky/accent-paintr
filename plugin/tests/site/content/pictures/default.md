@@ -62,3 +62,9 @@ title: As wide as possible
 style: blocks
 title: As high as possible
 {% /diagram %}
+
+```paintr
+style: layers
+title: The quiet hours before a storm
+weight: bold
+```

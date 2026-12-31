@@ -93,12 +93,15 @@ Each style has these parameters. You can change the style of a recipe, and these
 
 - `title` is the text in large letters
 - `note` is a second line, such as the name of the author
+- `weight` is how thick the letters of the title are: `auto`, `normal` or `bold`
 - `photo` is the name of a photo
 - `description` tells people who cannot see the picture what it shows
 - `color` is the main color, for example the color of your website
 - `colors` is the set of colors: `auto`, `paper`, `night`, `color` or `soft`
 
-With `auto`, each style uses the set that is best for it, and a photo keeps its colors. Only `blocks` and `print` always show a photo in two colors. The other sets show the photo in two colors. Thus all pictures of a website can have the same look.
+With `weight: auto`, the title has the font as it is. `normal` and `bold` need a font file with all weights. The preset `bold` does not change the letters.
+
+With `colors: auto`, each style uses the set that is best for it, and a photo keeps its colors. Only `blocks` and `print` always show a photo in two colors. The other sets show the photo in two colors. Thus all pictures of a website can have the same look.
 
 Each style also has its own parameters:
 
