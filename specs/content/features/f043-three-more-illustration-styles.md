@@ -2,7 +2,7 @@
 title: "Three more illustration styles"
 uid: 01a2cbbb-9e37-75c9-8e9a-72ebd6010a4c
 alias: f043
-state: "in_progress"
+state: "done"
 priority: "medium"
 complexity: "medium"
 epic: "e007"
@@ -17,7 +17,7 @@ acceptance:
   - text: "The contrast of each title is at least 4.5 in a test with many photos and colors"
     done: true
   - text: "The owner has approved the test sheet"
-    done: false
+    done: true
 file_refs: ["accent-paintr-core/src/styles"]
 related: ["f028"]
 ---
@@ -42,4 +42,4 @@ Each style is a file in the folder `styles` of the core.
 - `print` has at most 30,000 dots for each ink. All dots of an ink are one path.
 - `network` paints at most 8,000 points. It leaves out all lines that go through the space of the title.
 
-A test with 57 photos and 26 main colors painted 1,068 pictures, also with presets and as tall pictures. The lowest contrast was 5.0.
+A test with 57 photos and 26 main colors painted 1,068 pictures, also with presets and as tall pictures. The lowest contrast was 5.0. The owner approved the test sheet on 2026-12-31.
