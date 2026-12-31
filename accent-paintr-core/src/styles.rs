@@ -12,7 +12,7 @@
 use crate::{
     Align, Canvas, Choice, Context, Font, Image, Joined, LineCorners, LineEnds, Look, Mark, P2,
     Paintings, Parameters, Photo, PlaceOptions, PlacedImage, Rect, Result, Shade, StrokeOptions,
-    Title, TitleStyle, V2, VerticalAlign, World, contrast, hex, place::fit,
+    Title, TitleStyle, Translate, V2, VerticalAlign, World, contrast, hex, place::fit,
 };
 use lyon_path::{Path, PathEvent};
 use noise::{Fbm, NoiseFn, Perlin};
@@ -51,6 +51,39 @@ pub enum Weight {
     Normal,
     /// This and `Normal` need a font file that has all weights, see `Font::with_weight`.
     Bold,
+}
+
+/// Where the title is.
+#[derive(Choice, Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// A calm part of the photo, or the lower left without one.
+    Auto,
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl Place {
+    fn aligns(self) -> Option<(Align, VerticalAlign)> {
+        Some(match self {
+            Place::Auto => return None,
+            Place::TopLeft => (Align::Left, VerticalAlign::Top),
+            Place::Top => (Align::Center, VerticalAlign::Top),
+            Place::TopRight => (Align::Right, VerticalAlign::Top),
+            Place::Left => (Align::Left, VerticalAlign::Middle),
+            Place::Center => (Align::Center, VerticalAlign::Middle),
+            Place::Right => (Align::Right, VerticalAlign::Middle),
+            Place::BottomLeft => (Align::Left, VerticalAlign::Bottom),
+            Place::Bottom => (Align::Center, VerticalAlign::Bottom),
+            Place::BottomRight => (Align::Right, VerticalAlign::Bottom),
+        })
+    }
 }
 
 /// The shapes of `blocks`.
@@ -99,6 +132,7 @@ macro_rules! parameters {
                     description: &self.description,
                     color: self.color,
                     colors: self.colors,
+                    place: Place::Auto,
                 }
             }
         }
@@ -108,6 +142,9 @@ macro_rules! parameters {
 parameters! {
     /// The parameters of [`rings`].
     Rings {
+        /// Where the title is
+        #[parameter(default = Place::Auto)]
+        pub place: Place,
         /// How many arcs there are from the center to the edge
         #[parameter(default = 60, min = 8, max = 160)]
         pub rings: u32,
@@ -123,6 +160,9 @@ parameters! {
 parameters! {
     /// The parameters of [`field`].
     Field {
+        /// Where the title is
+        #[parameter(default = Place::Auto)]
+        pub place: Place,
         /// How many lines fit side by side
         #[parameter(default = 90, min = 20, max = 160)]
         pub lines: u32,
@@ -138,6 +178,9 @@ parameters! {
 parameters! {
     /// The parameters of [`strokes`].
     Strokes {
+        /// Where the title is
+        #[parameter(default = Place::Auto)]
+        pub place: Place,
         #[parameter(default = Mark::Strokes)]
         pub mark: Mark,
         /// How much of the photo is left
@@ -275,7 +318,10 @@ pub fn rings(
     rng: &mut ChaCha20Rng,
 ) -> Result<impl FnMut(Context, &mut Canvas) + use<>> {
     check_proportions(&world)?;
-    let basics = look.basics();
+    let basics = Basics {
+        place: look.place,
+        ..look.basics()
+    };
     let palette = Palette::new(&basics, Colors::Night);
     let photo = basics.photo(&world, &palette);
     let layout = Layout::new(fonts, &world, &basics, photo.as_ref(), &palette)?;
@@ -351,7 +397,10 @@ pub fn field(
     rng: &mut ChaCha20Rng,
 ) -> Result<impl FnMut(Context, &mut Canvas) + use<>> {
     check_proportions(&world)?;
-    let basics = look.basics();
+    let basics = Basics {
+        place: look.place,
+        ..look.basics()
+    };
     let mut palette = Palette::new(&basics, Colors::Paper);
     let photo = basics.photo(&world, &palette);
     if let Some(photo) = &photo {
@@ -464,7 +513,10 @@ pub fn strokes(
     rng: &mut ChaCha20Rng,
 ) -> Result<impl FnMut(Context, &mut Canvas) + use<>> {
     check_proportions(&world)?;
-    let basics = look.basics();
+    let basics = Basics {
+        place: look.place,
+        ..look.basics()
+    };
     let palette = Palette::new(&basics, Colors::Color);
     let (photo, size, layout, air) = match basics.photo(&world, &palette) {
         Some(photo) => {
@@ -645,6 +697,7 @@ struct Basics<'a> {
     description: &'a str,
     color: LinSrgb,
     colors: Colors,
+    place: Place,
 }
 
 impl Basics<'_> {
@@ -855,6 +908,7 @@ impl Layout {
         let options = PlaceOptions {
             style: basics.style(fonts, world, is_tall),
             space: is_tall.then(|| safe_space(world)),
+            place: basics.place.aligns(),
             ..PlaceOptions::new(world)
         };
         Ok(match photo {
@@ -866,11 +920,24 @@ impl Layout {
                     shade: Some(placed.shade),
                 }
             }
-            None => Self {
-                title: fit(world, &font, basics.title, &options, Align::Left)?.0,
-                ink: palette.ink,
-                shade: None,
-            },
+            None => {
+                let (align, vertical) = basics
+                    .place
+                    .aligns()
+                    .unwrap_or((Align::Left, VerticalAlign::Bottom));
+                let (title, inner) = fit(world, &font, basics.title, &options, align)?;
+                let free = inner.height - title.bounds().height;
+                let up = match vertical {
+                    VerticalAlign::Bottom => 0.,
+                    VerticalAlign::Middle => free / 2.,
+                    VerticalAlign::Top => free,
+                };
+                Self {
+                    title: title.translate(V2::new(0., up)),
+                    ink: palette.ink,
+                    shade: None,
+                }
+            }
         })
     }
 
@@ -1424,7 +1491,7 @@ mod test {
             Strokes::parameters().len(),
             Blocks::parameters().len(),
         ];
-        assert!(counts.iter().all(|count| *count <= 10), "{:?}", counts);
+        assert!(counts.iter().all(|count| *count <= 11), "{:?}", counts);
     }
 
     #[test]
@@ -1491,6 +1558,29 @@ mod test {
                 "{}",
                 style
             );
+        }
+    }
+
+    #[test]
+    fn authors_can_set_the_place_of_the_title() {
+        let third = |place: f32, length: f32| (place / length * 3.) as usize;
+        for style in ["rings", "field", "strokes", "print", "network"] {
+            for photo in ["", "photo: market"] {
+                for (place, column, row) in [
+                    ("top-left", 0, 2),
+                    ("top-right", 2, 2),
+                    ("center", 1, 1),
+                    ("bottom-right", 2, 0),
+                ] {
+                    let recipe = format!("style: {style}\ntitle: Go\nplace: {place}\n{photo}");
+                    let picture = paint(&recipe).unwrap();
+                    let letters = &picture.canvas().elements().last().unwrap().path;
+                    let bounds = Rect::extent(letters.iter().map(|event| event.to()));
+                    let middle = bounds.bottom_left + V2::new(bounds.width, bounds.height) / 2.;
+                    let found = (third(middle.x, 1200.), third(middle.y, 630.));
+                    assert_eq!(found, (column, row), "{} {} {}", style, place, photo);
+                }
+            }
         }
     }
 

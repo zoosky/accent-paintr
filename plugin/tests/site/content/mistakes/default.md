@@ -16,7 +16,7 @@ colors: pink
 ```paintr
 style: rings
 title: A
-photo: storm.jpg
+photo: "https://example.com/storm.jpg"
 ```
 
 ```paintr
@@ -37,4 +37,16 @@ style: rings
 title: A
 width: 9000
 height: 9000
+```
+
+```paintr
+style: strokes
+title: A
+photo: storm.jpg
+```
+
+```paintr
+style: rings
+title: A
+photo: ../trips/storm.jpg
 ```

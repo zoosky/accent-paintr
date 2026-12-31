@@ -9,6 +9,9 @@ const MOST_DOTS: f32 = 30_000.;
 parameters! {
     /// The parameters of [`print`].
     Print {
+        /// Where the title is
+        #[parameter(default = Place::Auto)]
+        pub place: Place,
         /// How many dots fit side by side
         #[parameter(default = 80, min = 20, max = 160)]
         pub dots: u32,
@@ -32,6 +35,7 @@ pub fn print(
             Colors::Auto => Colors::Paper,
             colors => colors,
         },
+        place: look.place,
         ..look.basics()
     };
     let palette = Palette::new(&basics, Colors::Paper);

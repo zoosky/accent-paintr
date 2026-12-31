@@ -188,7 +188,9 @@ fn linked_images_need_no_file() {
     };
     let picture = paint().unwrap();
     let svg = picture.svg(&SvgOptions::new("a")).unwrap();
-    assert!(svg.contains("height=\"630\" preserveAspectRatio=\"none\" href=\"/storm.jpg\""));
+    assert!(
+        svg.contains("height=\"630\" preserveAspectRatio=\"xMidYMid slice\" href=\"/storm.jpg\"")
+    );
     // A file for printing cannot load it.
     let mut file = Svg::new(picture.world(), None);
     let error = file.add(picture.canvas().elements()).unwrap_err();

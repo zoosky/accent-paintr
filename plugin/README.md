@@ -32,9 +32,35 @@ plugins:
   directory: "./plugins"
 ```
 
+## Photos
+
+```yaml
+style: rings
+title: What the glacier tells us
+photo: glacier.jpg
+place: top-right
+```
+
+`photo` is a file beside the article, or an address on the site that starts with `/media/` or `/content-media/`. The picture only has a link to it, so the article stays small. Accent makes the photo as large as the picture.
+
+The plugin cannot see the photo. So `place` sets where the title is, such as `top-left`, `center` or `bottom-right`, and a shade behind it makes it readable on each photo.
+
+If your site has more than one language, list the others. Then translated pages find the photos beside them:
+
+```yaml
+plugins:
+  config:
+    accent-paintr:
+      languages: ["de", "fr"]
+```
+
 ## Limits
 
-- Photos do not work yet.
+- `rings`, `blocks` and `layers` can show a photo, see above. The other styles need its pixels, which the plugin cannot read.
+- An article with photos has to be a folder, such as `storm/default.md`. For a page like `storm.md`, Accent 0.30.0-rc.9 uses different addresses in `accent build` and `accent serve`.
+- If a page has its own address, from `url` or from a pattern in `permalinks`, write the whole address of the photo. It has the folder of the page without numbers, such as `/content-media/trips/glacier/glacier.jpg`.
+- Accent 0.30.0-rc.9 makes the smaller photos. It does not turn photos from phones that are stored on their side, and transparent parts get black. After you replace a photo, run `accent build --clean`.
+- Two photos beside an article need different names. `storm.jpg` and `storm.png` give the same file in `accent build`.
 - A picture can have 2 MB, 16 million pixels, 100,000 paths and 3 seconds. A web server compresses the SVG to about a third.
 - The SVG is a part of the page, so each reader loads all of it. `print` has up to 1.8 MB, and 200 kB with `preset: bold`. The preset `fine` can be too large for `strokes` and `print`.
 - `weight: bold` makes the title bold. Italic letters and single bold words are not possible.

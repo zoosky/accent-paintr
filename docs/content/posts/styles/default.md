@@ -113,6 +113,8 @@ Each style also has its own parameters:
 - `print` has `dots`, how many dots are side by side, and `shift`, how far the second ink is from its right place
 - `network` has `points`, the number of points, and `links`, how many lines start at a point
 
+`rings`, `field`, `strokes`, `print` and `network` have `place`, where the title is: `auto`, `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom` or `bottom-right`. With `auto`, the title is on a calm part of the photo.
+
 `rings`, `field`, `strokes` and `network` also have `thickness`. Lines with a `thickness` of 2 are twice as thick. In `field`, thick lines are also further apart.
 
 Another `seed` gives another picture with the same design.

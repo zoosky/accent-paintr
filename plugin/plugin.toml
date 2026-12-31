@@ -8,3 +8,7 @@ requires_fs = false
 
 [diagram]
 languages = ["paintr"]
+
+[config]
+# The other languages of the site, such as ["de", "fr"]. Then translated pages find the photos beside them.
+languages = []

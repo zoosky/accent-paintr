@@ -278,6 +278,14 @@ struct Painting {
     paint: Box<PaintFn>,
 }
 
+/// A recipe with values that are possible.
+struct Prepared<'a> {
+    painting: &'a Painting,
+    world: World,
+    values: Vec<Value>,
+    lines: Vec<Line>,
+}
+
 /// The paintings that a recipe can name.
 #[derive(Default)]
 pub struct Paintings {
@@ -368,6 +376,37 @@ impl Paintings {
     /// changes the title, the whole picture changes. `Picture::world` tells the seed, for people who
     /// want to keep it.
     pub fn paint(&self, recipe: &str, options: &RecipeOptions) -> crate::Result<Picture> {
+        let Prepared {
+            painting,
+            world,
+            values,
+            lines,
+        } = self.prepare(recipe, options)?;
+        let is_photo = |name: &str| {
+            let mut parameters = painting.parameters.iter();
+            parameters.any(|p| p.name == name && p.kind == Kind::Photo)
+        };
+        (painting.paint)(world, &values, &options.limits, &|name| {
+            (options.photos)(name).map_err(|e| {
+                let line = lines
+                    .iter()
+                    .find(|line| line.text == name && is_photo(&line.name));
+                RecipeError {
+                    line: line.map(|line| line.number),
+                    message: format!("could not use the photo {:?}: {:#}", name, e),
+                }
+                .into()
+            })
+        })
+    }
+
+    /// Returns the size and the seed of the picture without painting it. Use it to select photos of the
+    /// right size.
+    pub fn world(&self, recipe: &str, options: &RecipeOptions) -> crate::Result<World> {
+        Ok(self.prepare(recipe, options)?.world)
+    }
+
+    fn prepare(&self, recipe: &str, options: &RecipeOptions) -> crate::Result<Prepared<'_>> {
         let lines = read(recipe)?;
         let line = |name: &str| lines.iter().find(|line| line.name == name);
         let names: Vec<_> = self.paintings.iter().map(|p| p.name.as_str()).collect();
@@ -447,21 +486,11 @@ impl Paintings {
             });
             world.seed = title.filter(|t| !t.is_empty()).map_or(0, seed_from);
         }
-        let is_photo = |name: &str| {
-            let mut parameters = painting.parameters.iter();
-            parameters.any(|p| p.name == name && p.kind == Kind::Photo)
-        };
-        (painting.paint)(world, &values, &options.limits, &|name| {
-            (options.photos)(name).map_err(|e| {
-                let line = lines
-                    .iter()
-                    .find(|line| line.text == name && is_photo(&line.name));
-                RecipeError {
-                    line: line.map(|line| line.number),
-                    message: format!("could not use the photo {:?}: {:#}", name, e),
-                }
-                .into()
-            })
+        Ok(Prepared {
+            painting,
+            world,
+            values,
+            lines,
         })
     }
 }

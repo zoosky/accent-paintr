@@ -11,8 +11,13 @@ site:
   name: "Test"
   url: "https://127.0.0.1:4497"
   timezone: UTC
+  language: en
+  languages: [en, de]
 plugins:
   enabled: true
   directory: "./plugins"
+  config:
+    accent-paintr:
+      languages: ["de"]
 diagrams:
   render_mode: server

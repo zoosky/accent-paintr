@@ -3,8 +3,10 @@
 #[allow(warnings)]
 #[rustfmt::skip]
 mod bindings;
+mod photo;
 
 use accent_paintr_core::{prelude::*, recipe::RecipeError};
+use bindings::accent::plugin::config;
 use bindings::exports::accent::plugin::diagram_v2::{
     Diagnostic, DiagnosticCode, Guest, RenderInput, RenderOutput,
 };
@@ -54,17 +56,25 @@ fn paint(input: &RenderInput) -> std::result::Result<RenderOutput, Diagnostic> {
             let font = include_bytes!("../../examples/docs_text/InstrumentSans.ttf");
             styles::all(&Font::from_bytes(&font[..]).expect("the font is a part of the plugin"))
         });
+        let world = paintings.world(&input.source, &options)?;
+        let width = width_on_page(sides, &world);
+        let size = photo::size(width, width * world.height / world.width);
+        let languages = config::get("languages").unwrap_or_default();
+        let photos = |name: &str| photo::linked(input.page_path.as_deref(), &languages, name, size);
+        let options = RecipeOptions {
+            photos: &photos,
+            ..options
+        };
         paintings.paint(&input.source, &options)
     });
-    let picture = picture.map_err(|error| diagnostic(&error))?;
+    let picture = picture.map_err(|error| match error.to_string().contains("only a link") {
+        true => diagnostic(&anyhow::anyhow!(
+            "this style cannot show a photo in Accent, but rings, blocks and layers can"
+        )),
+        false => diagnostic(&error),
+    })?;
     let world = picture.world();
-    // The largest picture that fits, with the proportions of the recipe.
-    let [width, height] = sides.map(|side| side.map(|side| side as f32));
-    let from_height = height.map(|height| height * world.width / world.height);
-    let width = match (width, from_height) {
-        (Some(width), Some(other)) => width.min(other),
-        (width, other) => width.or(other).unwrap_or(world.width),
-    };
+    let width = width_on_page(sides, world);
     let svg = picture.svg(&SvgOptions {
         width: Some(width),
         limit: LARGEST,
@@ -87,6 +97,16 @@ fn paint(input: &RenderInput) -> std::result::Result<RenderOutput, Diagnostic> {
         warnings: vec![],
         properties: vec![],
     })
+}
+
+/// Returns the width of the largest picture that fits, with the proportions of the recipe.
+fn width_on_page(sides: [Option<u32>; 2], world: &World) -> f32 {
+    let [width, height] = sides.map(|side| side.map(|side| side as f32));
+    let from_height = height.map(|height| height * world.width / world.height);
+    match (width, from_height) {
+        (Some(width), Some(other)) => width.min(other),
+        (width, other) => width.or(other).unwrap_or(world.width),
+    }
 }
 
 /// Says what is wrong, and in which line of the code block.

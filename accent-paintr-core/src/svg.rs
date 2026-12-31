@@ -447,14 +447,21 @@ impl Svg {
                     }
                 };
                 self.image_bytes += address.len();
+                // Nobody knows if a file that is only a link really has this size, so cut it instead of
+                // pressing it.
+                let fit = match source.is_only_link() {
+                    true => "xMidYMid slice",
+                    false => "none",
+                };
                 let _ = writeln!(
                     self.paths,
                     "<defs><image id=\"{}image-{}\" width=\"{}\" height=\"{}\" \
-                     preserveAspectRatio=\"none\" href=\"{}\"/></defs>",
+                     preserveAspectRatio=\"{}\" href=\"{}\"/></defs>",
                     self.prefix,
                     self.images.len() + 1,
                     width,
                     height,
+                    fit,
                     address
                 );
                 self.images.push((source, size));

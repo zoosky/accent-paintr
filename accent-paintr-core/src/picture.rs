@@ -167,6 +167,11 @@ impl Image {
         }
     }
 
+    /// Whether there is no file. An original can also be without pixels, but it has its JPEG file.
+    pub(crate) fn is_only_link(&self) -> bool {
+        self.content.pixels.is_empty() && self.content.jpeg.is_none()
+    }
+
     /// Returns the image without its look, and the look. That image can be without pixels.
     pub(crate) fn original(&self) -> (Self, Option<Look>) {
         match &self.content.original {

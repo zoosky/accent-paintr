@@ -9,6 +9,9 @@ const FOR_PHOTOS: usize = 4;
 parameters! {
     /// The parameters of [`network`].
     Network {
+        /// Where the title is
+        #[parameter(default = Place::Auto)]
+        pub place: Place,
         /// How many points there are, or a quarter of them with a photo
         #[parameter(default = 500, min = 100, max = 2000)]
         pub points: u32,
@@ -29,7 +32,10 @@ pub fn network(
     rng: &mut ChaCha20Rng,
 ) -> Result<impl FnMut(Context, &mut Canvas) + use<>> {
     check_proportions(&world)?;
-    let basics = look.basics();
+    let basics = Basics {
+        place: look.place,
+        ..look.basics()
+    };
     let mut palette = Palette::new(&basics, Colors::Night);
     let photo = basics.photo(&world, &palette);
     if let Some(photo) = &photo {
