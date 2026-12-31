@@ -2,7 +2,7 @@
 title: "Paint from a code block in Accent"
 uid: 01a2c308-b52d-7776-84c9-476b53e5d2f7
 alias: f030
-state: "in_progress"
+state: "done"
 priority: "high"
 complexity: "medium"
 epic: "e008"
