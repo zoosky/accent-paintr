@@ -8,6 +8,7 @@ New:
 
 - `Picture::paint` paints a frame without the desktop tool, and `Picture::svg` returns it for a web page: with its own ids, a size limit, a title and a description for screen readers, and photos as links
 - `Picture::image_file` returns it as a JPEG or PNG file, painted without a graphics card
+- `plugin/` is a plugin for Accent CMS. It turns a recipe in a `paintr` code block into a picture. There is no release of it yet, see its README
 - Recipes: a few lines of text name a painting, its seed, its size and its parameters. `Paintings` reads them, with limits for the size, the paths and the time. **C** in the preview copies the current values as a recipe
 - `Font::title` puts a text into a space: it breaks the lines, and finds the largest letters that fit. `bounds` and `outline` tell the painting where the title is
 - `Image::with_look` changes the colors of a photo: `Look::duotone`, `tint`, `gray` and `shade`, each with a strength. `Image::colors` returns its main colors

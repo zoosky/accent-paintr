@@ -1,0 +1,36 @@
+# The plugin for Accent CMS. `cargo component build --release` makes a WebAssembly component for the
+# world `diagram-plugin-v2`.
+#
+# The empty workspace keeps it apart from the desktop tool, because it has its own target and profile.
+[workspace]
+
+[package]
+name = "accent-paintr-plugin"
+version = "0.1.0"
+edition = "2024"
+# The font Instrument Sans in it has the SIL Open Font License, see examples/docs_text/OFL.txt.
+license = "MIT AND OFL-1.1"
+description = "Paints illustrations for articles from a few lines of text"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+accent-paintr-core = { path = "../accent-paintr-core", default-features = false }
+anyhow = "1"
+wit-bindgen-rt = { version = "0.44.0", features = ["bitflags"] }
+
+[package.metadata.component]
+package = "accent:plugin"
+
+[package.metadata.component.target]
+path = "wit"
+world = "diagram-plugin-v2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

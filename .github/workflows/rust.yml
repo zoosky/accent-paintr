@@ -45,3 +45,48 @@ jobs:
       run: cargo test -p accent-paintr-core --target wasm32-wasip1
       env:
         CARGO_TARGET_WASM32_WASIP1_RUNNER: node --no-warnings ${{ github.workspace }}/accent-paintr-core/tests/wasi.mjs
+
+  # Builds the plugin for Accent CMS, and uses it with the real Accent.
+  plugin:
+
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    env:
+      ACCENT_VERSION: v0.30.0-rc.9
+      CARGO_COMPONENT_VERSION: 0.21.1
+      WASM_TOOLS_VERSION: 1.252.0
+      WASM_TOOLS_SHA256: 097b1181d5b2bc3f2ebc44b4e72edf18308902023f1f1483a1a7dc1268ea988d
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install accent
+      run: |
+        curl -fsSL "https://raw.githubusercontent.com/AccentCMS/accent/$ACCENT_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
+        sh "$RUNNER_TEMP/install.sh" --require-verify
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+    - name: Install wasm-tools
+      run: |
+        name="wasm-tools-$WASM_TOOLS_VERSION-x86_64-linux"
+        curl -fsSL "https://github.com/bytecodealliance/wasm-tools/releases/download/v$WASM_TOOLS_VERSION/$name.tar.gz" -o "$RUNNER_TEMP/wasm-tools.tar.gz"
+        echo "$WASM_TOOLS_SHA256  $RUNNER_TEMP/wasm-tools.tar.gz" | sha256sum --check
+        tar -xzf "$RUNNER_TEMP/wasm-tools.tar.gz" -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+    # This version has no finished program to download, and it takes minutes to build.
+    - name: Find cargo-component from an earlier run
+      id: cargo-component
+      uses: actions/cache@v6
+      with:
+        path: ~/.cargo/bin/cargo-component
+        key: cargo-component-${{ runner.os }}-${{ env.CARGO_COMPONENT_VERSION }}
+    - name: Build cargo-component
+      if: steps.cargo-component.outputs.cache-hit != 'true'
+      run: cargo install cargo-component --locked --version "$CARGO_COMPONENT_VERSION"
+    - name: Test the plugin with Accent
+      run: plugin/tests/run.sh
+    # These need the bindings from the build.
+    - name: Run Rustfmt and Clippy
+      run: cargo fmt --check && cargo clippy --target wasm32-wasip1 -- -D warnings
+      working-directory: plugin

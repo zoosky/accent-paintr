@@ -1,0 +1,18 @@
+# A small site for tests/run.sh, which copies the plugin into `plugins/`.
+server:
+  address: "127.0.0.1"
+  port: 4497
+content:
+  directory: "./content"
+theme:
+  name: "papermood"
+  directory: "../../../docs/themes"
+site:
+  name: "Test"
+  url: "https://127.0.0.1:4497"
+  timezone: UTC
+plugins:
+  enabled: true
+  directory: "./plugins"
+diagrams:
+  render_mode: server

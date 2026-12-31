@@ -1043,6 +1043,8 @@ impl Flow {
     fn lines(&self, world: &World, distance: f32, rng: &mut ChaCha20Rng) -> Vec<Vec<P2>> {
         let step = distance * 0.5;
         let mut taken = Taken::new(world, distance);
+        // Another line from there would be a small loop too, and each takes long to follow.
+        let mut loops = Taken::new(world, distance);
         let count = |side: f32| (side / distance).ceil() as usize;
         let mut starts: Vec<P2> = (0..count(world.width) * count(world.height))
             .map(|i| {
@@ -1055,7 +1057,10 @@ impl Flow {
         starts.shuffle(rng);
         let mut lines = vec![];
         for start in starts {
-            if self.distance(start) <= self.pad || taken.is_near(start, distance) {
+            if self.distance(start) <= self.pad
+                || taken.is_near(start, distance)
+                || loops.is_near(start, distance * 0.5)
+            {
                 continue;
             }
             let [forward, back] = [1., -1.].map(|side| {
@@ -1095,7 +1100,11 @@ impl Flow {
             // Short lines and small loops look like dirt.
             let extent = Rect::extent(line.iter().copied());
             let is_loop = step * line.len() as f32 > 2.2 * extent.width.max(extent.height);
-            if line.len() < 12 || is_loop && extent.width < self.reach {
+            if is_loop && extent.width < self.reach {
+                line.iter().for_each(|point| loops.add(*point));
+                continue;
+            }
+            if line.len() < 12 {
                 continue;
             }
             line.iter().for_each(|point| taken.add(*point));

@@ -1,0 +1,10 @@
+[plugin]
+name = "accent-paintr"
+version = "0.1.0"
+# The first version with `diagram-v2`, in Accent 0.30.0-rc.9.
+api_version = "0.3.0"
+description = "Paints illustrations for articles from a few lines of text"
+requires_fs = false
+
+[diagram]
+languages = ["paintr"]

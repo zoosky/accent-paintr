@@ -1,0 +1,112 @@
+//! A plugin for Accent CMS that turns a recipe in a `paintr` code block into a picture.
+
+#[allow(warnings)]
+#[rustfmt::skip]
+mod bindings;
+
+use accent_paintr_core::{prelude::*, recipe::RecipeError};
+use bindings::exports::accent::plugin::diagram_v2::{
+    Diagnostic, DiagnosticCode, Guest, RenderInput, RenderOutput,
+};
+use std::{
+    cell::OnceCell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+/// A site can show articles of other people, so no picture can take longer. Accent itself stops a
+/// plugin after 5 s, without a message for the author.
+const LONGEST: Duration = Duration::from_secs(3);
+
+/// The most bytes of a picture. All styles fit with their usual values. Web servers compress it to
+/// about a third.
+const LARGEST: usize = 2_000_000;
+
+thread_local! {
+    static PAINTINGS: OnceCell<Paintings> = const { OnceCell::new() };
+}
+
+struct Component;
+
+impl Guest for Component {
+    fn render(input: RenderInput) -> std::result::Result<RenderOutput, Diagnostic> {
+        paint(&input)
+    }
+}
+
+fn paint(input: &RenderInput) -> std::result::Result<RenderOutput, Diagnostic> {
+    let sides = [input.options.width, input.options.height];
+    if sides.contains(&Some(0)) {
+        return Err(diagnostic(&anyhow::anyhow!(
+            "the width and the height must be above 0"
+        )));
+    }
+    let start = Instant::now();
+    let options = RecipeOptions {
+        limits: Limits {
+            stop: Some(Rc::new(move || start.elapsed() > LONGEST)),
+            ..Limits::default()
+        },
+        ..RecipeOptions::default()
+    };
+    let picture = PAINTINGS.with(|paintings| {
+        let paintings = paintings.get_or_init(|| {
+            let font = include_bytes!("../../examples/docs_text/InstrumentSans.ttf");
+            styles::all(&Font::from_bytes(&font[..]).expect("the font is a part of the plugin"))
+        });
+        paintings.paint(&input.source, &options)
+    });
+    let picture = picture.map_err(|error| diagnostic(&error))?;
+    let world = picture.world();
+    // The largest picture that fits, with the proportions of the recipe.
+    let [width, height] = sides.map(|side| side.map(|side| side as f32));
+    let from_height = height.map(|height| height * world.width / world.height);
+    let width = match (width, from_height) {
+        (Some(width), Some(other)) => width.min(other),
+        (width, other) => width.or(other).unwrap_or(world.width),
+    };
+    let svg = picture.svg(&SvgOptions {
+        width: Some(width),
+        limit: LARGEST,
+        ..SvgOptions::new(&input.diagram_id)
+    });
+    // Accent only shows a suggestion if the mistake is in a line.
+    let svg = svg.map_err(|error| {
+        diagnostic(&error.context("the picture is too large, try `preset: bold`"))
+    })?;
+    // Themes do not make pictures smaller that are wider than the text.
+    let svg = svg.replacen("<svg ", "<svg style=\"max-width:100%;height:auto\" ", 1);
+    Ok(RenderOutput {
+        svg,
+        diagram_type: Some("illustration".to_string()),
+        width,
+        height: width * world.height / world.width,
+        links: vec![],
+        title: picture.description().map(str::to_string),
+        description: None,
+        warnings: vec![],
+        properties: vec![],
+    })
+}
+
+/// Says what is wrong, and in which line of the code block.
+fn diagnostic(error: &anyhow::Error) -> Diagnostic {
+    let recipe = error.downcast_ref::<RecipeError>();
+    Diagnostic {
+        code: match recipe {
+            Some(_) => DiagnosticCode::Semantic,
+            None => DiagnosticCode::Limit,
+        },
+        message: match recipe {
+            Some(error) => error.message.clone(),
+            None => format!("{error:#}"),
+        },
+        line: recipe.and_then(|error| error.line).map(|line| line as u32),
+        col: None,
+        length: None,
+        expected: None,
+        suggestion: None,
+    }
+}
+
+bindings::export!(Component with_types_in bindings);

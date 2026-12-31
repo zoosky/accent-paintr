@@ -1,0 +1,18 @@
+// The world this plugin implements.
+//
+// Part of the `accent:plugin` package declared in `types.wit`. A world's
+// imports ARE its capability grant: this plugin imports the three
+// always-granted host capabilities (`config`, `logging`, `environment`) and
+// exports the diagram renderer of revision 2. It imports neither
+// `outbound-http` nor a filesystem, so the host grants it neither.
+//
+// `diagram.wit` holds two interfaces. This world exports `diagram-v2`, which
+// needs plugin API 0.3.0. To load the plugin in an Accent of plugin API 0.2.0
+// too, add `export diagram;` here, implement its `render-diagram`, and set
+// `api_version = "0.2.0"` in `plugin.toml`.
+world diagram-plugin-v2 {
+    import config;
+    import logging;
+    import environment;
+    export diagram-v2;
+}
