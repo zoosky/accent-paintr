@@ -43,7 +43,8 @@ count "$pictures" 'viewBox="0 0 1200 630"' 10
 count "$pictures" 'width="600" height="315"' 1
 count "$pictures" 'width="200" height="105"' 1
 # Texts of the author are not markup.
-count "$pictures" 'Ágnes &amp; &lt;b&gt;Jo&lt;/b&gt;”, with' 8
+count output/markup/index.html '“Signs such as &lt;b&gt; &amp; ' 1
+count output/markup/index.html '<script>alert(1)' 0
 twice=$(grep -oE ' id="[^"]+"' "$pictures" | sort | uniq -d)
 [ -z "$twice" ] || fail "ids that are not unique: $twice"
 
@@ -62,11 +63,16 @@ done
 
 # Without the pictures of the last build, or else the plugin has nothing to paint.
 rm -rf .accent .diagram-cache served.html
-accent serve > serve.log 2>&1 &
+# Another server at this address would answer in place of the one with this plugin.
+port=4498
+if curl -sk "https://127.0.0.1:$port/" > /dev/null; then
+    fail "something else uses port $port, stop it first"
+fi
+accent serve --port "$port" > serve.log 2>&1 &
 server=$!
 trap 'kill $server 2> /dev/null && wait $server || true' EXIT
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-    curl -fsSk https://127.0.0.1:4497/pictures/ -o served.html 2> /dev/null && break
+    curl -fsSk "https://127.0.0.1:$port/pictures/" -o served.html 2> /dev/null && break
     kill -0 $server 2> /dev/null || fail "accent serve: $(cat serve.log)"
     sleep 0.5
 done

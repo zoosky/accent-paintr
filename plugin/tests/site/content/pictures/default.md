@@ -2,52 +2,54 @@
 title: Pictures
 ---
 
+All styles with their usual values.
+
 ```paintr
 style: rings
 title: The quiet hours before a storm
-note: Ágnes & <b>Jo</b>
+note: By Ágnes Jäger
 ```
 
 ```paintr
 style: field
 title: The quiet hours before a storm
-note: Ágnes & <b>Jo</b>
+note: By Ágnes Jäger
 ```
 
 ```paintr
 style: strokes
 title: The quiet hours before a storm
-note: Ágnes & <b>Jo</b>
+note: By Ágnes Jäger
 ```
 
 ```paintr
 style: blocks
 title: The quiet hours before a storm
-note: Ágnes & <b>Jo</b>
+note: By Ágnes Jäger
 ```
 
 ```paintr
 style: layers
 title: The quiet hours before a storm
-note: Ágnes & <b>Jo</b>
+note: By Ágnes Jäger
 ```
 
 ```paintr
 style: print
 title: The quiet hours before a storm
-note: Ágnes & <b>Jo</b>
+note: By Ágnes Jäger
 ```
 
 ```paintr
 style: network
 title: The quiet hours before a storm
-note: Ágnes & <b>Jo</b>
+note: By Ágnes Jäger
 ```
 
 ```paintr
 style: layers
 title: The quiet hours before a storm
-note: Ágnes & <b>Jo</b>
+note: By Ágnes Jäger
 seed: 7
 ```
 
