@@ -2,7 +2,7 @@
 title: "Title and art over an uploaded photo"
 uid: 01a2c308-b540-75de-a0eb-844b4969f17e
 alias: f031
-state: "in_progress"
+state: "done"
 priority: "high"
 complexity: "medium"
 epic: "e008"
@@ -77,7 +77,7 @@ The plugin cannot know if the photo exists. A missing one is a warning of `accen
 
 These limits are in Accent 0.30.0-rc.9, and not in the plugin:
 
-- After a photo is replaced, only `accent build --clean` makes it new. This is the same for a usual image with a size in its address. B785 and B786 in the repository of Accent repair this for the next version. We did not test that version.
+- After a photo is replaced, only `accent build --clean` makes it new. This is the same for a usual image with a size in its address. B785 and B786 in the repository of Accent repair this for the next version. Thus one point of the acceptance stays open until then. We did not test that version.
 - For a page that is a file, such as `storm.md`, the two commands use different addresses for the photos beside it. Thus an article with photos has to be a folder.
 - Accent does not publish photos from a folder below the page.
 - Accent does not turn a photo that a phone stored on its side. B777 in the repository of Accent repairs this for the next version.
