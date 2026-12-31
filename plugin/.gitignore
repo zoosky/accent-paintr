@@ -3,4 +3,6 @@
 /tests/site/*
 !/tests/site/config.yaml
 !/tests/site/content
+!/tests/site/shared
 /tests/site/content/**/*.jpg
+/tests/site/shared/*.jpg

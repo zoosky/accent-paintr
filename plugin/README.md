@@ -50,7 +50,6 @@ This is the same for a translated article, for a page that is one file such as `
 ## Limits
 
 - `rings`, `blocks` and `layers` can show a photo, see above. The other styles need its pixels, which the plugin cannot read.
-- Accent 0.30.0-rc.9 does not tell the plugin where the files beside an article are. With that version, write the address of the photo, such as `/content-media/trips/glacier.jpg`.
 - `photo` cannot name a file in a folder below the article.
 - A picture can have 2 MB, 16 million pixels, 100,000 paths and 3 seconds. A web server compresses the SVG to about a third.
 - The SVG is a part of the page, so each reader loads all of it. `print` has up to 1.8 MB, and 200 kB with `preset: bold`. The preset `fine` can be too large for `strokes` and `print`.
@@ -58,6 +57,16 @@ This is the same for a translated article, for a page that is one file such as `
 - The font is Instrument Sans, for Latin letters. It has the [SIL Open Font License](../examples/docs_text/OFL.txt).
 
 The plugin has no access to files or the network.
+
+### Photos with Accent 0.30.0-rc.9
+
+A later version of Accent does not have these limits:
+
+- The plugin does not know where the files beside an article are, so write the address of the photo. It has the folders without their numbers: `/content-media/trips/glacier.jpg` for a photo in `01.trips`.
+- An article with photos has to be a folder, such as `storm/default.md`. For a page like `storm.md`, `accent build` and `accent serve` use different addresses.
+- Photos from phones that are stored on their side stay so, and transparent parts get black.
+- After you replace a photo, run `accent build --clean`.
+- Two photos beside an article need different names. `storm.jpg` and `storm.png` give the same file in `accent build`.
 
 ## Test
 

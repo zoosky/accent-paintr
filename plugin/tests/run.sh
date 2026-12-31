@@ -37,6 +37,7 @@ cp "$photos/fog.jpg" tests/site/media/shared.jpg
 # A page that is a file, and a page that sets its own address.
 cp "$photos/glacier.jpg" tests/site/content/01.trips/
 cp "$photos/glacier.jpg" tests/site/content/moved/
+cp "$photos/glacier.jpg" tests/site/shared/
 cd tests/site
 
 build() {
@@ -60,7 +61,9 @@ count output/de/trips/glacier/index.html '="/content-media/trips/glacier/glacier
 # The files beside a page are at the address of their folder, not at that of the page.
 count output/trips/walk/index.html '="/content-media/trips/glacier-1200w-630h-cover.jpg"' 1
 count output/other/place/index.html '="/content-media/moved/glacier-1200w-630h-cover.jpg"' 1
-[ "$(find output -name '*-1200w-630h-cover.jpg' | wc -l)" -eq 6 ] || fail "photos are missing"
+# A mount with a space in its address. `accent serve` does not answer this page.
+count "output/My docs/index.html" '="/content-media/My%20docs/glacier-1200w-630h-cover.jpg"' 1
+[ "$(find output -name '*-1200w-630h-cover.jpg' | wc -l)" -eq 7 ] || fail "photos are missing"
 # For a site in a subfolder.
 accent build --clean --base-path /sub --output output-2 > output-2.log 2>&1 || fail "accent build: $(cat output-2.log)"
 count output-2/trips/glacier/index.html '="/sub/content-media/trips/glacier/glacier-1200w-630h-cover.jpg"' 1

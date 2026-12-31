@@ -4,6 +4,9 @@ server:
   port: 4497
 content:
   directory: "./content"
+  mounts:
+    - source: "./shared"
+      mount: "/My docs"
 theme:
   name: "papermood"
   directory: "../../../docs/themes"
