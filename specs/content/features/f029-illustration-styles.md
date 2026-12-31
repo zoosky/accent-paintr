@@ -2,7 +2,7 @@
 title: "Illustration styles"
 uid: 01a2c308-b519-74e2-89c0-194af3a6efa3
 alias: f029
-state: "in_progress"
+state: "done"
 priority: "high"
 complexity: "high"
 epic: "e007"
@@ -15,7 +15,7 @@ acceptance:
   - text: "Each style works at 1200 by 630, 1600 by 900 and as a square"
     done: true
   - text: "A test sheet shows each style with 5 titles and 5 photos, and the owner has approved it"
-    done: false
+    done: true
   - text: "Each style has at most 9 parameters"
     done: true
   - text: "Each picture has a description for screen readers"
@@ -61,7 +61,7 @@ The styles are in the module `styles` of the core, because a plugin needs them t
 
 All styles have six parameters in common, and two or three of their own. The owner asked for `thickness`, so the limit is now 9 parameters. So a recipe continues to work with another style.
 
-The example `styles_sheet` paints the test sheet: each style with 5 titles, 5 photos and no photo, in three sizes, and with all sets of colors. The owner has not approved it yet.
+The example `styles_sheet` paints the test sheet: each style with 5 titles, 5 photos and no photo, in three sizes, and with all sets of colors. The owner approved it on 2026-12-31.
 
 A test with 57 photos and 26 main colors painted 872 pictures from recipes. The lowest measured contrast between the letters and the pixels behind them was 4.9. A second test with presets, thick lines and tall pictures painted 552 more. None was below 5.0.
 
