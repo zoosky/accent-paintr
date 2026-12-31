@@ -14,14 +14,15 @@ The guide shows [each style with its recipe](https://zoosky.github.io/accent-pai
 
 ## Install
 
-The plugin needs Accent 0.30.0-rc.9 or later. There is no release of the plugin yet, so build it with [cargo-component](https://github.com/bytecodealliance/cargo-component), and install the file that it makes:
+The plugin needs Accent 0.30.0-rc.9 or later. Download the plugin from its [release](https://github.com/zoosky/accent-paintr/releases/tag/plugin-v0.1.0), and install it in the folder of the site:
 
 ```bash
-plugin/pack.sh
-cd ../my-site
-accent plugin install accent-paintr --allow-unverified \
-    --from ../accent-paintr/plugin/target/release-files/accent-paintr-0.1.0.tar.gz
+cd my-site
+curl -LO https://github.com/zoosky/accent-paintr/releases/download/plugin-v0.1.0/accent-paintr-0.1.0.tar.gz
+accent plugin install accent-paintr --allow-unverified --from accent-paintr-0.1.0.tar.gz
 ```
+
+To build it yourself, run `plugin/pack.sh`. It needs [cargo-component](https://github.com/bytecodealliance/cargo-component), and writes the same kind of file to `plugin/target/release-files/`.
 
 Then turn plugins on in the `config.yaml` of the site:
 
