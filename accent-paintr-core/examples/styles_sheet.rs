@@ -19,7 +19,9 @@ const TITLES: [&str; 5] = [
 const PHOTOS: [&str; 6] = ["", "windsurfer", "vegetables", "fog", "night", "glacier"];
 const SETS: [&str; 4] = ["paper", "night", "color", "soft"];
 const SIZES: [(u32, u32); 3] = [(1200, 630), (1600, 900), (1000, 1000)];
-const STYLES: [&str; 4] = ["rings", "field", "strokes", "blocks"];
+const STYLES: [&str; 7] = [
+    "rings", "field", "strokes", "blocks", "layers", "print", "network",
+];
 
 fn main() -> Result<()> {
     let folder = std::env::args().nth(1);

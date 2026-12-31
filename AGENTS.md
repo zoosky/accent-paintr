@@ -51,7 +51,7 @@ accent-paintr-core/     what a picture is; no window, no graphics card, no comma
   src/text.rs           Font, Text, Letter — text from font files as paths
   src/place.rs          PlacedTitle, Shade — a readable place for a title on a photo
   src/strokes.rs        Strokes — a photo painted again with brush strokes, dots or lines
-  src/styles.rs         rings, field, strokes, blocks — finished designs for recipes; look at the sheet of
+  src/styles.rs         rings, field, strokes, blocks, and in styles/ layers, print, network — finished designs for recipes; look at the sheet of
                         the example styles_sheet after a change
   src/title.rs          Title, TitleStyle — a text in several lines that fits a space
   src/parameters.rs     Parameters, Choice, Photo — names, kinds and limits of parameters

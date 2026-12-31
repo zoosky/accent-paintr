@@ -497,7 +497,9 @@ fn titles_of_styles_have_contrast() {
         photos: &photos,
         ..RecipeOptions::default()
     };
-    for style in ["rings", "field", "strokes", "blocks"] {
+    for style in [
+        "rings", "field", "strokes", "blocks", "layers", "print", "network",
+    ] {
         for lines in [
             "colors: color\ncolor: \"#808080\"",
             "photo: night",

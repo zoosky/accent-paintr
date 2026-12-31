@@ -234,6 +234,21 @@ const PAINTINGS: &[Painting] = &[
         points: &[((52, 560), DARK), ((75, 550), [244, 239, 230])],
     },
     Painting {
+        example: "style_print",
+        directory: ".",
+        points: &[((52, 560), DARK), ((75, 550), [244, 239, 230])],
+    },
+    Painting {
+        example: "style_layers",
+        directory: ".",
+        points: &[((20, 610), [17, 24, 39])],
+    },
+    Painting {
+        example: "style_network",
+        directory: ".",
+        points: &[((52, 560), LIGHT), ((75, 550), [17, 24, 39])],
+    },
+    Painting {
         example: "style_strokes",
         directory: ".",
         points: &[((52, 560), LIGHT)],
@@ -470,7 +485,9 @@ fn check_recipe(output: &Path) -> Result<(), String> {
 fn check_styles(output: &Path) -> Result<(), String> {
     let output = run_core("docs_styles", output)?;
     let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/content/posts/styles");
-    for style in ["rings", "field", "strokes", "blocks", "series"] {
+    for style in [
+        "rings", "field", "strokes", "blocks", "layers", "print", "network", "series",
+    ] {
         let name = format!("{}.jpg", style);
         let [published, painted] = [&page, &output].map(|folder| image::open(folder.join(&name)));
         let published = published.map_err(|e| e.to_string())?;

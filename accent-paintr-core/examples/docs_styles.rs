@@ -36,6 +36,23 @@ title: Why every harbor counts its boats
 photo: windsurfer.jpg
 "##;
 
+const LAYERS: &str = r##"
+style: layers
+title: First light over the hills
+note: A walk in five parts
+"##;
+
+const PRINT: &str = r##"
+style: print
+title: What the glacier tells us
+photo: glacier.jpg
+"##;
+
+const NETWORK: &str = r##"
+style: network
+title: How small towns share their power
+"##;
+
 const SERIES: &str = r##"
 style: field
 preset: bold
@@ -59,7 +76,9 @@ fn fonts() -> Result<styles::Fonts> {
 
 fn picture(fonts: impl Into<styles::Fonts>, recipe: &str) -> Result<Picture> {
     let load = |name: &str| match name {
-        "vegetables.jpg" | "windsurfer.jpg" => Image::load(format!("{FILES}/photos/{name}")),
+        "vegetables.jpg" | "windsurfer.jpg" | "glacier.jpg" => {
+            Image::load(format!("{FILES}/photos/{name}"))
+        }
         _ => anyhow::bail!("there is no photo with this name"),
     };
     let options = RecipeOptions {
@@ -77,6 +96,9 @@ fn main() -> Result<()> {
         ("field", &font, FIELD),
         ("strokes", &font, STROKES),
         ("blocks", &font, BLOCKS),
+        ("layers", &font, LAYERS),
+        ("print", &font, PRINT),
+        ("network", &font, NETWORK),
         ("series", &fonts()?, SERIES),
     ] {
         let picture = picture(fonts.clone(), recipe)?;

@@ -22,7 +22,7 @@ note: By Ágnes Jäger
 
 ![Fine red, blue and white arcs on dark blue. They go around a point next to the title "The quiet hours before a storm".](rings.jpg)
 
-## The Four Styles
+## The Seven Styles
 
 `rings` paints fine arcs around a point next to the title. With a photo, the arcs are on top of it, in a color of the photo.
 
@@ -56,6 +56,35 @@ photo: windsurfer.jpg
 
 ![Circles, triangles and squares beside the title "Why every harbor counts its boats". Many of them show parts of a photo with a windsurfer, in dark red and white.](blocks.jpg)
 
+`layers` paints hills of cut paper, one behind the other. The title is on the first hill. With a photo, the photo is the sky:
+
+```yaml
+style: layers
+title: First light over the hills
+note: A walk in five parts
+```
+
+![Orange and brown hills of paper with soft shadows, below a large sun. The title "First light over the hills" is on the dark hill at the front.](layers.jpg)
+
+`print` paints dots with two inks, like an old print. Without a photo, the dots show a ball and waves:
+
+```yaml
+style: print
+title: What the glacier tells us
+photo: glacier.jpg
+```
+
+![A glacier between mountains, printed with red and dark red dots. The title "What the glacier tells us" has free paper around it.](print.jpg)
+
+`network` paints points that are joined by thin lines. With a photo, more points are at its edges:
+
+```yaml
+style: network
+title: How small towns share their power
+```
+
+![Red and blue points on dark blue, joined by thin lines. They leave space for the title "How small towns share their power".](network.jpg)
+
 Photos: © 2026 Zoo Sky. All rights reserved.
 
 ## Parameters
@@ -69,7 +98,7 @@ Each style has these parameters. You can change the style of a recipe, and these
 - `color` is the main color, for example the color of your website
 - `colors` is the set of colors: `auto`, `paper`, `night`, `color` or `soft`
 
-With `auto`, each style uses the set that is best for it, and a photo keeps its colors. The other sets show the photo in two colors. Thus all pictures of a website can have the same look.
+With `auto`, each style uses the set that is best for it, and a photo keeps its colors. Only `blocks` and `print` always show a photo in two colors. The other sets show the photo in two colors. Thus all pictures of a website can have the same look.
 
 Each style also has its own parameters:
 
@@ -77,8 +106,11 @@ Each style also has its own parameters:
 - `field` has `lines`, how many lines are side by side, and `bend`, how much they bend
 - `strokes` has `mark`, which is `strokes`, `dots` or `lines`, and `detail`, how much of the photo you can see
 - `blocks` has `shapes`, which is `round`, `angular` or `mixed`, and `rows`, how many shapes are side by side
+- `layers` has `layers`, the number of hills, and `rough`, how rough the hills are
+- `print` has `dots`, how many dots are side by side, and `shift`, how far the second ink is from its right place
+- `network` has `points`, the number of points, and `links`, how many lines start at a point
 
-`rings`, `field` and `strokes` also have `thickness`. Lines with a `thickness` of 2 are twice as thick. In `field`, thick lines are also further apart.
+`rings`, `field`, `strokes` and `network` also have `thickness`. Lines with a `thickness` of 2 are twice as thick. In `field`, thick lines are also further apart.
 
 Another `seed` gives another picture with the same design.
 
@@ -116,7 +148,7 @@ The longer side of a picture can be at most 10 times the shorter side.
 
 ## In Your Program
 
-`styles::all` returns the four styles for recipes. It uses your font for the titles, because the crate does not contain one:
+`styles::all` returns all styles for recipes. It uses your font for the titles, because the crate does not contain one:
 
 ```rust
 let options = RecipeOptions {
@@ -148,7 +180,7 @@ Files for websites often contain only the letters of some languages. If a letter
 
 `picture.description()` returns a text for people who cannot see the picture. Use it as the `alt` text of a JPEG file. In an SVG file for a web page, screen readers find it without more work. The program does not know what a photo shows, so write a `description` for pictures with a photo.
 
-`field` and `strokes` need the pixels of a photo. If the photo is only a link, they give an error. Pictures with many lines or strokes are large as SVG files, so save them as JPEG files.
+`field`, `strokes`, `print` and `network` need the pixels of a photo. If the photo is only a link, they give an error. Pictures with many lines, strokes or dots are large as SVG files, so save them as JPEG files.
 
 ## In the Desktop Tool
 
@@ -162,7 +194,7 @@ run_fn_with(options, look, |_gpu, world, look, rng| {
 })
 ```
 
-To try the four styles, clone the repository and run one of the examples `style_rings`, `style_field`, `style_strokes` and `style_blocks`:
+To try the styles, clone the repository. Each style has an example whose name starts with `style_`:
 
 ```bash
 cargo run --release --example style_blocks -- --width 1200 --height 630 --title "Market day"

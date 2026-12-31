@@ -146,6 +146,16 @@ parameters! {
     }
 }
 
+mod layers;
+mod network;
+mod print;
+
+pub use self::{
+    layers::{Layers, layers},
+    network::{Network, network},
+    print::{Print, print},
+};
+
 /// The fonts of a picture, such as those of the website that shows it.
 #[derive(Debug, Clone)]
 pub struct Fonts {
@@ -167,8 +177,8 @@ impl From<&Font> for Fonts {
 /// Returns all styles for recipes, with their texts in these fonts. One [`Font`] is enough.
 pub fn all(fonts: impl Into<Fonts>) -> Paintings {
     let fonts = fonts.into();
-    let fonts = [(); 4].map(|()| fonts.clone());
-    let [for_rings, for_field, for_strokes, for_blocks] = fonts;
+    let [for_rings, for_field, for_strokes, for_blocks] = [(); 4].map(|()| fonts.clone());
+    let [for_layers, for_print, for_network] = [(); 3].map(|()| fonts.clone());
     Paintings::new()
         .add("rings", move |world, look, rng| {
             rings(&for_rings, world, look, rng)
@@ -181,6 +191,15 @@ pub fn all(fonts: impl Into<Fonts>) -> Paintings {
         })
         .add("blocks", move |world, look, rng| {
             blocks(&for_blocks, world, look, rng)
+        })
+        .add("layers", move |world, look, rng| {
+            layers(&for_layers, world, look, rng)
+        })
+        .add("print", move |world, look, rng| {
+            print(&for_print, world, look, rng)
+        })
+        .add("network", move |world, look, rng| {
+            network(&for_network, world, look, rng)
         })
         // All styles have the same presets, so that a series can change its style.
         .preset("rings", "calm", "colors: soft\nrings: 24\ngaps: 0.75")
@@ -215,6 +234,23 @@ pub fn all(fonts: impl Into<Fonts>) -> Paintings {
         .preset("blocks", "calm", "colors: soft\nshapes: round\nrows: 3")
         .preset("blocks", "bold", "colors: color\nshapes: angular\nrows: 2")
         .preset("blocks", "fine", "colors: paper\nshapes: mixed\nrows: 6")
+        .preset("layers", "calm", "colors: soft\nlayers: 3\nrough: 0")
+        .preset("layers", "bold", "colors: color\nlayers: 4\nrough: 0.6")
+        .preset("layers", "fine", "colors: paper\nlayers: 9\nrough: 0.8")
+        .preset("print", "calm", "colors: soft\ndots: 60\nshift: 0.2")
+        .preset("print", "bold", "colors: color\ndots: 26\nshift: 1")
+        .preset("print", "fine", "colors: paper\ndots: 140\nshift: 0.2")
+        .preset("network", "calm", "colors: soft\npoints: 200\nlinks: 2")
+        .preset(
+            "network",
+            "bold",
+            "colors: color\npoints: 160\nlinks: 4\nthickness: 3",
+        )
+        .preset(
+            "network",
+            "fine",
+            "colors: paper\npoints: 1600\nthickness: 0.6",
+        )
 }
 
 /// Fine arcs around a point next to the title. With a photo, they are on top of it.
@@ -750,14 +786,16 @@ fn on_photo(photo: &PlacedImage, ink: LinSrgb, palette: &Palette) -> [LinSrgb; 3
         true => 0.86,
         false => 0.3,
     };
-    let strength = |color: &LinSrgb| Oklch::from_color_unclamped(*color).chroma;
     // An image that is only a link has no colors.
     let colors = photo.image.colors(6).unwrap_or_default();
-    let strongest = colors
-        .into_iter()
-        .max_by(|a, b| strength(a).total_cmp(&strength(b)))
-        .unwrap_or(palette.art[0]);
+    let strongest = strongest(colors).unwrap_or(palette.art[0]);
     [tone(strongest, lightness, 1., 0.), ink, ink]
+}
+
+fn strongest(colors: Vec<LinSrgb>) -> Option<LinSrgb> {
+    let strength = |color: &LinSrgb| Oklch::from_color_unclamped(*color).chroma;
+    let colors = colors.into_iter();
+    colors.max_by(|a, b| strength(a).total_cmp(&strength(b)))
 }
 
 /// A title at its place.
@@ -1316,7 +1354,9 @@ mod test {
     use super::*;
     use crate::{Limits, Picture, RecipeOptions, SvgOptions};
 
-    const STYLES: [&str; 4] = ["rings", "field", "strokes", "blocks"];
+    const STYLES: [&str; 7] = [
+        "rings", "field", "strokes", "blocks", "layers", "print", "network",
+    ];
 
     fn paint(recipe: &str) -> Result<Picture> {
         let font = include_bytes!("../../examples/docs_text/InstrumentSans.ttf");
@@ -1545,7 +1585,10 @@ mod test {
 
     #[test]
     fn links_give_a_picture_or_a_clear_error() {
-        for (style, is_possible) in STYLES.into_iter().zip([true, false, false, true]) {
+        for (style, is_possible) in STYLES
+            .into_iter()
+            .zip([true, false, false, true, true, false, false])
+        {
             let picture = paint(&format!("style: {}\ntitle: Wind\nphoto: link", style));
             match picture {
                 Ok(_) => assert!(is_possible, "{}", style),
@@ -1580,6 +1623,34 @@ mod test {
         let is_black = |element: &&crate::element::Element| element.color.red < 0.1;
         assert!(elements.len() > 1000);
         assert_eq!(elements.iter().filter(is_black).count(), 0);
+    }
+
+    /// Half of the photo is transparent, so there is only paper.
+    #[test]
+    fn transparent_parts_of_a_photo_have_no_dots() {
+        // `network` has a dark copy of the photo below its points.
+        for (style, below) in [("print", 1), ("network", 2)] {
+            let picture = paint(&format!("style: {}\ntitle:\nphoto: half", style)).unwrap();
+            let world = picture.world();
+            for element in &picture.canvas().elements()[below..] {
+                let mut points = element.path.iter().map(|event| event.to());
+                assert!(
+                    points.all(|point| point.x < world.width * 0.55),
+                    "{}",
+                    style
+                );
+            }
+        }
+    }
+
+    /// Without the pixels of a photo, an SVG file is the only possibility.
+    #[test]
+    fn layers_are_small_as_svg() {
+        for lines in ["", "photo: link", "layers: 10\nrough: 1"] {
+            let picture = paint(&format!("style: layers\n{}", lines)).unwrap();
+            let svg = picture.svg(&crate::SvgOptions::new("a"));
+            assert!(svg.is_ok(), "{}: {:?}", lines, svg.err());
+        }
     }
 
     #[test]
@@ -1641,6 +1712,10 @@ mod test {
             "style: strokes\ndetail: 1\nmark: lines\nphoto: market",
             "style: strokes\ndetail: 1\nmark: dots\nphoto: market",
             "style: blocks\nrows: 8\nphoto: market",
+            "style: layers\nlayers: 10\nrough: 1\nwidth: 4000\nheight: 400",
+            "style: print\ndots: 160\nphoto: market",
+            "style: print\ndots: 160\nphoto: market\nwidth: 4000\nheight: 400",
+            "style: network\npoints: 2000\nlinks: 6\nphoto: market",
         ] {
             let picture = paint(&match lines.contains("width") {
                 true => lines.to_string(),
