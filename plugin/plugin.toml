@@ -1,14 +1,10 @@
 [plugin]
 name = "accent-paintr"
 version = "0.1.0"
-# The first version with `diagram-v2`, in Accent 0.30.0-rc.9.
+# The first version with `diagram-v2`, in Accent 0.30.0-rc.9. Photos beside a page need a later version of Accent.
 api_version = "0.3.0"
 description = "Paints illustrations for articles from a few lines of text"
 requires_fs = false
 
 [diagram]
 languages = ["paintr"]
-
-[config]
-# The other languages of the site, such as ["de", "fr"]. Then translated pages find the photos beside them.
-languages = []

@@ -17,10 +17,10 @@ count() {
 }
 
 cargo component build --release
-# Accent gives a plugin what it imports. This one reads its settings. The standard interfaces for files are always there, but the
+# Accent gives a plugin what it imports. The standard interfaces for files are always there, but the
 # plugin gets no folder.
 wit=$(wasm-tools component wit target/wasm32-wasip1/release/accent_paintr_plugin.wasm)
-if echo "$wit" | grep -E 'import (accent:|wasi:(sockets|http))' | grep -v 'accent:plugin/config@'; then
+if echo "$wit" | grep -E 'import (accent:|wasi:(sockets|http))'; then
     fail "the plugin uses services of the host or the network"
 fi
 
@@ -34,6 +34,9 @@ cp "$photos/glacier.jpg" tests/site/content/01.trips/02.glacier/
 cp "$photos/glacier.jpg" "tests/site/content/01.trips/A walk & more/"
 cp "$photos/lake.jpg" "tests/site/content/01.trips/02.glacier/Zürich & lake #1.jpg"
 cp "$photos/fog.jpg" tests/site/media/shared.jpg
+# A page that is a file, and a page that sets its own address.
+cp "$photos/glacier.jpg" tests/site/content/01.trips/
+cp "$photos/glacier.jpg" tests/site/content/moved/
 cd tests/site
 
 build() {
@@ -50,14 +53,17 @@ count "$pictures" 'width="600" height="315"' 1
 count "$pictures" 'width="200" height="105"' 1
 # Photos have the size of the picture, and Accent finds all of them.
 photos=output/trips/glacier/index.html
-count "$photos" '="/content-media/trips/glacier/glacier-1200w-630h.jpg"' 1
-count "$photos" '="/content-media/trips/glacier/glacier-600w-900h.jpg"' 1
-count "$photos" '="/media/shared-1200w-630h.jpg"' 1
-count output/de/trips/glacier/index.html '="/content-media/trips/glacier/glacier-1200w-630h.jpg"' 1
-[ "$(find output -name '*-1200w-630h.jpg' | wc -l)" -eq 4 ] || fail "photos are missing"
+count "$photos" '="/content-media/trips/glacier/glacier-1200w-630h-cover.jpg"' 1
+count "$photos" '="/content-media/trips/glacier/glacier-600w-900h-cover.jpg"' 1
+count "$photos" '="/media/shared-1200w-630h-cover.jpg"' 1
+count output/de/trips/glacier/index.html '="/content-media/trips/glacier/glacier-1200w-630h-cover.jpg"' 1
+# The files beside a page are at the address of their folder, not at that of the page.
+count output/trips/walk/index.html '="/content-media/trips/glacier-1200w-630h-cover.jpg"' 1
+count output/other/place/index.html '="/content-media/moved/glacier-1200w-630h-cover.jpg"' 1
+[ "$(find output -name '*-1200w-630h-cover.jpg' | wc -l)" -eq 6 ] || fail "photos are missing"
 # For a site in a subfolder.
 accent build --clean --base-path /sub --output output-2 > output-2.log 2>&1 || fail "accent build: $(cat output-2.log)"
-count output-2/trips/glacier/index.html '="/sub/content-media/trips/glacier/glacier-1200w-630h.jpg"' 1
+count output-2/trips/glacier/index.html '="/sub/content-media/trips/glacier/glacier-1200w-630h-cover.jpg"' 1
 # Texts of the author are not markup.
 count output/markup/index.html '“Signs such as &lt;b&gt; &amp; ' 1
 count output/markup/index.html '<script>alert(1)' 0
@@ -96,7 +102,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 [ -f served.html ] || fail "accent serve does not answer: $(cat serve.log)"
 count served.html 'viewBox="0 0 1200 630"' 11
-for page in trips/glacier de/trips/glacier trips/A%20walk%20%26%20more; do
+for page in trips/glacier de/trips/glacier trips/A%20walk%20%26%20more trips/walk other/place; do
     curl -fsSk "https://127.0.0.1:$port/$page/" -o served.html
     addresses=$(grep -oE '<image [^>]*href="[^"]*' served.html | sed 's/.*href="//; s/&amp;/\&/g')
     [ -n "$addresses" ] || fail "no photos in $page"

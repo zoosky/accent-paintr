@@ -6,7 +6,6 @@ mod bindings;
 mod photo;
 
 use accent_paintr_core::{prelude::*, recipe::RecipeError};
-use bindings::accent::plugin::config;
 use bindings::exports::accent::plugin::diagram_v2::{
     Diagnostic, DiagnosticCode, Guest, RenderInput, RenderOutput,
 };
@@ -59,8 +58,7 @@ fn paint(input: &RenderInput) -> std::result::Result<RenderOutput, Diagnostic> {
         let world = paintings.world(&input.source, &options)?;
         let width = width_on_page(sides, &world);
         let size = photo::size(width, width * world.height / world.width);
-        let languages = config::get("languages").unwrap_or_default();
-        let photos = |name: &str| photo::linked(input.page_path.as_deref(), &languages, name, size);
+        let photos = |name: &str| photo::linked(setting(input, "media-folder"), name, size);
         let options = RecipeOptions {
             photos: &photos,
             ..options
@@ -97,6 +95,14 @@ fn paint(input: &RenderInput) -> std::result::Result<RenderOutput, Diagnostic> {
         warnings: vec![],
         properties: vec![],
     })
+}
+
+/// Returns a value from Accent. The keys are in `wit/README.md` in the repository of Accent.
+fn setting<'a>(input: &'a RenderInput, name: &str) -> Option<&'a str> {
+    let mut settings = input.settings.iter();
+    settings
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.as_str())
 }
 
 /// Returns the width of the largest picture that fits, with the proportions of the recipe.

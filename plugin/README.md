@@ -14,7 +14,7 @@ The styles and their values are on the page [Styles](https://zoosky.github.io/ac
 
 ## Install
 
-The plugin needs Accent 0.30.0-rc.9 or later. There is no release of the plugin yet, so build it with [cargo-component](https://github.com/bytecodealliance/cargo-component):
+The plugin works with Accent 0.30.0-rc.9. A photo beside an article needs a later version. There is no release of the plugin yet, so build it with [cargo-component](https://github.com/bytecodealliance/cargo-component):
 
 ```bash
 cd plugin
@@ -45,22 +45,13 @@ place: top-right
 
 The plugin cannot see the photo. So `place` sets where the title is, such as `top-left`, `center` or `bottom-right`, and a shade behind it makes it readable on each photo.
 
-If your site has more than one language, list the others. Then translated pages find the photos beside them:
-
-```yaml
-plugins:
-  config:
-    accent-paintr:
-      languages: ["de", "fr"]
-```
+This is the same for a translated article, for a page that is one file such as `storm.md`, and for a page that sets its own address with `url` or `permalinks`. The plugin needs no settings.
 
 ## Limits
 
 - `rings`, `blocks` and `layers` can show a photo, see above. The other styles need its pixels, which the plugin cannot read.
-- An article with photos has to be a folder, such as `storm/default.md`. For a page like `storm.md`, Accent 0.30.0-rc.9 uses different addresses in `accent build` and `accent serve`.
-- If a page has its own address, from `url` or from a pattern in `permalinks`, write the whole address of the photo. It has the folder of the page without numbers, such as `/content-media/trips/glacier/glacier.jpg`.
-- Accent 0.30.0-rc.9 makes the smaller photos. It does not turn photos from phones that are stored on their side, and transparent parts get black. After you replace a photo, run `accent build --clean`.
-- Two photos beside an article need different names. `storm.jpg` and `storm.png` give the same file in `accent build`.
+- Accent 0.30.0-rc.9 does not tell the plugin where the files beside an article are. With that version, write the address of the photo, such as `/content-media/trips/glacier.jpg`.
+- `photo` cannot name a file in a folder below the article.
 - A picture can have 2 MB, 16 million pixels, 100,000 paths and 3 seconds. A web server compresses the SVG to about a third.
 - The SVG is a part of the page, so each reader loads all of it. `print` has up to 1.8 MB, and 200 kB with `preset: bold`. The preset `fine` can be too large for `strokes` and `print`.
 - `weight: bold` makes the title bold. Italic letters and single bold words are not possible.
