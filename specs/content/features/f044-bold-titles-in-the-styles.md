@@ -2,7 +2,7 @@
 title: "Bold titles in the styles"
 uid: 01a2cc1b-ebab-713a-a2fd-909851e554dc
 alias: f044
-state: "in_progress"
+state: "done"
 priority: "medium"
 complexity: "low"
 epic: "e008"
