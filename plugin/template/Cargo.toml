@@ -1,0 +1,30 @@
+[package]
+name = "my-paintings"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# With this name, the derives and `use accent_paintr::prelude::*` work as in the desktop tool.
+accent-paintr = { package = "accent-paintr-core", git = "https://github.com/zoosky/accent-paintr", default-features = false }
+anyhow = "1"
+wit-bindgen-rt = { version = "0.44.0", features = ["bitflags"] }
+
+[package.metadata.component]
+package = "accent:plugin"
+
+[package.metadata.component.target]
+path = "wit"
+world = "diagram-plugin-v2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Keeps it apart from a project in a folder above.
+[workspace]

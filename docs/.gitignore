@@ -1,6 +1,9 @@
 # The built site. The docs workflow builds and publishes it.
 output/
 
+# The plugin, which plugin/pack.sh builds.
+/plugins/
+
 # Local caches generated at runtime.
 .accent/
 .media-cache/

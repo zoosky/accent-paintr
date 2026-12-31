@@ -1,0 +1,10 @@
+[plugin]
+name = "my-paintings"
+version = "0.1.0"
+api_version = "0.3.0"
+description = "Illustrations in the style of my website"
+requires_fs = false
+
+[diagram]
+# The word after the three backticks of a code block. Each plugin needs its own.
+languages = ["mypaint"]

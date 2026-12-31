@@ -1,0 +1,161 @@
+// Diagram-renderer surface (`render_diagram`).
+//
+// Feature f201, Epic E034. Mirrors the f161k diagram hook (Standard floor
+// binary per E035, behind `diagrams-plugins`). A plugin claims fenced-block
+// languages in the manifest `[diagram] languages` table and renders matching
+// blocks to SVG. The typed `render-error` replaces the JSON error envelope and
+// feeds the warning-box path (f161i) with structured line/col/suggestion fields.
+
+/// Renders fenced code blocks of claimed languages into inline SVG.
+interface diagram {
+    /// Author-declared, sandbox-safe render options. Host-only fields such
+    /// as the source file path are deliberately excluded so the sandbox
+    /// cannot infer filesystem layout.
+    record render-options {
+        width: option<u32>,
+        height: option<u32>,
+        theme: option<string>,
+        /// Always none: the host writes a diagram's caption around the
+        /// picture. Kept so plugins built against it still load.
+        caption: option<string>,
+        /// Always none, as the caption: the host writes the alt text as
+        /// the wrapper figure's aria-label. Kept so plugins still load.
+        alt: option<string>,
+    }
+
+    /// Input to a diagram render.
+    record render-input {
+        /// Fenced-block language hint (e.g. "d2").
+        language: string,
+        /// Raw diagram source.
+        source: string,
+        /// Author-declared options.
+        options: render-options,
+        /// Page URL the diagram appears on, when known (diagnostic context):
+        /// root-relative, without the site's deployment prefix.
+        page-path: option<string>,
+    }
+
+    /// Structured render failure, surfaced inline as a warning box.
+    record render-error {
+        /// Human-readable message.
+        message: string,
+        /// Line of the offending token, when known.
+        line: option<u32>,
+        /// Column of the offending token, when known.
+        col: option<u32>,
+        /// Suggested fix, when the plugin can offer one.
+        suggestion: option<string>,
+    }
+
+    /// Render to a complete `<svg>...</svg>` document, or a structured error.
+    render-diagram: func(input: render-input) -> result<string, render-error>;
+}
+
+// Revision 2 of the diagram-renderer surface.
+//
+// Feature f565, Epic E050. The interface `diagram` above stays as it is: the
+// types of a component are part of its identity, so a new field there would
+// stop each component that was built for it. A component exports `diagram`,
+// `diagram-v2`, or the two. The host calls `diagram-v2` when a component has
+// it.
+
+/// Renders fenced code blocks of claimed languages into a picture and the
+/// facts about it.
+interface diagram-v2 {
+    /// The options that the author wrote on the block. The host writes the
+    /// caption and the alternative text around the picture, so they are not
+    /// here.
+    record render-options {
+        width: option<u32>,
+        height: option<u32>,
+        theme: option<string>,
+    }
+
+    /// Input to a diagram render. It has no time: a plugin reads the
+    /// standard clock, `wasi:clocks`.
+    record render-input {
+        /// Fenced-block language hint (e.g. "d2").
+        language: string,
+        /// Raw diagram source.
+        source: string,
+        /// Author-declared options.
+        options: render-options,
+        /// Page URL the diagram appears on, when known (diagnostic context):
+        /// root-relative, without the site's deployment prefix.
+        page-path: option<string>,
+        /// The prefix for each `id` attribute of the output. Two pictures of
+        /// one page that are not equal have different values, so their ids
+        /// do not collide.
+        diagram-id: string,
+        /// Values of the host that have no typed field yet, as pairs of a
+        /// key and a value. The table of the keys is in the README of the
+        /// contract. Ignore a key that you do not know.
+        settings: list<tuple<string, string>>,
+    }
+
+    /// A link of the diagram, for example of a `click` statement.
+    record link {
+        href: string,
+        label: option<string>,
+    }
+
+    /// The class of a diagnostic.
+    enum diagnostic-code {
+        /// The text does not follow the grammar of the language.
+        syntax,
+        /// The text follows the grammar, but its content is not correct.
+        semantic,
+        /// The plugin does not render this type of diagram.
+        unsupported-diagram,
+        /// The diagram is larger than a limit of the plugin.
+        limit,
+        /// A defect of the plugin.
+        internal,
+    }
+
+    /// An error, or a warning of a diagram that rendered.
+    record diagnostic {
+        code: diagnostic-code,
+        /// Human-readable message.
+        message: string,
+        /// Line of the wrong text, when known. The first line is 1.
+        line: option<u32>,
+        /// Column of the wrong text, in characters, when known. The first
+        /// column is 1.
+        col: option<u32>,
+        /// The length of the wrong text, in characters.
+        length: option<u32>,
+        /// What the parser expected at that position.
+        expected: option<string>,
+        /// Suggested fix, when the plugin can offer one.
+        suggestion: option<string>,
+    }
+
+    /// The result of a render.
+    record render-output {
+        /// A complete `<svg>...</svg>` document.
+        svg: string,
+        /// The type of the diagram, for example "flowchart".
+        diagram-type: option<string>,
+        /// The width of the picture, in CSS pixels.
+        width: f32,
+        /// The height of the picture, in CSS pixels.
+        height: f32,
+        /// The links that the picture has.
+        links: list<link>,
+        /// The accessible title that the source gives.
+        title: option<string>,
+        /// The accessible description that the source gives.
+        description: option<string>,
+        /// The warnings of a diagram that rendered.
+        warnings: list<diagnostic>,
+        /// Values of the plugin that have no typed field yet, as pairs of a
+        /// key and a value. A key of a plugin author starts with the name of
+        /// the plugin and a dot.
+        properties: list<tuple<string, string>>,
+    }
+
+    /// Render the diagram, or give the diagnostic that stopped it.
+    render: func(input: render-input) -> result<render-output, diagnostic>;
+}

@@ -1,0 +1,36 @@
+name: Tools for the Accent plugin
+description: Installs accent, wasm-tools and cargo-component
+
+runs:
+  using: composite
+  steps:
+  - name: Install accent
+    shell: bash
+    env:
+      ACCENT_VERSION: v0.30.0-rc.9
+    run: |
+      curl -fsSL "https://raw.githubusercontent.com/AccentCMS/accent/$ACCENT_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
+      sh "$RUNNER_TEMP/install.sh" --require-verify
+      echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+  - name: Install wasm-tools
+    shell: bash
+    env:
+      WASM_TOOLS_VERSION: 1.252.0
+      WASM_TOOLS_SHA256: 097b1181d5b2bc3f2ebc44b4e72edf18308902023f1f1483a1a7dc1268ea988d
+    run: |
+      name="wasm-tools-$WASM_TOOLS_VERSION-x86_64-linux"
+      curl -fsSL "https://github.com/bytecodealliance/wasm-tools/releases/download/v$WASM_TOOLS_VERSION/$name.tar.gz" -o "$RUNNER_TEMP/wasm-tools.tar.gz"
+      echo "$WASM_TOOLS_SHA256  $RUNNER_TEMP/wasm-tools.tar.gz" | sha256sum --check
+      tar -xzf "$RUNNER_TEMP/wasm-tools.tar.gz" -C "$RUNNER_TEMP"
+      echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+  # This version has no finished program to download, and it takes minutes to build.
+  - name: Find cargo-component from an earlier run
+    id: cargo-component
+    uses: actions/cache@v6
+    with:
+      path: ~/.cargo/bin/cargo-component
+      key: cargo-component-${{ runner.os }}-0.21.1
+  - name: Build cargo-component
+    if: steps.cargo-component.outputs.cache-hit != 'true'
+    shell: bash
+    run: cargo install cargo-component --locked --version 0.21.1

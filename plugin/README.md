@@ -10,18 +10,17 @@ color: "#2f7f86"
 ```
 ````
 
-The styles and their values are on the page [Styles](https://zoosky.github.io/accent-paintr/posts/styles/).
+The guide shows [each style with its recipe](https://zoosky.github.io/accent-paintr/posts/accent-cms/), painted by the plugin. The page [Styles](https://zoosky.github.io/accent-paintr/posts/styles/) has all values.
 
 ## Install
 
-The plugin needs Accent 0.30.0-rc.9 or later. There is no release of the plugin yet, so build it with [cargo-component](https://github.com/bytecodealliance/cargo-component):
+The plugin needs Accent 0.30.0-rc.9 or later. There is no release of the plugin yet, so build it with [cargo-component](https://github.com/bytecodealliance/cargo-component), and install the file that it makes:
 
 ```bash
-cd plugin
-cargo component build --release
-mkdir -p ../my-site/plugins/accent-paintr
-cp target/wasm32-wasip1/release/accent_paintr_plugin.wasm ../my-site/plugins/accent-paintr/plugin.wasm
-cp plugin.toml ../my-site/plugins/accent-paintr/
+plugin/pack.sh
+cd ../my-site
+accent plugin install accent-paintr --allow-unverified \
+    --from ../accent-paintr/plugin/target/release-files/accent-paintr-0.1.0.tar.gz
 ```
 
 Then turn plugins on in the `config.yaml` of the site:
@@ -68,6 +67,21 @@ plugins:
 
 The plugin has no access to files or the network.
 
+## Own Styles
+
+`template/` is a complete plugin with one own style. Copy the folder and change it.
+
 ## Test
 
 `tests/run.sh` builds the plugin, and uses it in the small site `tests/site` with the real Accent. It needs `accent`, `cargo-component`, `wasm-tools` and `curl`.
+
+`pack.sh` makes the files of a release, and `tests/release.sh` installs them in a new site, together with a plugin from the template.
+
+## Release
+
+1. Set the version in `plugin.toml` and `Cargo.toml`, and in the commands of the guide and of this page.
+2. Start the workflow Release by hand. It makes the files and publishes nothing.
+3. Push the tag, such as `plugin-v0.1.0`. The workflow makes the release with the archive, its checksum and `hub-entry-0.1.0.json`.
+4. For the hub, open a pull request in [AccentCMS/hub-registry](https://github.com/AccentCMS/hub-registry) with that file as `plugins/accent-paintr/0.1.0.json`. Do not use the file from your computer, because its archive has other bytes.
+
+A published version cannot change. For a mistake, make a new version.

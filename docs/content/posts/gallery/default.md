@@ -9,7 +9,7 @@ cover_hidden_in_single: true
 gallery_layout: true
 toc: false
 menu:
-  order: 12
+  order: 13
 ---
 
 Each picture is an example in the [accent-paintr repository](https://github.com/zoosky/accent-paintr). To paint it yourself, clone the repository and run the command of the picture in its root folder. The image is saved in the folder `out`.

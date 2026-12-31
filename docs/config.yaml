@@ -89,6 +89,13 @@ site:
 diagrams:
   render_mode: server
 
+# The plugin from ../plugin paints the pictures of the chapter about Accent CMS. Without it, the page shows
+# the recipes as text. This puts it here:
+#   ../plugin/pack.sh && mkdir -p plugins && cp -R ../plugin/target/stage/accent-paintr plugins/
+plugins:
+  enabled: true
+  directory: "./plugins"
+
 search:
   enabled: true
   exclude:

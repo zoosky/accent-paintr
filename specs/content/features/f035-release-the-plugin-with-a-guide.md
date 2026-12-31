@@ -2,7 +2,7 @@
 title: "Release the plugin with a guide"
 uid: 01a2c308-b597-7202-90df-2db510545eb8
 alias: f035
-state: "proposed"
+state: "in_progress"
 priority: "medium"
 complexity: "medium"
 epic: "e008"
@@ -15,9 +15,9 @@ acceptance:
   - text: "`accent plugin` installs it from the hub"
     done: false
   - text: "A page shows each style with its recipe, painted by the plugin itself"
-    done: false
+    done: true
   - text: "The guide says what the plugin cannot do"
-    done: false
+    done: true
   - text: "The guide shows the two ways to an own style: a script (f041) or a plugin in Rust"
     done: false
 file_refs: []
@@ -50,7 +50,21 @@ The guide of accent-paintr is an Accent site itself, so its page can use the plu
 
 The page has to name the limits: no shaders, no animation, slightly different colors from the desktop tool, Latin letters only, and that the title in the picture does not replace the title of the page.
 
+## Results
+
+Everything is ready, but there is no release yet. The release and the entry in the hub are public, thus the owner decides about each of them.
+
+- **Files of a release:** `plugin/pack.sh` makes the archive, its checksum and the entry for the hub. The archive has 0.9 MB. The workflow Release makes them for a tag such as `plugin-v0.1.0`.
+- **Licenses:** the archive has the licenses of the font and of each library in `assets/licenses.txt`. The script stops if a library has no license file.
+- **Guide:** the chapter "Accent CMS" shows the seven styles and a photo. The plugin paints them when the site is built, and the workflow counts the pictures. The page has 0.9 MB, and 0.3 MB after compression.
+- **Template:** `plugin/template` is a plugin with one own style. `plugin/tests/release.sh` builds a copy of it, and installs the archive in a new site.
+
+What is missing:
+
+- The first release and the pull request for the hub
+- The chapter in the documentation of Accent, which is a change in its repository
+- The part about scripts in the guide, after f041
+
 ## Open Questions
 
-- The guide is not online, because GitHub Pages is off for this repository. Where should the page be?
-- The plugin contains fonts. Their license file has to be in the release.
+- Which trust tier does the plugin get? It starts as `community`. The maintainers of the hub give `verified` after a review.

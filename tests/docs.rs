@@ -43,6 +43,8 @@ fn blocks() -> Vec<Block> {
     let mut blocks = vec![];
     for (page, text) in read_files(&root().join("docs/content"), "md") {
         let mut open: Option<Block> = None;
+        // A block can show another one, if it has more backticks.
+        let mut end = String::new();
         for (i, line) in text.lines().enumerate() {
             let fence = line.trim();
             assert!(
@@ -52,15 +54,17 @@ fn blocks() -> Vec<Block> {
                 i + 1
             );
             match open.as_mut() {
-                Some(_) if fence == "```" => blocks.extend(open.take()),
+                Some(_) if fence == end => blocks.extend(open.take()),
                 Some(block) => {
                     block.code.push_str(line);
                     block.code.push('\n');
                 }
                 None if fence.starts_with("```") => {
+                    let language = fence.trim_start_matches('`');
+                    end = fence[..fence.len() - language.len()].to_string();
                     open = Some(Block {
                         location: format!("{}:{}", page, i + 1),
-                        language: fence.trim_start_matches('`').to_string(),
+                        language: language.to_string(),
                         code: String::new(),
                     })
                 }
@@ -145,6 +149,25 @@ fn without_trailing_space(text: &str) -> Vec<&str> {
     text.trim().lines().map(str::trim_end).collect()
 }
 
+/// Paints a recipe that the plugin for Accent CMS paints on the page, with the same limit for its size.
+fn paint(recipe: &str) -> std::result::Result<(), String> {
+    let photos = |name: &str| Image::linked(name, (1200, 630));
+    let options = RecipeOptions {
+        photos: &photos,
+        ..RecipeOptions::default()
+    };
+    let font = include_bytes!("../examples/docs_text/InstrumentSans.ttf");
+    let picture = styles::all(&Font::from_bytes(&font[..]).unwrap()).paint(recipe, &options);
+    let svg = picture.and_then(|picture| {
+        picture.svg(&SvgOptions {
+            limit: 2_000_000,
+            ..SvgOptions::new("docs")
+        })
+    });
+    svg.map(|_| ())
+        .map_err(|e| format!("cannot be painted: {e:#}"))
+}
+
 #[test]
 fn code_blocks_match_the_code() {
     let mut rust = read_files(&root().join("examples"), "rs");
@@ -158,19 +181,49 @@ fn code_blocks_match_the_code() {
         "src",
         "accent-paintr-core/src",
         "accent-paintr-core/examples",
+        "plugin/template/src",
     ] {
         rust.extend(read_files(&root().join(folder), "rs"));
     }
     let shaders = read_files(&root().join("examples"), "frag");
 
+    let settings = read_files(&root().join("plugin/tests/site"), "yaml");
+    let settings: Vec<_> = settings
+        .into_iter()
+        .filter(|(name, _)| name == "plugin/tests/site/config.yaml")
+        .collect();
+    let template = read_files(&root().join("plugin/template"), "toml");
+
     let blocks = blocks();
     assert!(!blocks.is_empty(), "found no code blocks in docs/content");
 
     let mut problems = vec![];
-    for block in &blocks {
+    for (i, block) in blocks.iter().enumerate() {
+        // The page shows a recipe, and then its picture.
+        let is_painted = |code: &str| {
+            let next = blocks.get(i + 1);
+            next.is_some_and(|next| next.language == "paintr" && next.code == code)
+        };
         let result = match block.language.as_str() {
             // Recipes are texts in the examples.
+            "yaml" if is_painted(&block.code) => Ok(()),
+            "yaml" if find(&block.code, &settings).is_ok() => Ok(()),
             "rust" | "yaml" => find(&block.code, &rust),
+            "toml" => find(&block.code, &template),
+            "markdown" => {
+                let recipe = block.code.strip_prefix("```paintr\n");
+                match recipe.and_then(|recipe| recipe.strip_suffix("```\n")) {
+                    Some(recipe) if is_painted(recipe) => Ok(()),
+                    _ => Err("does not show the picture that follows it".to_string()),
+                }
+            }
+            "paintr" => {
+                let before = &blocks[i.saturating_sub(1)];
+                match before.code.contains(&block.code) {
+                    true => paint(&block.code),
+                    false => Err("needs its recipe in the block before it".to_string()),
+                }
+            }
             // GLSL, highlighted as C.
             "c" => {
                 if shaders

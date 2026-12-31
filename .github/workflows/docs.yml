@@ -5,11 +5,11 @@ on:
     branches: [main]
     paths:
     - docs/**
+    - plugin/**
+    - accent-paintr-core/**
     - .github/workflows/docs.yml
+    - .github/actions/plugin-tools/**
   workflow_dispatch:
-
-env:
-  ACCENT_VERSION: v0.30.0-rc.9
 
 # Let a running deployment finish, then deploy the newest commit.
 concurrency:
@@ -26,17 +26,29 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
-    - name: Install accent
+    # The plugin paints the pictures on the page about Accent CMS.
+    - uses: ./.github/actions/plugin-tools
+    - name: Build the plugin
       run: |
-        curl -fsSL "https://raw.githubusercontent.com/AccentCMS/accent/$ACCENT_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
-        sh "$RUNNER_TEMP/install.sh" --require-verify
-        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        plugin/pack.sh
+        mkdir -p docs/plugins
+        cp -R plugin/target/stage/accent-paintr docs/plugins/
     - name: Validate content
       run: accent validate
       working-directory: docs
     - name: Build site
       run: accent build --clean
       working-directory: docs
+    # Without the plugin, Accent shows the recipes as text and reports no error.
+    - name: Check the pictures of the plugin
+      run: |
+        page=docs/output/posts/accent-cms/index.html
+        recipes=$(grep -c '^```paintr$' docs/content/posts/accent-cms/default.md)
+        # One more recipe is the text in the first code block.
+        pictures=$(grep -o '<svg style="max-width' "$page" | wc -l)
+        echo "$recipes recipes, $pictures pictures"
+        [ "$pictures" -eq $((recipes - 1)) ]
+        ! grep -q 'data-kind="warning-box"' "$page"
     - name: Upload site
       uses: actions/upload-pages-artifact@v5
       with:

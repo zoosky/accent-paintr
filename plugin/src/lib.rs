@@ -84,8 +84,12 @@ fn paint(input: &RenderInput) -> std::result::Result<RenderOutput, Diagnostic> {
     let svg = svg.map_err(|error| {
         diagnostic(&error.context("the picture is too large, try `preset: bold`"))
     })?;
-    // Themes do not make pictures smaller that are wider than the text.
-    let svg = svg.replacen("<svg ", "<svg style=\"max-width:100%;height:auto\" ", 1);
+    // Themes know nothing about these pictures: not that they can be too wide, and not the space around them.
+    let svg = svg.replacen(
+        "<svg ",
+        "<svg style=\"max-width:100%;height:auto;display:block;margin:1.5rem auto\" ",
+        1,
+    );
     Ok(RenderOutput {
         svg,
         diagram_type: Some("illustration".to_string()),
