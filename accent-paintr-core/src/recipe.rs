@@ -17,7 +17,9 @@ use rand_chacha::ChaCha20Rng;
 use std::{collections::HashMap, fmt};
 
 /// Names that belong to the recipe. The last two are for later.
-const RESERVED: [&str; 6] = ["style", "seed", "width", "height", "version", "script"];
+const RESERVED: [&str; 7] = [
+    "style", "preset", "seed", "width", "height", "version", "script",
+];
 
 /// The frame that a recipe shows. The desktop tool saves the same one if nothing else is set.
 const FRAME: usize = 1;
@@ -271,6 +273,8 @@ type PaintFn = dyn Fn(
 struct Painting {
     name: String,
     parameters: Vec<Parameter>,
+    /// Their names, and the places of parameters with their values.
+    presets: Vec<(String, Vec<(usize, Value)>)>,
     paint: Box<PaintFn>,
 }
 
@@ -316,6 +320,7 @@ impl Paintings {
         self.paintings.push(Painting {
             name: name.to_string(),
             parameters,
+            presets: vec![],
             paint: Box::new(move |world, values, limits, photos| {
                 let mut values = P::from_values(values);
                 for photo in values.photos() {
@@ -324,6 +329,36 @@ impl Paintings {
                 Picture::paint_within(limits, world, FRAME, |world, rng| setup(world, values, rng))
             }),
         });
+        self
+    }
+
+    /// Adds a preset to a painting: a name for some of its values, as lines of a recipe. A recipe uses it
+    /// with `preset: name`, and its own lines are stronger.
+    ///
+    /// Panics if there is no such painting, if it has this preset already, or if a value is wrong.
+    pub fn preset(mut self, painting: &str, name: &str, values: &str) -> Self {
+        let found = self.paintings.iter_mut().find(|p| p.name == painting);
+        let Some(painting) = found else {
+            panic!("there is no painting with the name {}", painting);
+        };
+        let problem = |e: &dyn fmt::Display| -> ! {
+            panic!("the preset {} of {} is wrong: {}", name, painting.name, e)
+        };
+        if painting.presets.iter().any(|(other, _)| other == name) {
+            problem(&"there are two with this name");
+        }
+        let lines = read(values).unwrap_or_else(|e| problem(&e));
+        let values = lines.iter().map(|line| {
+            let place = painting.parameters.iter().position(|p| p.name == line.name);
+            let place = place.unwrap_or_else(|| problem(&format!("there is no {}", line.name)));
+            let value = painting.parameters[place].parse(&line.text);
+            (
+                place,
+                value.unwrap_or_else(|e| problem(&line.wrong_value(&e))),
+            )
+        });
+        let values = values.collect();
+        painting.presets.push((name.to_string(), values));
         self
     }
 
@@ -360,9 +395,23 @@ impl Paintings {
             .iter()
             .map(|parameter| parameter.default.clone())
             .collect();
+        if let Some(line) = line("preset") {
+            let preset = painting.presets.iter().find(|(name, _)| *name == line.text);
+            let Some((_, preset)) = preset else {
+                let names: Vec<_> = painting.presets.iter().map(|(n, _)| n.as_str()).collect();
+                let possible = match names[..] {
+                    [] => format!("the style {} has no presets", painting.name),
+                    _ => format!("it has to be one of {}", names.join(", ")),
+                };
+                return Err(line.wrong_value(&possible).into());
+            };
+            for (place, value) in preset {
+                values[*place] = value.clone();
+            }
+        }
         for line in &lines {
             match line.name.as_str() {
-                "style" => {}
+                "style" | "preset" => {}
                 "seed" => {
                     world.seed = line.text.parse().map_err(|_| {
                         line.wrong_value("it has to be a whole number from 0 to 2^64 - 1")
@@ -432,6 +481,46 @@ mod test {
         read(&format!("name: {}", text))
             .map(|lines| lines[0].text.clone())
             .map_err(|e| e.to_string())
+    }
+
+    #[derive(Parameters, Clone)]
+    struct Tide {
+        #[parameter(default = 5, min = 1, max = 9)]
+        waves: u32,
+        #[parameter(default = 1, min = 1, max = 9)]
+        boats: u32,
+    }
+
+    fn tides() -> Paintings {
+        let tide = |_: World, look: Tide, _: &mut ChaCha20Rng| {
+            Ok(move |_: Context, canvas: &mut Canvas| {
+                canvas.set_description(format!("{} {}", look.waves, look.boats));
+            })
+        };
+        Paintings::new().add("tide", tide)
+    }
+
+    #[test]
+    fn lines_are_stronger_than_presets() {
+        let paintings = tides().preset("tide", "high", "waves: 9\nboats: 3");
+        let paint = |recipe: &str| {
+            let picture = paintings.paint(recipe, &RecipeOptions::default());
+            picture.map(|picture| picture.description().unwrap().to_string())
+        };
+        assert_eq!(paint("style: tide").unwrap(), "5 1");
+        assert_eq!(paint("style: tide\npreset: high").unwrap(), "9 3");
+        assert_eq!(paint("waves: 2\npreset: high\nstyle: tide").unwrap(), "2 3");
+        let error = paint("style: tide\npreset: low").unwrap_err().to_string();
+        assert_eq!(
+            error,
+            "line 2: preset cannot be \"low\": it has to be one of high"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "the preset high of tide is wrong")]
+    fn presets_have_valid_values() {
+        tides().preset("tide", "high", "waves: 10");
     }
 
     #[test]

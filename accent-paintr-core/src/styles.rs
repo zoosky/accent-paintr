@@ -100,6 +100,9 @@ parameters! {
         /// How much of the arcs is missing
         #[parameter(default = 0.5, min = 0., max = 1.)]
         pub gaps: f32,
+        /// How thick the arcs are
+        #[parameter(default = 1., min = 0.5, max = 3.)]
+        pub thickness: f32,
     }
 }
 
@@ -112,6 +115,9 @@ parameters! {
         /// How much the lines bend
         #[parameter(default = 0.5, min = 0., max = 1.)]
         pub bend: f32,
+        /// How thick the lines are
+        #[parameter(default = 1., min = 0.5, max = 3.)]
+        pub thickness: f32,
     }
 }
 
@@ -123,6 +129,9 @@ parameters! {
         /// How much of the photo is left
         #[parameter(default = 0.6, min = 0., max = 1.)]
         pub detail: f32,
+        /// How thick the largest strokes are
+        #[parameter(default = 1., min = 0.5, max = 3.)]
+        pub thickness: f32,
     }
 }
 
@@ -137,9 +146,28 @@ parameters! {
     }
 }
 
-/// Returns all styles for recipes, with their titles in this font.
-pub fn all(font: &Font) -> Paintings {
-    let fonts = [(); 4].map(|()| font.clone());
+/// The fonts of a picture, such as those of the website that shows it.
+#[derive(Debug, Clone)]
+pub struct Fonts {
+    pub title: Font,
+    /// The font of the second line.
+    pub note: Font,
+}
+
+/// Uses the same font for all texts.
+impl From<&Font> for Fonts {
+    fn from(font: &Font) -> Self {
+        Self {
+            title: font.clone(),
+            note: font.clone(),
+        }
+    }
+}
+
+/// Returns all styles for recipes, with their texts in these fonts. One [`Font`] is enough.
+pub fn all(fonts: impl Into<Fonts>) -> Paintings {
+    let fonts = fonts.into();
+    let fonts = [(); 4].map(|()| fonts.clone());
     let [for_rings, for_field, for_strokes, for_blocks] = fonts;
     Paintings::new()
         .add("rings", move |world, look, rng| {
@@ -154,11 +182,44 @@ pub fn all(font: &Font) -> Paintings {
         .add("blocks", move |world, look, rng| {
             blocks(&for_blocks, world, look, rng)
         })
+        // All styles have the same presets, so that a series can change its style.
+        .preset("rings", "calm", "colors: soft\nrings: 24\ngaps: 0.75")
+        .preset(
+            "rings",
+            "bold",
+            "colors: color\nrings: 20\ngaps: 0.4\nthickness: 3",
+        )
+        .preset("rings", "fine", "colors: paper\nrings: 130\nthickness: 0.6")
+        .preset("field", "calm", "colors: soft\nlines: 60\nbend: 0.15")
+        .preset(
+            "field",
+            "bold",
+            "colors: color\nlines: 32\nbend: 0.6\nthickness: 1.3",
+        )
+        .preset("field", "fine", "colors: paper\nlines: 140\nthickness: 0.8")
+        .preset(
+            "strokes",
+            "calm",
+            "colors: soft\ndetail: 0.3\nthickness: 1.4",
+        )
+        .preset(
+            "strokes",
+            "bold",
+            "colors: color\ndetail: 0.1\nthickness: 2.6",
+        )
+        .preset(
+            "strokes",
+            "fine",
+            "colors: paper\ndetail: 0.85\nthickness: 0.6",
+        )
+        .preset("blocks", "calm", "colors: soft\nshapes: round\nrows: 3")
+        .preset("blocks", "bold", "colors: color\nshapes: angular\nrows: 2")
+        .preset("blocks", "fine", "colors: paper\nshapes: mixed\nrows: 6")
 }
 
 /// Fine arcs around a point next to the title. With a photo, they are on top of it.
 pub fn rings(
-    font: &Font,
+    fonts: &Fonts,
     world: World,
     look: Rings,
     rng: &mut ChaCha20Rng,
@@ -167,7 +228,7 @@ pub fn rings(
     let basics = look.basics();
     let palette = Palette::new(&basics, Colors::Night);
     let photo = basics.photo(&world, &palette);
-    let layout = Layout::new(font, &world, &basics, photo.as_ref(), &palette)?;
+    let layout = Layout::new(fonts, &world, &basics, photo.as_ref(), &palette)?;
     let art = match &photo {
         Some(photo) => on_photo(photo, layout.ink, &palette),
         None => palette.art,
@@ -185,7 +246,7 @@ pub fn rings(
         // A photo has details of its own.
         let is_shown = photo.is_none() || rng.random_bool(0.55);
         let radius = step * (ring as f32 + rng.random_range(-0.25..0.25));
-        let width = short * [0.0016, 0.0016, 0.003, 0.006][rng.random_range(0..4)];
+        let width = short * [0.0016, 0.0016, 0.003, 0.006][rng.random_range(0..4)] * look.thickness;
         let color = art[[0, 0, 0, 1, 2][rng.random_range(0..5)]];
         let start = rng.random_range(0.0..TAU);
         let sweep = TAU * (1. - look.gaps * rng.random_range(0.0..1_f32));
@@ -234,7 +295,7 @@ pub fn rings(
 
 /// Lines that flow around the title. With a photo, they have its colors.
 pub fn field(
-    font: &Font,
+    fonts: &Fonts,
     world: World,
     look: Field,
     rng: &mut ChaCha20Rng,
@@ -252,19 +313,22 @@ pub fn field(
         }
     }
     // The photo is only visible in the lines, so the title is on a plain color.
-    let plain = Layout::new(font, &world, &basics, None, &palette)?;
+    let plain = Layout::new(fonts, &world, &basics, None, &palette)?;
     let layout = match &photo {
         Some(photo) => Layout {
-            title: Layout::new(font, &world, &basics, Some(photo), &palette)?.title,
+            title: Layout::new(fonts, &world, &basics, Some(photo), &palette)?.title,
             ..plain
         },
         None => plain,
     };
     let short = world.width.min(world.height);
-    let distance = short / look.lines as f32;
+    // Thick lines need more space.
+    let usual = short / look.lines as f32;
+    let distance = usual * (0.72 * look.thickness).max(1.);
+    let thickest = usual * 0.72 * look.thickness;
     let flow = Flow {
         quiet: Quiet::new(&layout.title),
-        pad: layout.title.size() * 0.3,
+        pad: (layout.title.size() * 0.3).max(thickest / 2. + layout.title.size() * 0.15),
         reach: short * 0.3,
         center: layout.title_center(),
         across: V2::from_angle_and_length(
@@ -301,7 +365,7 @@ pub fn field(
                         continue;
                     }
                     let color = LinSrgb::new(color.red, color.green, color.blue);
-                    paths.push((part.to_vec(), distance * 0.72, color));
+                    paths.push((part.to_vec(), thickest, color));
                 }
             }
         }
@@ -315,7 +379,7 @@ pub fn field(
                     _ => palette.art[1],
                 };
                 let width = 0.38 + 0.5 * noise(&widths, middle, 0.4);
-                paths.push((line, distance * width.clamp(0.16, 0.7), color));
+                paths.push((line, usual * width.clamp(0.16, 0.7) * look.thickness, color));
             }
         }
     }
@@ -344,7 +408,7 @@ pub fn field(
 
 /// Brush strokes. With a photo, they paint it again, and without one, they have the colors of the set.
 pub fn strokes(
-    font: &Font,
+    fonts: &Fonts,
     world: World,
     look: Strokes,
     rng: &mut ChaCha20Rng,
@@ -352,22 +416,28 @@ pub fn strokes(
     check_proportions(&world)?;
     let basics = look.basics();
     let palette = Palette::new(&basics, Colors::Color);
-    let (photo, size, layout) = match basics.photo(&world, &palette) {
+    let (photo, size, layout, air) = match basics.photo(&world, &palette) {
         Some(photo) => {
-            let layout = Layout::new(font, &world, &basics, Some(&photo), &palette)?;
-            (photo, 0.025, layout)
+            let layout = Layout::new(fonts, &world, &basics, Some(&photo), &palette)?;
+            (photo, 0.025, layout, 0.)
         }
         None => {
-            let layout = Layout::new(font, &world, &basics, None, &palette)?;
+            let layout = Layout::new(fonts, &world, &basics, None, &palette)?;
             let waves = waves(&world, &palette, layout.title.bounds(), rng);
-            (waves, 0.05, layout)
+            (waves, 0.05, layout, world.width.min(world.height) * 0.02)
         }
+    };
+    let title = layout.title.bounds();
+    let calm = Rect {
+        bottom_left: title.bottom_left - V2::new(air, air),
+        width: title.width + 2. * air,
+        height: title.height + 2. * air,
     };
     let options = StrokeOptions {
         mark: look.mark,
-        size: world.width.max(world.height) * size,
+        size: world.width.max(world.height) * size * look.thickness,
         detail: look.detail,
-        calm: Some(layout.title.bounds()),
+        calm: Some(calm),
         ..StrokeOptions::new(&world)
     };
     let strokes = photo.strokes(&world, &options, rng)?;
@@ -391,7 +461,7 @@ pub fn strokes(
 
 /// Simple shapes beside the title, like a printed poster. With a photo, they show it in two colors.
 pub fn blocks(
-    font: &Font,
+    fonts: &Fonts,
     world: World,
     look: Blocks,
     rng: &mut ChaCha20Rng,
@@ -406,7 +476,9 @@ pub fn blocks(
         ..look.basics()
     };
     let palette = Palette::new(&basics, Colors::Paper);
-    let (cell, columns, rows, title) = grid(font, &world, &basics, look.rows as usize)?;
+    let (cell, columns, rows, title) = with_space(&world, |is_tall| {
+        grid(fonts, &world, &basics, look.rows as usize, is_tall)
+    })?;
     let is_wide = is_wide(&world);
     let area = Rect {
         bottom_left: match is_wide {
@@ -416,38 +488,43 @@ pub fn blocks(
         width: cell * columns as f32,
         height: cell * rows as f32,
     };
+    // The title of a tall picture is so high that there is space for shapes below it.
+    let has_foot = is_tall(&world) && rows > 0 && cell < title.bounds().bottom_left.y * 0.9;
+    let shown = if has_foot { world.rect() } else { area };
     let photo = basics
         .photo
-        .map(|image| palette.duotone(image).covering(area));
+        .map(|image| palette.duotone(image).covering(shown));
+    let foot = (0..columns).filter(|_| has_foot);
+    let foot = foot.map(|column| P2::new(column as f32 * cell, 0.));
+    let corners = (0..rows).flat_map(|row| (0..columns).map(move |column| (column, row)));
+    let corners =
+        corners.map(|(column, row)| area.bottom_left + V2::new(column as f32, row as f32) * cell);
 
     let mut squares = vec![];
     let mut paths: Vec<(Vec<PathEvent>, LinSrgb)> = vec![];
     let mut photo_shapes: Vec<PathEvent> = vec![];
-    for row in 0..rows {
-        for column in 0..columns {
-            let corner = area.bottom_left + V2::new(column as f32, row as f32) * cell;
-            let square = Rect {
-                bottom_left: corner,
-                width: cell,
-                height: cell,
-            };
-            // Two different colors for the square and the shape. The ground is one of them more often.
-            let mut colors = [
-                palette.ground,
-                palette.art[0],
-                palette.art[1],
-                palette.art[2],
-            ];
-            colors[1..].shuffle(rng);
-            let first = rng.random_range(0..2_usize);
-            let (behind, front) = (colors[first], colors[2]);
-            let shape = shape(look.shapes, square, rng);
-            let shows_photo = rng.random_bool(0.8);
-            squares.push((square, behind));
-            match photo {
-                Some(_) if shows_photo => photo_shapes.extend(shape),
-                _ => paths.push((shape, front)),
-            }
+    for corner in corners.chain(foot) {
+        let square = Rect {
+            bottom_left: corner,
+            width: cell,
+            height: cell,
+        };
+        // Two different colors for the square and the shape. The ground is one of them more often.
+        let mut colors = [
+            palette.ground,
+            palette.art[0],
+            palette.art[1],
+            palette.art[2],
+        ];
+        colors[1..].shuffle(rng);
+        let first = rng.random_range(0..2_usize);
+        let (behind, front) = (colors[first], colors[2]);
+        let shape = shape(look.shapes, square, rng);
+        let shows_photo = rng.random_bool(0.8);
+        squares.push((square, behind));
+        match photo {
+            Some(_) if shows_photo => photo_shapes.extend(shape),
+            _ => paths.push((shape, front)),
         }
     }
 
@@ -530,12 +607,21 @@ impl Basics<'_> {
         Some(photo.covering(world.rect()))
     }
 
-    fn style(&self, world: &World) -> TitleStyle {
+    fn style(&self, fonts: &Fonts, world: &World, is_tall: bool) -> TitleStyle {
+        let style = TitleStyle::new(world);
+        // A tall picture is for the full screen of a phone, where small letters are hard to read.
+        let (smallest, note_size) = match is_tall {
+            true => (world.width * 0.06, world.width * 0.05),
+            false => (style.smallest, style.note_size),
+        };
         TitleStyle {
             note: Some(self.note.trim())
                 .filter(|note| !note.is_empty())
                 .map(str::to_string),
-            ..TitleStyle::new(world)
+            smallest,
+            note_font: Some(fonts.note.clone()),
+            note_size,
+            ..style
         }
     }
 
@@ -683,19 +769,33 @@ struct Layout {
 
 impl Layout {
     fn new(
-        font: &Font,
+        fonts: &Fonts,
         world: &World,
         basics: &Basics,
         photo: Option<&PlacedImage>,
         palette: &Palette,
     ) -> Result<Self> {
+        with_space(world, |is_tall| {
+            Self::with_shape(fonts, world, basics, photo, palette, is_tall)
+        })
+    }
+
+    fn with_shape(
+        fonts: &Fonts,
+        world: &World,
+        basics: &Basics,
+        photo: Option<&PlacedImage>,
+        palette: &Palette,
+        is_tall: bool,
+    ) -> Result<Self> {
         let options = PlaceOptions {
-            style: basics.style(world),
+            style: basics.style(fonts, world, is_tall),
+            space: is_tall.then(|| safe_space(world)),
             ..PlaceOptions::new(world)
         };
         Ok(match photo {
             Some(photo) => {
-                let placed = photo.title(world, font, basics.title, &options)?;
+                let placed = photo.title(world, &fonts.title, basics.title, &options)?;
                 Self {
                     title: placed.title,
                     ink: placed.color,
@@ -703,7 +803,7 @@ impl Layout {
                 }
             }
             None => Self {
-                title: fit(world, font, basics.title, &options, Align::Left)?.0,
+                title: fit(world, &fonts.title, basics.title, &options, Align::Left)?.0,
                 ink: palette.ink,
                 shade: None,
             },
@@ -961,10 +1061,25 @@ impl Flow {
                 continue;
             }
             line.iter().for_each(|point| taken.add(*point));
-            lines.push(line);
+            lines.push(rounded(line));
         }
         lines
     }
+}
+
+/// Returns a line without sharp corners, which thick lines would show.
+fn rounded(mut line: Vec<P2>) -> Vec<P2> {
+    const ROUNDS: usize = 6;
+    for _ in 0..ROUNDS {
+        let middles = line.windows(3).map(|p| {
+            let [before, here, after] = [p[0], p[1], p[2]];
+            here.lerp(before.lerp(after, 0.5), 0.5)
+        });
+        let middles: Vec<_> = middles.collect();
+        let end = line.len() - 1;
+        line[1..end].copy_from_slice(&middles);
+    }
+    line
 }
 
 /// Finds points that are near to others.
@@ -1038,24 +1153,50 @@ fn waves(world: &World, palette: &Palette, title: Rect, rng: &mut ChaCha20Rng) -
         let part = ((part - 0.5) * 3. + 0.5).clamp(0., 1.);
         let color = colors[first] + (colors[first + 1] - colors[first]) * part;
         // Some points more, because the points of the image are not those of the picture.
-        let away = (distance_to(title, point) - long * 0.01) / (long * 0.08);
+        let away = (distance_to(title, point) - long * 0.025) / (long * 0.08);
         let away = away.clamp(0., 1.);
         palette.ground + (color - palette.ground) * (away * away * (3. - 2. * away))
     });
     image.stretched(world.rect())
 }
 
+/// Whether the picture is for the full screen of a phone, such as a short video.
+fn is_tall(world: &World) -> bool {
+    world.height > world.width * 1.5
+}
+
+/// Returns the part of a tall picture that programs for short videos leave free. They have texts at the
+/// bottom, buttons at the right and more at the top.
+fn safe_space(world: &World) -> Rect {
+    Rect {
+        bottom_left: P2::new(world.width * 0.08, world.height * 0.27),
+        width: world.width * 0.77,
+        height: world.height * 0.6,
+    }
+}
+
 fn is_wide(world: &World) -> bool {
     world.width > world.height * 1.2
+}
+
+/// Uses the free space and the large letters of tall pictures, if the texts are not too long for them.
+fn with_space<T>(world: &World, place: impl Fn(bool) -> Result<T>) -> Result<T> {
+    if is_tall(world)
+        && let Ok(placed) = place(true)
+    {
+        return Ok(placed);
+    }
+    place(false)
 }
 
 /// Returns the side of the squares for `blocks`, how many there are in both directions, and the title
 /// beside them. A long title gets more space.
 fn grid(
-    font: &Font,
+    fonts: &Fonts,
     world: &World,
     basics: &Basics,
     count: usize,
+    is_tall: bool,
 ) -> Result<(f32, usize, usize, Title)> {
     let margin = world.width.min(world.height) * 0.08;
     let is_wide = is_wide(world);
@@ -1072,19 +1213,29 @@ fn grid(
             true => (free, world.height),
             false => (world.width, free),
         };
-        let space = Rect {
-            bottom_left: P2::new(margin, margin),
-            width: width - 2. * margin,
-            height: height - 2. * margin,
+        let space = match is_tall {
+            true => {
+                let space = safe_space(world);
+                let top = (height - margin).min(space.bottom_left.y + space.height);
+                Rect {
+                    height: top - space.bottom_left.y,
+                    ..space
+                }
+            }
+            false => Rect {
+                bottom_left: P2::new(margin, margin),
+                width: width - 2. * margin,
+                height: height - 2. * margin,
+            },
         };
         if space.width <= 0. || space.height <= 0. {
             continue;
         }
         let style = TitleStyle {
             vertical: VerticalAlign::Bottom,
-            ..basics.style(world)
+            ..basics.style(fonts, world, is_tall)
         };
-        match font.title(basics.title, space, &style) {
+        match fonts.title.title(basics.title, space, &style) {
             Ok(title) => {
                 let (columns, rows) = if is_wide {
                     (used, count)
@@ -1197,7 +1348,7 @@ mod test {
             Strokes::parameters().len(),
             Blocks::parameters().len(),
         ];
-        assert!(counts.iter().all(|count| *count <= 8), "{:?}", counts);
+        assert!(counts.iter().all(|count| *count <= 9), "{:?}", counts);
     }
 
     #[test]
@@ -1222,6 +1373,130 @@ mod test {
             ..SvgOptions::new("a")
         };
         assert!(!picture.svg(&options).unwrap().contains("<title"));
+    }
+
+    #[test]
+    fn all_styles_have_the_same_presets() {
+        for style in STYLES {
+            for preset in ["calm", "bold", "fine"] {
+                for photo in ["", "market"] {
+                    let recipe = format!("style: {}\npreset: {}\nphoto: {}", style, preset, photo);
+                    assert!(paint(&recipe).is_ok(), "{}", recipe);
+                }
+            }
+            let wrong = paint(&format!("style: {}\npreset: loud", style));
+            let wrong = wrong.err().unwrap().to_string();
+            assert!(
+                wrong.contains("line 2") && wrong.contains("calm, bold, fine"),
+                "{}",
+                wrong
+            );
+        }
+    }
+
+    #[test]
+    fn thickness_changes_the_lines() {
+        for style in ["rings", "field", "strokes"] {
+            let widest = |thickness| {
+                let picture = paint(&format!(
+                    "style: {}\nseed: 1\nthickness: {}",
+                    style, thickness
+                ));
+                let picture = picture.unwrap();
+                let elements = picture.canvas().elements().iter();
+                let widths = elements.filter_map(|element| match element.raster_method {
+                    crate::element::Method::Stroke(line) => Some(line.width),
+                    _ => None,
+                });
+                widths.fold(0., f32::max)
+            };
+            assert!(
+                widest(0.5) < widest(1.) && widest(1.) < widest(3.),
+                "{}",
+                style
+            );
+        }
+    }
+
+    /// Programs for short videos cover the lower part, the right side and the top.
+    #[test]
+    fn titles_of_tall_pictures_are_in_the_middle() {
+        for style in STYLES {
+            for photo in ["", "market"] {
+                for title in [
+                    "Wind",
+                    "Why every harbor counts its boats after the first night",
+                ] {
+                    let size = "width: 1080\nheight: 1920\nnote: Part 1";
+                    let recipe = format!(
+                        "style: {}\ntitle: {}\nphoto: {}\n{}",
+                        style, title, photo, size
+                    );
+                    let picture = paint(&recipe).unwrap();
+                    let letters = &picture.canvas().elements().last().unwrap().path;
+                    let points = letters.iter().map(|event| event.to());
+                    let bounds = Rect::extent(points);
+                    let (low, left) = (bounds.bottom_left.y, bounds.bottom_left.x);
+                    assert!(
+                        low > 480. && low + bounds.height < 1700.,
+                        "{}: {:?}",
+                        recipe,
+                        bounds
+                    );
+                    assert!(
+                        left > 60. && left + bounds.width < 940.,
+                        "{}: {:?}",
+                        recipe,
+                        bounds
+                    );
+                }
+            }
+        }
+    }
+
+    /// Such texts have less space in the middle of a tall picture.
+    #[test]
+    fn tall_pictures_can_have_long_texts() {
+        let title = "What we learned when we moved our whole workshop to a small town by the sea and \
+                     stayed there for a year, and then for one more";
+        for style in STYLES {
+            for text in [
+                format!("title: {}", title),
+                "title: Rechtsschutzversicherungen".to_string(),
+                "title: Wind\nnote: A story of seven people, two boats and a very long night at sea"
+                    .to_string(),
+            ] {
+                let recipe = format!("style: {}\n{}\nwidth: 1080\nheight: 1920", style, text);
+                assert!(paint(&recipe).is_ok(), "{}", recipe);
+            }
+        }
+    }
+
+    #[test]
+    fn thick_lines_stay_away_from_the_title() {
+        let title = "What we learned when we moved our whole workshop to a small town by the sea and \
+                     stayed there for a year, and then for one more, because the boats and the people \
+                     of the harbor were good to us";
+        for photo in ["", "market"] {
+            let look = "lines: 20\nthickness: 3\nwidth: 1000\nheight: 1000";
+            let recipe = format!("style: field\ntitle: {}\nphoto: {}\n{}", title, photo, look);
+            let picture = paint(&recipe).unwrap();
+            let elements = picture.canvas().elements();
+            let letters = &elements.last().unwrap().path;
+            let letters: Vec<P2> = letters.iter().map(|event| event.to()).collect();
+            let mut widest = 0_f32;
+            for element in elements {
+                let crate::element::Method::Stroke(line) = &element.raster_method else {
+                    continue;
+                };
+                widest = widest.max(line.width);
+                for point in element.path.iter().map(|event| event.to()) {
+                    let is_near = |letter: &P2| (*letter - point).length() < line.width / 2.;
+                    assert!(!letters.iter().any(is_near), "{:?}", point);
+                }
+            }
+            assert!(widest > 80., "{}", widest);
+        }
     }
 
     #[test]
@@ -1326,7 +1601,7 @@ mod test {
                 let mut look = look.clone();
                 look.photo
                     .load(|_| Ok(Image::painted((2, 2), |_, _| hex(0x336699))))?;
-                blocks(&font, world, look, rng)
+                blocks(&Fonts::from(&font), world, look, rng)
             });
             let picture = picture.unwrap();
             let is_photo =
@@ -1358,6 +1633,7 @@ mod test {
     fn styles_stay_within_the_limits() {
         for lines in [
             "style: rings\nrings: 160\ngaps: 0",
+            "style: strokes\nmark: lines\nthickness: 0.5\ndetail: 1\nphoto: market",
             "style: field\nlines: 160\nphoto: market",
             "style: field\nlines: 160\nbend: 1",
             "style: field\nlines: 160\nphoto: market\nwidth: 4000\nheight: 400",

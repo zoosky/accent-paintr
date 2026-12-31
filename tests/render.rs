@@ -470,7 +470,7 @@ fn check_recipe(output: &Path) -> Result<(), String> {
 fn check_styles(output: &Path) -> Result<(), String> {
     let output = run_core("docs_styles", output)?;
     let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/content/posts/styles");
-    for style in ["rings", "field", "strokes", "blocks"] {
+    for style in ["rings", "field", "strokes", "blocks", "series"] {
         let name = format!("{}.jpg", style);
         let [published, painted] = [&page, &output].map(|folder| image::open(folder.join(&name)));
         let published = published.map_err(|e| e.to_string())?;

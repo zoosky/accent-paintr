@@ -8,6 +8,6 @@ fn main() -> Result<()> {
     let (options, look) = Options::with_parameters::<styles::Blocks>();
     run_fn_with(options, look, |_gpu, world, look, rng| {
         let font = Font::from_bytes(include_bytes!("docs_text/InstrumentSans.ttf"))?;
-        styles::blocks(&font, world, look, rng)
+        styles::blocks(&styles::Fonts::from(&font), world, look, rng)
     })
 }

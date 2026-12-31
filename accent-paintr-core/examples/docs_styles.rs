@@ -36,7 +36,28 @@ title: Why every harbor counts its boats
 photo: windsurfer.jpg
 "##;
 
-fn picture(font: &Font, recipe: &str) -> Result<Picture> {
+const SERIES: &str = r##"
+style: field
+preset: bold
+title: What the glacier tells us
+note: Part 2
+color: "#2f7f86"
+"##;
+
+/// Returns the fonts of the website with this guide.
+fn fonts() -> Result<styles::Fonts> {
+    let folder = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../docs/themes/papermood/assets/fonts"
+    );
+    let font = Font::load(format!("{folder}/instrument-sans/latin.woff2"))?;
+    Ok(styles::Fonts {
+        title: font.with_weight(700.)?,
+        note: font,
+    })
+}
+
+fn picture(fonts: impl Into<styles::Fonts>, recipe: &str) -> Result<Picture> {
     let load = |name: &str| match name {
         "vegetables.jpg" | "windsurfer.jpg" => Image::load(format!("{FILES}/photos/{name}")),
         _ => anyhow::bail!("there is no photo with this name"),
@@ -45,18 +66,20 @@ fn picture(font: &Font, recipe: &str) -> Result<Picture> {
         photos: &load,
         ..RecipeOptions::default()
     };
-    styles::all(font).paint(recipe, &options)
+    styles::all(fonts).paint(recipe, &options)
 }
 
 fn main() -> Result<()> {
     let font = Font::load(format!("{FILES}/docs_text/InstrumentSans.ttf"))?;
-    for (name, recipe) in [
-        ("rings", RINGS),
-        ("field", FIELD),
-        ("strokes", STROKES),
-        ("blocks", BLOCKS),
+    let font = styles::Fonts::from(&font);
+    for (name, fonts, recipe) in [
+        ("rings", &font, RINGS),
+        ("field", &font, FIELD),
+        ("strokes", &font, STROKES),
+        ("blocks", &font, BLOCKS),
+        ("series", &fonts()?, SERIES),
     ] {
-        let picture = picture(&font, recipe)?;
+        let picture = picture(fonts.clone(), recipe)?;
         let file = picture.image_file(&ImageOptions::jpeg())?;
         std::fs::write(format!("{name}.jpg"), file)?;
         println!("{}: {}", name, picture.description().unwrap_or_default());

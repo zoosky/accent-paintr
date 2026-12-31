@@ -36,12 +36,14 @@ fn luminance(color: LinSrgb) -> f32 {
 }
 
 /// Where a title can be on a photo, and how it looks there.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct PlaceOptions {
     /// The sizes of the title. Its `align` and `vertical` come from the place.
     pub style: TitleStyle,
     /// The distance to the edges of the picture.
     pub margin: f32,
+    /// The part of the picture where the title can be, if it is not everything inside of the margin.
+    pub space: Option<Rect>,
     /// The place, if the photo should not decide.
     pub place: Option<(Align, VerticalAlign)>,
     /// The two colors that the letters can have.
@@ -59,6 +61,7 @@ impl PlaceOptions {
         Self {
             style: TitleStyle::new(world),
             margin: world.width.min(world.height) * 0.08,
+            space: None,
             place: None,
             light: hex(0xffffff),
             dark: hex(0x101010),
@@ -261,11 +264,11 @@ pub(crate) fn fit(
     align: Align,
 ) -> Result<(Title, Rect)> {
     let margin = options.margin;
-    let inner = Rect {
+    let inner = options.space.unwrap_or(Rect {
         bottom_left: P2::new(margin, margin),
         width: world.width - 2. * margin,
         height: world.height - 2. * margin,
-    };
+    });
     let style = TitleStyle {
         align,
         vertical: VerticalAlign::Bottom,

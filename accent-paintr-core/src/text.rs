@@ -3,15 +3,23 @@
 use crate::{Angle, Canvas, Joined, P2, Paint, Result, Rotate, Scale, Translate, V2};
 use harfrust::{Buffer, ShapeOptions, ShaperFont, shape};
 use lyon_path::{Path, PathEvent, builder::WithSvg, math::Transform, path::BuilderImpl};
-use skrifa::{DrawMemory, GlyphId, PathSink, ScalerFont};
+use skrifa::{DrawMemory, GlyphId, PathSink, ScalerFont, Tag};
 
-/// A font from a TTF or OTF file.
+/// A font from a TTF or OTF file, or from a WOFF or WOFF2 file of a website.
+///
+/// Files of websites often have only the letters of some languages.
 ///
 /// Fonts of the system cannot be used, because they differ between computers.
 #[derive(Clone)]
 pub struct Font {
     font: skrifa::Font,
     units_per_em: f32,
+}
+
+impl std::fmt::Debug for Font {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Font")
+    }
 }
 
 impl Font {
@@ -26,10 +34,41 @@ impl Font {
 
     /// Uses the content of a font file, for example from `include_bytes!`.
     pub fn from_bytes(content: impl Into<Vec<u8>>) -> Result<Self> {
-        let font = skrifa::Font::new(content.into(), 0)
-            .ok_or_else(|| anyhow::anyhow!("this is not a TTF or OTF font"))?;
+        let font = skrifa::Font::new(unpacked(content.into())?, 0)
+            .ok_or_else(|| anyhow::anyhow!("this is not a TTF, OTF, WOFF or WOFF2 font"))?;
         let units_per_em = f32::from(font.units_per_em());
         Ok(Self { font, units_per_em })
+    }
+
+    /// Returns the font with another weight, such as 700 for bold, as `font-weight` in CSS.
+    ///
+    /// This needs a font file that has all weights. Other fonts have a file for each weight, and give an
+    /// error here.
+    pub fn with_weight(&self, weight: f32) -> Result<Self> {
+        let axis = self
+            .font
+            .axes()
+            .iter()
+            .find(|a| a.tag() == Tag::new(b"wght"));
+        let Some(axis) = axis else {
+            anyhow::bail!(
+                "this font file has only one weight, so load the file of the other weight"
+            );
+        };
+        let (min, max) = (axis.min_value(), axis.max_value());
+        if !(min..=max).contains(&weight) {
+            anyhow::bail!(
+                "this font has weights from {} to {}, but not {}",
+                min,
+                max,
+                weight
+            );
+        }
+        let font = self.font.instance_builder().variations([("wght", weight)]);
+        Ok(Self {
+            font: font.build(),
+            units_per_em: self.units_per_em,
+        })
     }
 
     /// Returns a line of text that starts at the origin.
@@ -121,6 +160,23 @@ impl Font {
             .unwrap_or(0.7 * self.units_per_em)
             * size
             / self.units_per_em
+    }
+}
+
+/// Returns the content of a font file, which is compressed for websites.
+fn unpacked(content: Vec<u8>) -> Result<Vec<u8>> {
+    match content.get(..4) {
+        #[cfg(feature = "woff")]
+        Some(b"wOF2") => wuff::decompress_woff2(&content)
+            .map_err(|e| anyhow::anyhow!("could not read the WOFF2 font: {:?}", e)),
+        #[cfg(feature = "woff")]
+        Some(b"wOFF") => wuff::decompress_woff1(&content)
+            .map_err(|e| anyhow::anyhow!("could not read the WOFF font: {:?}", e)),
+        #[cfg(not(feature = "woff"))]
+        Some(b"wOF2" | b"wOFF") => {
+            anyhow::bail!("WOFF fonts need the feature woff of accent-paintr-core")
+        }
+        _ => Ok(content),
     }
 }
 
@@ -436,5 +492,52 @@ mod test {
         assert!(Font::from_bytes(*b"nothing").is_err());
         let missing = Font::load("missing.ttf").err().unwrap().to_string();
         assert!(missing.contains("missing.ttf"), "{}", missing);
+    }
+
+    #[cfg(feature = "woff")]
+    fn font_of_the_website() -> Font {
+        let content =
+            include_bytes!("../../docs/themes/papermood/assets/fonts/instrument-sans/latin.woff2");
+        Font::from_bytes(&content[..]).unwrap()
+    }
+
+    /// Letters, their distances and the height of capitals have to be of the same weight.
+    #[cfg(feature = "woff")]
+    #[test]
+    fn fonts_of_websites_have_weights() {
+        let font = font_of_the_website();
+        let area = |font: &Font| {
+            let text = font.text("Hamburg", 100.).unwrap();
+            let paths: Vec<_> = text.letters().iter().map(|l| l.path.clone()).collect();
+            let area: f32 = paths.iter().map(path_area).sum();
+            (area.abs(), text.width())
+        };
+        let (regular, bold) = (area(&font), area(&font.with_weight(700.).unwrap()));
+        assert!(bold.0 > regular.0 * 1.2, "{:?} {:?}", regular, bold);
+        assert!(bold.1 > regular.1 * 1.01, "{:?} {:?}", regular, bold);
+        assert_eq!(area(&font.with_weight(400.).unwrap()), regular);
+        let error = font.with_weight(900.).unwrap_err().to_string();
+        assert_eq!(error, "this font has weights from 400 to 700, but not 900");
+    }
+
+    #[cfg(feature = "woff")]
+    #[test]
+    fn missing_letters_of_a_website_font_give_an_error() {
+        let error = font_of_the_website().text("Ж", 20.).unwrap_err();
+        assert!(error.to_string().contains("does not have"), "{}", error);
+        assert!(Font::from_bytes(&b"wOF2 and no font"[..]).is_err());
+    }
+
+    #[cfg(feature = "woff")]
+    fn path_area(path: &Path) -> f32 {
+        let mut area = 0.;
+        for event in lyon_path::iterator::PathIterator::flattened(path.iter(), 0.05) {
+            if let PathEvent::Line { from, to } = event {
+                area += from.x * to.y - to.x * from.y;
+            } else if let PathEvent::End { last, first, .. } = event {
+                area += last.x * first.y - first.x * last.y;
+            }
+        }
+        area / 2.
     }
 }

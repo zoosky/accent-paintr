@@ -17,7 +17,7 @@ let font = Font::from_bytes(include_bytes!("InstrumentSans.ttf"))?;
 let title = font.text("Voyage", 130.)?.at(world.center(), Align::Center);
 ```
 
-`include_bytes!` makes the font a part of your program. `Font::load` reads it from a file each time the painting starts. TTF and OTF files work. accent-paintr never uses the fonts of your system, so a painting looks the same on every computer.
+`include_bytes!` makes the font a part of your program. `Font::load` reads it from a file each time the painting starts. TTF, OTF, WOFF and WOFF2 files work. accent-paintr never uses the fonts of your system, so a painting looks the same on every computer.
 
 130 is the font size, as in other programs. Capital letters are lower than that, and `capital_height` tells you how high they are.
 
@@ -110,4 +110,4 @@ A title that is too long gives an error. The error tells you how many characters
 - If the font does not have a character, `text` returns an error that names it
 - Do not mix scripts that are written from left to right and from right to left in one text
 - Emoji fonts that hold images instead of outlines give an error
-- Fonts with several weights in one file are painted in their default weight
+- Fonts with several weights in one file are painted in their default weight. `with_weight` selects another one, such as 700 for bold

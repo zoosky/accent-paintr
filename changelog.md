@@ -14,6 +14,10 @@ New:
 - `PlacedImage::title` finds a calm place for a title on a photo, and gives it letters and a shade with sufficient contrast. `contrast` compares two colors
 - `PlacedImage::strokes` paints a photo again with brush strokes, dots or lines that follow its edges. `StrokeOptions` sets their size, how much detail is left, their limit, and a calm place for a title
 - `styles` has four finished designs for any title, with and without a photo: `rings`, `field`, `strokes` and `blocks`. `styles::all` returns them for recipes
+- A recipe can have a `preset`, a name for some values. `Paintings::preset` adds one. If your painting has a parameter with the name `preset`, change its name
+- `Font` also reads WOFF and WOFF2 files, the fonts of websites. `with_weight` selects a weight, if the file has more than one. `TitleStyle::note_font` is another font for the note
+- `TitleStyle` and `PlaceOptions` cannot be compared with `==` now, because they can contain a font
+- `PlaceOptions::space` is the part of the picture where a title can be
 - `Canvas::set_description` says what a picture shows, for people who cannot see it. `Picture::description` returns it, and `Picture::svg` tells it to screen readers
 - Parameters can also be a text, a color or a photo, with the types `String`, `LinSrgb` and `Photo`
 - **W** in the preview switches the view between print colors and web colors, which are those that readers of a web page see. With `--format svg`, it starts with web colors

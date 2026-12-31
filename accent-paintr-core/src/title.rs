@@ -18,7 +18,7 @@ pub enum VerticalAlign {
 }
 
 /// How a title uses its space.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct TitleStyle {
     pub align: Align,
     pub vertical: VerticalAlign,
@@ -32,6 +32,8 @@ pub struct TitleStyle {
     pub line_height: f32,
     /// A second text in one line, such as the name of the author.
     pub note: Option<String>,
+    /// The font of the note, if it is not the one of the title.
+    pub note_font: Option<Font>,
     /// The font size of the note. If the note is too wide, it gets smaller, down to half of this.
     pub note_size: f32,
     /// Whether the note is above the title, and not below.
@@ -52,6 +54,7 @@ impl TitleStyle {
             lines: 5,
             line_height: 1.1,
             note: None,
+            note_font: None,
             note_size: world.width * 0.03,
             note_above: false,
         }
@@ -346,14 +349,15 @@ impl Font {
     }
 
     fn note(&self, note: &str, space: Rect, style: &TitleStyle) -> Result<(Text, Edges)> {
-        let unit = self.text(note, UNIT)?;
+        let font = style.note_font.as_ref().unwrap_or(self);
+        let unit = font.text(note, UNIT)?;
         let width = Edges::of(&unit, 0.).width();
         let size = (space.width / width * UNIT * 0.9999).min(style.note_size);
         if size < style.note_size / 2. {
             anyhow::bail!("the note {:?} is too long", note);
         }
-        let text = self.text(note, size)?;
-        let edges = Edges::of(&text, self.capital_height(size));
+        let text = font.text(note, size)?;
+        let edges = Edges::of(&text, font.capital_height(size));
         Ok((text, edges))
     }
 

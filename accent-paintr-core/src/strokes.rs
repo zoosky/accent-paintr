@@ -247,8 +247,7 @@ impl PlacedImage {
                 let mut stroke = level.stroke(center, color, size, mark, random);
                 if let Some(calm) = options.calm {
                     if !is_first {
-                        let mut points = stroke.points.iter();
-                        if points.any(|point| is_near(*point, calm, options.size / 2.)) {
+                        if comes_near(&stroke.points, calm, options.size / 2.) {
                             continue;
                         }
                     } else if let Some(color) =
@@ -313,6 +312,18 @@ fn places(world: &World, mark: Mark, size: f32, rng: &mut ChaCha20Rng) -> Vec<P2
         places.swap(i, rng.random_range(0..=i));
     }
     places
+}
+
+/// Whether a line comes near a rectangle, also between two of its points.
+fn comes_near(points: &[P2], rect: Rect, distance: f32) -> bool {
+    let between = points.windows(2).any(|ends| {
+        let steps = 16;
+        (1..steps).any(|i| {
+            let point = ends[0].lerp(ends[1], i as f32 / steps as f32);
+            is_near(point, rect, distance)
+        })
+    });
+    between || points.iter().any(|point| is_near(*point, rect, distance))
 }
 
 fn is_near(point: P2, rect: Rect, distance: f32) -> bool {
@@ -381,9 +392,9 @@ impl Points {
     /// Returns the color for a stroke that touches the calm place, or `None` for others. It only comes
     /// from the photo inside of that place, so a title there keeps the contrast that it has on the photo.
     fn calm(&self, points: &[P2], width: f32, calm: Rect, level: &Level) -> Option<Color> {
-        points
-            .iter()
-            .find(|point| is_near(**point, calm, width / 2.))?;
+        if !comes_near(points, calm, width / 2.) {
+            return None;
+        }
         let center = points[points.len() / 2];
         let range = |center: f32, from: f32, length: f32, count: usize| {
             let center = center.clamp(from, from + length);
@@ -731,6 +742,18 @@ mod test {
         };
         assert_eq!(points(1), points(1));
         assert_ne!(points(1), points(2));
+    }
+
+    #[test]
+    fn lines_come_near_between_their_points() {
+        let rect = Rect {
+            bottom_left: P2::new(40., 40.),
+            width: 20.,
+            height: 20.,
+        };
+        let ends = [P2::new(0., 50.), P2::new(100., 50.)];
+        assert!(comes_near(&ends, rect, 1.));
+        assert!(!comes_near(&[ends[0], P2::new(100., 200.)], rect, 1.));
     }
 
     #[test]

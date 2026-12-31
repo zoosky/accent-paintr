@@ -31,8 +31,13 @@ noise = "0.9"
 # Without text, because that is painted as paths.
 resvg = { version = "0.51", default-features = false, features = ["raster-images"], optional = true }
 
+# Fonts of websites.
+wuff = { version = "0.2.10", optional = true }
+
 [features]
-default = ["pixels"]
+default = ["pixels", "woff"]
+# WOFF and WOFF2 files, the fonts of websites.
+woff = ["dep:wuff"]
 # PNG and JPEG files that are painted with the processor.
 pixels = ["dep:resvg"]
 ci = []
