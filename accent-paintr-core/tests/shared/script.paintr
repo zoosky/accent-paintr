@@ -1,0 +1,36 @@
+# Uses all calls of a script, and functions whose last digits depend on the system elsewhere.
+version: 1
+title: Boats in the fog
+note: A test of all calls
+photo: harbor.jpg
+place: top-left
+seed: 42
+---
+background("#0b1020");
+photo();
+let colors = palette("#2f7f86");
+rect(0, 400, W, 230, mix(colors[0], colors[1], 0.3), 0.85);
+for i in 0..12 {
+    let y = 400 + i * 18;
+    let wave = [];
+    for x in 0..25 {
+        wave.push([x * 50, y + noise(x * 0.3, i * 0.7) * 12 + sin(x * 0.9) * 4]);
+    }
+    curve(wave, colors[3], 1 + i * 0.1, 0.5);
+}
+for i in 0..40 {
+    let angle = i * PI / 20;
+    let far = 60 + (i + 1).ln() * 8 + 2 ** (i / 20.0);
+    line([[950, 180], [950 + cos(angle) * far, 180 + sin(angle) * far]], pick(colors), 1.5);
+}
+circle(950, 180, 50, "#f6dfa4");
+for i in 0..60 {
+    let x = random(0, W);
+    let y = random(0, H);
+    if free(x, y) {
+        circle(x, y, 1 + (i % 5) ** 0.5, colors[4], random(0.3, 0.9));
+    }
+}
+let box = title("#f4efe6");
+polygon([[700, 470], [860, 470], [830 + atan(1.0, 3) * 9, 510 + exp(0.3)], [730, 510]], colors[5]);
+line([[box.x, box.y + box.h + 40], [box.x + box.w, box.y + box.h + 40]], "#f4efe6", 2, 0.4);

@@ -2,7 +2,7 @@
 
 use crate::element::Element;
 use crate::{
-    Canvas, Context, Limits, Result, World,
+    Canvas, Context, Limits, Paint, Result, World,
     svg::{self, SvgOptions},
 };
 use rand::SeedableRng;
@@ -13,6 +13,13 @@ pub struct Picture {
     world: World,
     frame: usize,
     canvas: Canvas,
+}
+
+/// Paints everything in the picture again, on a canvas with the same scale.
+impl Paint for Picture {
+    fn paint(&self, canvas: &mut Canvas) {
+        canvas.add_all(&self.canvas);
+    }
 }
 
 impl Picture {
@@ -133,6 +140,11 @@ impl Picture {
     /// Returns the world of the painting.
     pub fn world(&self) -> &World {
         &self.world
+    }
+
+    #[cfg(all(test, feature = "scripts"))]
+    pub(crate) fn canvas_mut(&mut self) -> &mut Canvas {
+        &mut self.canvas
     }
 
     /// Returns what was painted.

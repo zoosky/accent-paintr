@@ -10,6 +10,8 @@ New:
 - `Picture::image_file` returns it as a JPEG or PNG file, painted without a graphics card
 - `plugin/` is a plugin for Accent CMS. It turns a recipe in a `paintr` code block into a picture. Its first release is `plugin-v0.1.0`, see its README
 - Recipes: a few lines of text name a painting, its seed, its size and its parameters. `Paintings` reads them, with limits for the size, the paths and the time. **C** in the preview copies the current values as a recipe
+- A recipe can have a script in place of a style: a short program in the language Rhai below a line `---`. It paints with 14 calls, such as `curve`, `circle` and `noise`, and its title always stays readable. It cannot read files or the network, and its work is limited. `styles::all` also reads such recipes, and `Paintings::with_scripts` adds them to your own paintings. Without the feature `scripts` of the core, there are none
+- The program `accent-paintr` paints a recipe file: `cargo run --release -- storm.paintr --watch`. `run_recipe` does the same in your own program
 - `Font::title` puts a text into a space: it breaks the lines, and finds the largest letters that fit. `bounds` and `outline` tell the painting where the title is
 - `Image::with_look` changes the colors of a photo: `Look::duotone`, `tint`, `gray` and `shade`, each with a strength. `Image::colors` returns its main colors
 - `PlacedImage::title` finds a calm place for a title on a photo, and gives it letters and a shade with sufficient contrast. `contrast` compares two colors

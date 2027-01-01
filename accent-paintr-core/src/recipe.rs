@@ -8,6 +8,9 @@
 //! ```
 //!
 //! This is a small part of YAML. Everything that would mean something else there is an error.
+//!
+//! With the feature `scripts`, a recipe can have a script after the line `---` in place of a style, see
+//! the module `script`.
 
 use crate::{
     Canvas, Context, Image, Limits, Picture, World,
@@ -16,7 +19,7 @@ use crate::{
 use rand_chacha::ChaCha20Rng;
 use std::{collections::HashMap, fmt};
 
-/// Names that belong to the recipe. The last two are for later.
+/// Names that belong to the recipe. The last one is for later.
 const RESERVED: [&str; 7] = [
     "style", "preset", "seed", "width", "height", "version", "script",
 ];
@@ -29,14 +32,19 @@ const FRAME: usize = 1;
 pub struct RecipeError {
     /// The line, starting with 1, if the mistake is in one.
     pub line: Option<usize>,
+    /// The character in the line, starting with 1, if the mistake is in a script.
+    pub column: Option<usize>,
     pub message: String,
 }
 
 impl fmt::Display for RecipeError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self.line {
-            Some(line) => write!(f, "line {}: {}", line, self.message),
-            None => self.message.fmt(f),
+        match (self.line, self.column) {
+            (Some(line), Some(column)) => {
+                write!(f, "line {}, character {}: {}", line, column, self.message)
+            }
+            (Some(line), None) => write!(f, "line {}: {}", line, self.message),
+            (None, _) => self.message.fmt(f),
         }
     }
 }
@@ -53,6 +61,7 @@ impl Line {
     fn error(&self, message: impl Into<String>) -> RecipeError {
         RecipeError {
             line: Some(self.number),
+            column: None,
             message: message.into(),
         }
     }
@@ -74,6 +83,7 @@ fn read(recipe: &str) -> Result<Vec<Line>, RecipeError> {
     for (i, line) in recipe.lines().enumerate() {
         let error = |message: String| RecipeError {
             line: Some(i + 1),
+            column: None,
             message,
         };
         let content = line.trim_matches([' ', '\t']);
@@ -244,6 +254,9 @@ pub struct RecipeOptions<'a> {
     pub size: (f32, f32),
     /// The pixels for each unit of the width and height.
     pub scale: f32,
+    /// The size, the scale and the seed, if they do not come from the recipe and the fields above. A
+    /// preview uses it to show other seeds.
+    pub world: Option<World>,
     pub limits: Limits,
     /// Returns the photo with the name in the recipe, for example from `Image::load` or
     /// `Image::linked`. Recipes can come from other people, so check the name, and the size of the
@@ -257,13 +270,16 @@ impl Default for RecipeOptions<'_> {
         Self {
             size: (1200., 630.),
             scale: 1.,
+            world: None,
             limits: Limits::default(),
             photos: &|_| anyhow::bail!("photos are not possible here"),
         }
     }
 }
 
+/// Only the painting for scripts gets a text, which is the whole recipe.
 type PaintFn = dyn Fn(
+    &str,
     World,
     &[Value],
     &Limits,
@@ -290,6 +306,9 @@ struct Prepared<'a> {
 #[derive(Default)]
 pub struct Paintings {
     paintings: Vec<Painting>,
+    /// Paints recipes that have a script.
+    #[cfg(feature = "scripts")]
+    scripts: Option<Painting>,
 }
 
 impl Paintings {
@@ -329,12 +348,35 @@ impl Paintings {
             name: name.to_string(),
             parameters,
             presets: vec![],
-            paint: Box::new(move |world, values, limits, photos| {
+            paint: Box::new(move |_, world, values, limits, photos| {
                 let mut values = P::from_values(values);
                 for photo in values.photos() {
                     photo.load(photos)?;
                 }
                 Picture::paint_within(limits, world, FRAME, |world, rng| setup(world, values, rng))
+            }),
+        });
+        self
+    }
+
+    /// Permits recipes with a script in place of a style. The texts have these fonts.
+    #[cfg(feature = "scripts")]
+    pub fn with_scripts(mut self, fonts: impl Into<crate::styles::Fonts>) -> Self {
+        let fonts = fonts.into();
+        self.scripts = Some(Painting {
+            name: "script".to_string(),
+            parameters: crate::styles::Scripted::parameters(),
+            presets: vec![],
+            paint: Box::new(move |recipe, world, values, limits, photos| {
+                let mut look = crate::styles::Scripted::from_values(values);
+                for photo in look.photos() {
+                    photo.load(photos)?;
+                }
+                let (_, script) = crate::script::split(recipe);
+                let script = script.expect("only recipes with a script come here");
+                Picture::paint_within(limits, world, FRAME, |world, rng| {
+                    crate::styles::scripted(&fonts, world, look, script, limits, rng)
+                })
             }),
         });
         self
@@ -386,13 +428,14 @@ impl Paintings {
             let mut parameters = painting.parameters.iter();
             parameters.any(|p| p.name == name && p.kind == Kind::Photo)
         };
-        (painting.paint)(world, &values, &options.limits, &|name| {
+        (painting.paint)(recipe, world, &values, &options.limits, &|name| {
             (options.photos)(name).map_err(|e| {
                 let line = lines
                     .iter()
                     .find(|line| line.text == name && is_photo(&line.name));
                 RecipeError {
                     line: line.map(|line| line.number),
+                    column: None,
                     message: format!("could not use the photo {:?}: {:#}", name, e),
                 }
                 .into()
@@ -407,6 +450,23 @@ impl Paintings {
     }
 
     fn prepare(&self, recipe: &str, options: &RecipeOptions) -> crate::Result<Prepared<'_>> {
+        #[cfg(feature = "scripts")]
+        if let (above, Some(_)) = crate::script::split(recipe)
+            && let Some(scripts) = &self.scripts
+        {
+            let lines = read(above)?;
+            if let Some(line) = lines
+                .iter()
+                .find(|l| ["style", "preset"].contains(&&*l.name))
+            {
+                let message = format!(
+                    "a recipe with a script has no {}, delete this line",
+                    line.name
+                );
+                return Err(line.error(message).into());
+            }
+            return Ok(Self::prepare_with(scripts, lines, options)?);
+        }
         let lines = read(recipe)?;
         let line = |name: &str| lines.iter().find(|line| line.name == name);
         let names: Vec<_> = self.paintings.iter().map(|p| p.name.as_str()).collect();
@@ -415,6 +475,7 @@ impl Paintings {
             let message = format!("a recipe needs a line with its style, one of {}", names);
             return Err(RecipeError {
                 line: None,
+                column: None,
                 message,
             }
             .into());
@@ -424,7 +485,15 @@ impl Paintings {
             .iter()
             .find(|painting| painting.name == style.text)
             .ok_or_else(|| style.wrong_value(&format!("it has to be one of {}", names)))?;
+        Ok(Self::prepare_with(painting, lines, options)?)
+    }
 
+    fn prepare_with<'a>(
+        painting: &'a Painting,
+        lines: Vec<Line>,
+        options: &RecipeOptions,
+    ) -> Result<Prepared<'a>, RecipeError> {
+        let line = |name: &str| lines.iter().find(|line| line.name == name);
         let mut world = World {
             scale: options.scale,
             ..World::new(options.size.0, options.size.1, 0)
@@ -442,7 +511,7 @@ impl Paintings {
                     [] => format!("the style {} has no presets", painting.name),
                     _ => format!("it has to be one of {}", names.join(", ")),
                 };
-                return Err(line.wrong_value(&possible).into());
+                return Err(line.wrong_value(&possible));
             };
             for (place, value) in preset {
                 values[*place] = value.clone();
@@ -458,19 +527,30 @@ impl Paintings {
                 }
                 "width" => world.width = read_length(line)?,
                 "height" => world.height = read_length(line)?,
+                #[cfg(feature = "scripts")]
+                "version" if painting.name == "script" => {
+                    if line.text != crate::script::VERSION {
+                        let possible = format!("this program knows {}", crate::script::VERSION);
+                        return Err(line.wrong_value(&possible));
+                    }
+                }
                 name => {
                     let place = painting.parameters.iter().position(|p| p.name == name);
                     let Some(place) = place else {
                         let possible = painting.parameters.iter().map(|p| p.name);
                         let possible: Vec<_> =
                             possible.chain(["seed", "width", "height"]).collect();
+                        let what = match painting.name.as_str() {
+                            "script" => "a recipe with a script".to_string(),
+                            style => format!("the style {}", style),
+                        };
                         let message = format!(
-                            "the style {} has no {}, but it has {}",
-                            painting.name,
+                            "{} has no {}, but it has {}",
+                            what,
                             name,
                             possible.join(", ")
                         );
-                        return Err(line.error(message).into());
+                        return Err(line.error(message));
                     };
                     values[place] = painting.parameters[place]
                         .parse(&line.text)
@@ -488,7 +568,7 @@ impl Paintings {
         }
         Ok(Prepared {
             painting,
-            world,
+            world: options.world.unwrap_or(world),
             values,
             lines,
         })

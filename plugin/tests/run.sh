@@ -44,6 +44,7 @@ build output
 build output-2
 pictures=output/pictures/index.html
 cmp "$pictures" output-2/pictures/index.html || fail "two builds differ"
+cmp output/scripts/index.html output-2/scripts/index.html || fail "two builds with scripts differ"
 
 count "$pictures" 'viewBox="0 0 1200 630"' 11
 count "$pictures" 'width="600" height="315"' 1
@@ -79,6 +80,18 @@ for message in \
     grep -q "$message" "$mistakes" || fail "the page does not say: $message"
 done
 
+# Scripts. A mistake in one does not change the next picture.
+scripts=output/scripts/index.html
+count "$scripts" 'viewBox="0 0 1200 630"' 2
+count "$scripts" 'data-kind="warning-box"' 5
+for message in \
+    'paintr, line [0-9]*[,)].*the script needs too much memory' \
+    'paintr, line 4[,)].*the script has more than 30 million steps' \
+    'paintr, line 5[,)].*the script took too long' \
+    'paintr, line 4[,)].*needs a color, such as .*&lt;b&gt;red' \
+    'paintr, line 4[,)].*write `if a { b } else { c }`'; do
+    grep -q "$message" "$scripts" || fail "the page does not say: $message"
+done
 # Without the pictures of the last build, or else the plugin has nothing to paint.
 rm -rf .accent .diagram-cache served.html
 # Another server at this address would answer in place of the one with this plugin.
@@ -96,6 +109,8 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 [ -f served.html ] || fail "accent serve does not answer: $(cat serve.log)"
 count served.html 'viewBox="0 0 1200 630"' 11
+curl -fsSk "https://127.0.0.1:$port/scripts/" -o served.html
+count served.html 'viewBox="0 0 1200 630"' 2
 for page in trips/glacier de/trips/glacier trips/A%20walk%20%26%20more; do
     curl -fsSk "https://127.0.0.1:$port/$page/" -o served.html
     addresses=$(grep -oE '<image [^>]*href="[^"]*' served.html | sed 's/.*href="//; s/&amp;/\&/g')

@@ -206,12 +206,17 @@ parameters! {
 mod layers;
 mod network;
 mod print;
+#[cfg(feature = "scripts")]
+mod scripted;
 
 pub use self::{
     layers::{Layers, layers},
     network::{Network, network},
     print::{Print, print},
 };
+
+#[cfg(feature = "scripts")]
+pub(crate) use self::scripted::{Scripted, scripted};
 
 /// The fonts of a picture, such as those of the website that shows it.
 #[derive(Debug, Clone)]
@@ -232,11 +237,16 @@ impl From<&Font> for Fonts {
 }
 
 /// Returns all styles for recipes, with their texts in these fonts. One [`Font`] is enough.
+///
+/// With the feature `scripts`, recipes can also have a script.
 pub fn all(fonts: impl Into<Fonts>) -> Paintings {
     let fonts = fonts.into();
     let [for_rings, for_field, for_strokes, for_blocks] = [(); 4].map(|()| fonts.clone());
     let [for_layers, for_print, for_network] = [(); 3].map(|()| fonts.clone());
-    Paintings::new()
+    let paintings = Paintings::new();
+    #[cfg(feature = "scripts")]
+    let paintings = paintings.with_scripts(fonts);
+    paintings
         .add("rings", move |world, look, rng| {
             rings(&for_rings, world, look, rng)
         })

@@ -13,6 +13,7 @@ use std::{any::Any, rc::Rc};
 
 /// A path and how it is painted. Its numbers are those of the painting, multiplied with the scale of
 /// the canvas.
+#[derive(Clone)]
 pub struct Element {
     pub path: Path,
     pub color: LinSrgba,

@@ -32,6 +32,23 @@ plugins:
   directory: "./plugins"
 ```
 
+## Scripts
+
+Below a line `---`, a recipe can have a script in place of a style:
+
+````markdown
+```paintr
+title: The quiet hours before a storm
+---
+background("#0b1020");
+for i in 0..40 {
+    circle(random(0, W), random(0, H), random(1, 30), "#4e8098", 0.5);
+}
+```
+````
+
+The guide has [all calls](https://zoosky.github.io/accent-paintr/posts/scripts/). Version 0.1.0 does not have them yet.
+
 ## Photos
 
 ```yaml
@@ -62,6 +79,7 @@ plugins:
 - Accent 0.30.0-rc.9 makes the smaller photos. It does not turn photos from phones that are stored on their side, and transparent parts get black. After you replace a photo, run `accent build --clean`.
 - Two photos beside an article need different names. `storm.jpg` and `storm.png` give the same file in `accent build`.
 - A picture can have 2 MB, 16 million pixels, 100,000 paths and 3 seconds. A web server compresses the SVG to about a third.
+- A script can have 30 million steps, 20,000 shapes and about 32 MB of memory. Lists with thousands of points are slow.
 - The SVG is a part of the page, so each reader loads all of it. `print` has up to 1.8 MB, and 200 kB with `preset: bold`. The preset `fine` can be too large for `strokes` and `print`.
 - `weight: bold` makes the title bold. Italic letters and single bold words are not possible.
 - The font is Instrument Sans, for Latin letters. It has the [SIL Open Font License](../examples/docs_text/OFL.txt).

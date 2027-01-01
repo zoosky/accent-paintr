@@ -16,6 +16,7 @@ mod paper;
 mod preview;
 mod progress;
 mod raster;
+mod recipes;
 mod render;
 mod settings;
 mod video;
@@ -38,6 +39,7 @@ pub mod prelude {
 pub use self::{
     gpu::{Gpu, Shader},
     paper::PaperSize,
+    recipes::{RecipeArguments, run_recipe},
     shaders::ShaderProgram,
 };
 pub use accent_paintr_core::{
@@ -66,7 +68,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 use video::Video;
-use watch::{State, Watcher};
+use watch::{State, Watched, Watcher};
 
 /// Command line options for a painting run.
 ///
@@ -242,7 +244,8 @@ pub fn run_fn<F>(
 where
     F: FnMut(Context, &mut Canvas),
 {
-    run_loop(options, Controls::default(), |gpu, world, _, rng| {
+    let controls = Controls::default();
+    run_loop(options, controls, Watched::Code, |gpu, world, _, rng| {
         f(gpu, world, rng)
     })
 }
@@ -264,23 +267,28 @@ where
     let controls = Controls::new(&parameters);
     // A slider must not read large photos again.
     let known = RefCell::new(HashMap::new());
-    run_loop(options, controls, |gpu, world, values, rng| {
-        let mut parameters = P::from_values(values);
-        let mut photos = HashMap::new();
-        for photo in parameters.photos() {
-            photo.load(|name| {
-                let key = (name.to_string(), change_time(name));
-                let image = match known.borrow().get(&key) {
-                    Some(image) => Image::clone(image),
-                    None => Image::load(name)?,
-                };
-                photos.insert(key, image.clone());
-                Ok(image)
-            })?;
-        }
-        *known.borrow_mut() = photos;
-        f(gpu, world, parameters, rng)
-    })
+    run_loop(
+        options,
+        controls,
+        Watched::Code,
+        |gpu, world, values, rng| {
+            let mut parameters = P::from_values(values);
+            let mut photos = HashMap::new();
+            for photo in parameters.photos() {
+                photo.load(|name| {
+                    let key = (name.to_string(), change_time(name));
+                    let image = match known.borrow().get(&key) {
+                        Some(image) => Image::clone(image),
+                        None => Image::load(name)?,
+                    };
+                    photos.insert(key, image.clone());
+                    Ok(image)
+                })?;
+            }
+            *known.borrow_mut() = photos;
+            f(gpu, world, parameters, rng)
+        },
+    )
 }
 
 /// Returns when a file was changed, if that is known.
@@ -293,6 +301,7 @@ fn change_time(file: &str) -> Option<SystemTime> {
 fn run_loop<F>(
     mut options: Options,
     mut controls: Controls,
+    watched: Watched,
     f: impl Fn(Gpu, World, &[ParameterValue], &mut ChaCha20Rng) -> Result<F>,
 ) -> Result<()>
 where
@@ -348,7 +357,7 @@ where
     let is_watched = options.watch && options.output.is_none();
     let resumed = State::resume().filter(|_| is_watched);
     let watcher = is_watched
-        .then(|| Watcher::start(resumed.is_some()))
+        .then(|| Watcher::start(&watched, resumed.is_some()))
         .transpose()?;
     if resumed.is_some() {
         controls.restore(&State::resume_parameters()[1]);
@@ -436,11 +445,17 @@ where
         );
     }
 
-    let mut seeds = Seeds::new(resumed.map_or(options.world.seed, |state| state.seed));
+    let changed_seed = resumed
+        .map(|state| (state.seed, state.first_seed))
+        .filter(|(seed, first)| seed != first);
+    let mut seeds = Seeds::new(changed_seed.map_or(options.world.seed, |(seed, _)| seed));
     let mut shown_seed = None;
     let mut was_shown = false;
     if resumed.is_some() {
-        preview::tell("started again with the new code");
+        preview::tell(&match watched {
+            Watched::Code => "started again with the new code".to_string(),
+            Watched::Recipe(_) => "the recipe has changed".to_string(),
+        });
     } else if options.output.is_none() {
         preview::tell(preview::KEYS);
         if !controls.borrow().parameters.is_empty() {
@@ -527,7 +542,7 @@ where
                         eprintln!("Error: {:?}", e);
                     }
                     let what = match (&watcher, now.parameters.is_empty()) {
-                        (Some(_), true) => "the code",
+                        (Some(_), true) => watched.name(),
                         (Some(_), false) => "the code or a parameter",
                         (None, _) => "a parameter",
                     };
@@ -552,6 +567,7 @@ where
             }
             let state = State {
                 seed: seeds.current(),
+                first_seed: options.world.seed,
                 web_colors: web.is_on,
                 window: window.state((output_width, output_height)),
             };

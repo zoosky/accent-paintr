@@ -36,6 +36,8 @@ pub mod picture;
 pub mod pixels;
 pub mod place;
 pub mod recipe;
+#[cfg(feature = "scripts")]
+pub mod script;
 pub mod strokes;
 pub mod styles;
 pub mod svg;

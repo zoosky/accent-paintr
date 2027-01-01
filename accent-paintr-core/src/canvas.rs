@@ -95,6 +95,9 @@ pub struct Limits {
     pub points: usize,
     /// Returns whether painting took too long. It runs often, once for each path.
     pub stop: Option<Rc<dyn Fn() -> bool>>,
+    /// Returns whether there is too little memory left to go on. Only scripts need it, because they can
+    /// have any number of lists. It runs often.
+    pub full: Option<Rc<dyn Fn() -> bool>>,
 }
 
 impl Default for Limits {
@@ -105,6 +108,7 @@ impl Default for Limits {
             paths: 100_000,
             points: 2_000_000,
             stop: None,
+            full: None,
         }
     }
 }
@@ -179,6 +183,11 @@ impl Canvas {
         &self.elements
     }
 
+    #[cfg(all(test, feature = "scripts"))]
+    pub(crate) fn elements_mut(&mut self) -> &mut Vec<Element> {
+        &mut self.elements
+    }
+
     /// What the numbers of the elements are multiplied with.
     pub fn scale(&self) -> f32 {
         self.scale
@@ -209,6 +218,19 @@ impl Canvas {
     /// Paints an element.
     pub fn paint(&mut self, element: impl Paint) {
         element.paint(self);
+    }
+
+    /// Adds what another canvas with the same scale has.
+    pub(crate) fn add_all(&mut self, other: &Canvas) {
+        if self.scale != other.scale {
+            let problem = "a picture can only be painted again with the same scale";
+            self.problem.get_or_insert(problem.to_string());
+            return;
+        }
+        if self.count(other.paths, other.points) {
+            self.elements.extend_from_slice(&other.elements);
+            self.description = other.description.clone();
+        }
     }
 
     /// Sets the current color. Shaders also get values outside of 0 to 1.

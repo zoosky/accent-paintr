@@ -1237,6 +1237,48 @@ fn seeds_do_not_repeat_at_the_end(output: &Path) {
     fails_with("half", &args, "there is no seed after");
 }
 
+/// The program for recipe files, which is not this one.
+fn recipe_files_are_painted(output: &Path) {
+    let folder = output.join("recipes");
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("wind.paintr");
+    let run = |recipe: &str, arguments: &[&str]| {
+        fs::write(&file, recipe).unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_accent-paintr"));
+        command.arg(&file).arg("--output").arg(&folder);
+        command.args(arguments).output().unwrap()
+    };
+    let recipe = "title: Wind\nseed: 5\nwidth: 400\nheight: 300\n---\nbackground(\"#ff0000\");";
+    let size = |name: &str| {
+        let content = fs::read(folder.join(name)).unwrap();
+        Image::from_bytes(content).unwrap().size()
+    };
+    assert!(run(recipe, &[]).status.success());
+    assert_eq!(size("5_1.png"), (400, 300));
+    // The command line is stronger.
+    assert!(
+        run(recipe, &["--seed", "6", "--width", "200", "--scale", "2"])
+            .status
+            .success()
+    );
+    assert_eq!(size("6_1.png"), (400, 600));
+    assert!(
+        run("style: rings\ntitle: Wind", &["--seed", "7"])
+            .status
+            .success()
+    );
+    assert_eq!(size("7_1.png"), (1200, 630));
+
+    let wrong = run("title: Wind\n---\ncircle(1);", &[]);
+    assert!(!wrong.status.success());
+    let message = String::from_utf8(wrong.stderr).unwrap();
+    assert!(
+        message.contains("line 3, character 1: `circle` is written as"),
+        "{}",
+        message
+    );
+}
+
 fn main() -> Result<()> {
     if let Ok(name) = env::var("PAINTING") {
         if name == "parameters" {
@@ -1282,7 +1324,8 @@ fn main() -> Result<()> {
     }
 
     let output = env::temp_dir().join(format!("accent-paintr-painting-{}", std::process::id()));
-    let tests: [(&str, Test); 30] = [
+    let tests: [(&str, Test); 31] = [
+        ("recipe_files_are_painted", recipe_files_are_painted),
         ("parameters_are_saved", parameters_are_saved),
         ("gif_files_have_all_frames", gif_files_have_all_frames),
         ("mp4_files_have_all_frames", mp4_files_have_all_frames),

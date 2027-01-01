@@ -48,6 +48,10 @@ def main():
     part("accent-paintr", (FOLDER / "../license.md").read_text(encoding="utf-8"))
     part("The font Instrument Sans", (FOLDER / "../examples/docs_text/OFL.txt").read_text(encoding="utf-8"))
     for text, names in sorted(texts.items(), key=lambda item: sorted(item[1])):
+        if text.startswith("Mozilla Public License"):
+            # This license asks for the place of the source. The plugin uses it without a change.
+            links = [f"https://crates.io/crates/{name.replace(' ', '/')}" for name in sorted(names)]
+            text = f"The source is at {', '.join(links)}\n\n{text}"
         part(", ".join(sorted(names)), text)
 
 

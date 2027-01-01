@@ -169,6 +169,17 @@ fn paint(recipe: &str) -> std::result::Result<(), String> {
 }
 
 #[test]
+fn the_page_about_scripts_has_all_calls() {
+    let page = fs::read_to_string(root().join("docs/content/posts/scripts/default.md")).unwrap();
+    let table = accent_paintr_core::script::table();
+    assert!(
+        page.contains(&table),
+        "the table of the page has to be:\n\n{}",
+        table
+    );
+}
+
+#[test]
 fn code_blocks_match_the_code() {
     let mut rust = read_files(&root().join("examples"), "rs");
     // Cargo only compiles `examples/*.rs` and `examples/*/main.rs`.

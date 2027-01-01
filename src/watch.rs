@@ -30,6 +30,9 @@ const INTERVAL: Duration = Duration::from_millis(300);
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct State {
     pub seed: u64,
+    /// The seed that the program started with. If a person has not changed the seed, the next program
+    /// starts with its own, because a recipe file can have another one now.
+    pub first_seed: u64,
     /// Whether it shows the colors of the web.
     pub web_colors: bool,
     pub window: WindowState,
@@ -64,6 +67,7 @@ impl State {
         }
         let words = &mut text.split(' ');
         let seed = next(words)?;
+        let first_seed = next(words)?;
         let web_colors = next(words)?;
         let picture = (next(words)?, next(words)?);
         let size = (next(words)?, next(words)?);
@@ -77,6 +81,7 @@ impl State {
         };
         Some(Self {
             seed,
+            first_seed,
             web_colors,
             window,
         })
@@ -90,8 +95,15 @@ impl State {
             has_focus,
         } = self.window;
         let mut text = format!(
-            "{} {} {} {} {} {} {}",
-            self.seed, self.web_colors, picture.0, picture.1, size.0, size.1, has_focus
+            "{} {} {} {} {} {} {} {}",
+            self.seed,
+            self.first_seed,
+            self.web_colors,
+            picture.0,
+            picture.1,
+            size.0,
+            size.1,
+            has_focus
         );
         if let Some((x, y)) = position {
             text += &format!(" {} {}", x, y);
@@ -100,7 +112,26 @@ impl State {
     }
 }
 
-/// Watches the code of the running painting.
+/// What can change while a preview is open.
+#[derive(Debug, Clone)]
+pub enum Watched {
+    /// The code of the painting, which has to be built.
+    Code,
+    /// A file that the program reads when it starts.
+    Recipe(PathBuf),
+}
+
+impl Watched {
+    /// How messages name it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Code => "the code",
+            Self::Recipe(_) => "the recipe",
+        }
+    }
+}
+
+/// Watches the code of the running painting, or its recipe.
 pub struct Watcher {
     program: PathBuf,
     is_ready: Arc<AtomicBool>,
@@ -108,10 +139,45 @@ pub struct Watcher {
 
 impl Watcher {
     /// If this program has replaced another one, files may have changed since it was built.
-    pub fn start(is_replacement: bool) -> Result<Self> {
+    pub fn start(watched: &Watched, is_replacement: bool) -> Result<Self> {
         if !cfg!(unix) {
             bail!("--watch works only on macOS and Linux");
         }
+        match watched {
+            Watched::Code => Self::watch_code(is_replacement),
+            Watched::Recipe(file) => Self::watch_file(file),
+        }
+    }
+
+    /// The same program reads the file again. So a change of its size or its seed works like a new start.
+    fn watch_file(file: &Path) -> Result<Self> {
+        let program = env::current_exe()?;
+        let is_ready = Arc::new(AtomicBool::new(false));
+        // Some editors replace the file, so for a moment there is none.
+        let content = |file: &Path| fs::read(file).ok();
+        let first = content(file);
+        thread::spawn({
+            let (file, is_ready) = (file.to_path_buf(), is_ready.clone());
+            move || {
+                loop {
+                    thread::sleep(INTERVAL);
+                    let now = content(&file);
+                    if now.is_none() || now == first {
+                        continue;
+                    }
+                    // It can be written in several parts.
+                    thread::sleep(INTERVAL / 3);
+                    if content(&file) == now {
+                        is_ready.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                }
+            }
+        });
+        Ok(Self { program, is_ready })
+    }
+
+    fn watch_code(is_replacement: bool) -> Result<Self> {
         let program = env::current_exe()?;
         let project = env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
         let list = PathBuf::from([program.as_os_str(), ".d".as_ref()].join("".as_ref()));
@@ -192,10 +258,10 @@ impl Watcher {
     }
 }
 
-/// Waits for new code after a mistake that comes before the window, and then starts it. The new
+/// Waits for a change after a mistake that comes before the window, and then starts it. The new
 /// program gets the same state as this one.
-pub fn start_again() -> ! {
-    let error = match Watcher::start(true) {
+pub fn start_again(watched: &Watched) -> ! {
+    let error = match Watcher::start(watched, true) {
         Ok(watcher) => {
             while !watcher.is_ready() {
                 thread::sleep(INTERVAL);
@@ -347,6 +413,7 @@ mod test {
         for position in [None, Some((-1200.5, 40.))] {
             let state = State {
                 seed: u64::MAX,
+                first_seed: 3,
                 web_colors: true,
                 window: WindowState {
                     picture: (512, 650),

@@ -34,8 +34,15 @@ resvg = { version = "0.51", default-features = false, features = ["raster-images
 # Fonts of websites.
 wuff = { version = "0.2.10", optional = true }
 
+# Scripts in recipes. No modules, so a script cannot read other files, and no clock.
+rhai = { version = "1.28", default-features = false, features = ["std", "no_module", "no_time"], optional = true }
+# Its functions give the same numbers on all systems. Those of the standard library do not.
+libm = { version = "0.2", default-features = false, optional = true }
+
 [features]
-default = ["pixels", "woff"]
+default = ["pixels", "woff", "scripts"]
+# Recipes with a script after the line `---`.
+scripts = ["dep:rhai", "dep:libm"]
 # WOFF and WOFF2 files, the fonts of websites.
 woff = ["dep:wuff"]
 # PNG and JPEG files that are painted with the processor.

@@ -3,6 +3,7 @@
 #[allow(warnings)]
 #[rustfmt::skip]
 mod bindings;
+mod memory;
 mod photo;
 
 use accent_paintr_core::{prelude::*, recipe::RecipeError};
@@ -47,6 +48,7 @@ fn paint(input: &RenderInput) -> std::result::Result<RenderOutput, Diagnostic> {
     let options = RecipeOptions {
         limits: Limits {
             stop: Some(Rc::new(move || start.elapsed() > LONGEST)),
+            full: Some(Rc::new(memory::is_full)),
             ..Limits::default()
         },
         ..RecipeOptions::default()
@@ -82,7 +84,10 @@ fn paint(input: &RenderInput) -> std::result::Result<RenderOutput, Diagnostic> {
     });
     // Accent only shows a suggestion if the mistake is in a line.
     let svg = svg.map_err(|error| {
-        diagnostic(&error.context("the picture is too large, try `preset: bold`"))
+        diagnostic(&error.context(match input.source.contains("\n---") {
+            true => "the picture is too large, paint fewer shapes",
+            false => "the picture is too large, try `preset: bold`",
+        }))
     })?;
     // Themes know nothing about these pictures: not that they can be too wide, and not the space around them.
     let svg = svg.replacen(
@@ -126,7 +131,9 @@ fn diagnostic(error: &anyhow::Error) -> Diagnostic {
             None => format!("{error:#}"),
         },
         line: recipe.and_then(|error| error.line).map(|line| line as u32),
-        col: None,
+        col: recipe
+            .and_then(|error| error.column)
+            .map(|column| column as u32),
         length: None,
         expected: None,
         suggestion: None,

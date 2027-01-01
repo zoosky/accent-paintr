@@ -192,7 +192,7 @@ The title in the picture does not replace the title of the article. Always write
 
 ## Your Own Style
 
-For your own design, make a plugin with a painting in Rust. The folder `plugin/template` of the repository is a complete plugin with one style. Make a copy of it, and build it:
+For your own design, write a [script](/posts/scripts) in the article. For a design that needs more than the calls of a script, make a plugin with a painting in Rust. The folder `plugin/template` of the repository is a complete plugin with one style. Make a copy of it, and build it:
 
 ```bash
 cp -R accent-paintr/plugin/template my-paintings

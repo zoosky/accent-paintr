@@ -42,13 +42,17 @@ jobs:
     # Without the plugin, Accent shows the recipes as text and reports no error.
     - name: Check the pictures of the plugin
       run: |
-        page=docs/output/posts/accent-cms/index.html
-        recipes=$(grep -c '^```paintr$' docs/content/posts/accent-cms/default.md)
-        # One more recipe is the text in the first code block.
-        pictures=$(grep -o '<svg style="max-width' "$page" | wc -l)
-        echo "$recipes recipes, $pictures pictures"
-        [ "$pictures" -eq $((recipes - 1)) ]
-        ! grep -q 'data-kind="warning-box"' "$page"
+        for name in accent-cms scripts; do
+          page=docs/output/posts/$name/index.html
+          source=docs/content/posts/$name/default.md
+          recipes=$(grep -c '^```paintr$' "$source")
+          # The page shows some of them as text, in a block with four backticks.
+          texts=$(grep -c '^````markdown$' "$source")
+          pictures=$(grep -o '<svg style="max-width' "$page" | wc -l)
+          echo "$name: $recipes recipes, $texts as text, $pictures pictures"
+          [ "$pictures" -eq $((recipes - texts)) ]
+          if grep -q 'data-kind="warning-box"' "$page"; then exit 1; fi
+        done
     - name: Upload site
       uses: actions/upload-pages-artifact@v5
       with:

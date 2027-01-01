@@ -9,7 +9,8 @@ name = "accent-paintr-plugin"
 version = "0.1.0"
 edition = "2024"
 # The font Instrument Sans in it has the SIL Open Font License, see examples/docs_text/OFL.txt.
-license = "MIT AND OFL-1.1"
+# The library smartstring, which Rhai needs, has the Mozilla Public License.
+license = "MIT AND MPL-2.0 AND OFL-1.1"
 description = "Paints illustrations for articles from a few lines of text"
 publish = false
 
@@ -17,7 +18,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-accent-paintr-core = { path = "../accent-paintr-core", default-features = false }
+accent-paintr-core = { path = "../accent-paintr-core", default-features = false, features = ["scripts"] }
 anyhow = "1"
 wit-bindgen-rt = { version = "0.44.0", features = ["bitflags"] }
 

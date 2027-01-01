@@ -19,6 +19,7 @@ frame by frame, with repeatable RNG seeds and per-path GLSL shaders.
 src/                    the desktop tool: window, graphics card, command line
   lib.rs                crate root: Options CLI, run_fn/run, prelude; exports the core
   brushes.rs            values and textures for the shaders of gradients and images
+  recipes.rs, main.rs   the program accent-paintr, which paints a recipe file
   raster.rs             Path rasterizer — turns vector paths into GPU vertices
   gpu.rs                GPU handle (wgpu), painting and reading pictures
   glsl.rs               loads GLSL with #include, and adapts it from OpenGL to wgpu
@@ -56,6 +57,8 @@ accent-paintr-core/     what a picture is; no window, no graphics card, no comma
   src/title.rs          Title, TitleStyle — a text in several lines that fits a space
   src/parameters.rs     Parameters, Choice, Photo — names, kinds and limits of parameters
   src/recipe.rs         Paintings — reads and writes recipes, and paints them within limits
+  src/script.rs         scripts in recipes (feature `scripts`): in script/, calls.rs has the calls and the limits,
+                        shapes.rs what they paint, and shade.rs keeps the title readable
   src/svg.rs            Svg — the paths as an SVG file; SvgOptions — for web pages
   src/encode.rs         painted pixels as sRGB, and texts in PNG files
   src/pixels.rs         JPEG and PNG files without a graphics card (resvg), feature `pixels`; the
@@ -63,6 +66,7 @@ accent-paintr-core/     what a picture is; no window, no graphics card, no comma
   examples/             docs_other_programs.rs, docs_recipes.rs and docs_styles.rs, the code of pages in
                         docs/content/; styles_sheet.rs paints all styles, titles and photos
   tests/shared/         a painting that the tests of both crates paint, and its SVG for web pages
+  tests/shared/script.* a recipe that uses all calls, and its SVG
   tests/wasi.mjs        runs the tests in WebAssembly with Node.js
 accent-paintr_derive/   proc-macro crate: the derives UniformSet, Parameters and Choice
 plugin/                 the plugin for Accent CMS: recipes in `paintr` code blocks. Its own workspace, because it
@@ -120,6 +124,10 @@ cargo run --example simple       # run an example (opens a window)
   shader as a `CustomShader`, which only the desktop tool can read. CI checks the dependencies.
 - `tests/shared/harbor.svg` has to be the same on all systems. After a wanted change, write it again
   with `UPDATE=1 cargo test -p accent-paintr-core`, and look at it in a browser.
+- Scripts are in articles for years. Add calls, but do not change what one does. `tests/shared/script.svg` has to be
+  the same on all systems. So `script/` uses `libm`, and not `sin` or `powf` of the standard library.
+- After a change of the calls, copy the table from the message of `cargo test --test docs` into
+  `docs/content/posts/scripts/`. `script::describe()` is the page for agents that write scripts.
 - `tests/pixels.rs` compares the pixels of a JPEG file with a number, also on all systems. If it changes
   after an update of resvg, look at the picture before you write the new number.
 - The derives name the crate `accent_paintr`. Programs that only use the core rename it in their
@@ -150,7 +158,7 @@ accent serve      # dev server (HTTPS, hot reload)
 accent content move <FROM_URL> <TO_URL>   # move a page (keeps the shape)
 ```
 
-The chapter `posts/accent-cms` needs the plugin, or else it shows the recipes as text and no error:
+The chapters `posts/accent-cms` and `posts/scripts` need the plugin, or else it shows the recipes as text and no error:
 
 ```bash
 plugin/pack.sh && mkdir -p docs/plugins && cp -R plugin/target/stage/accent-paintr docs/plugins/

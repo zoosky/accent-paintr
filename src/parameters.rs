@@ -4,7 +4,7 @@ pub use accent_paintr_core::parameters::*;
 
 use crate::{
     Options, World, preview,
-    watch::{self, State},
+    watch::{self, State, Watched},
 };
 use accent_paintr_core::recipe;
 use clap::{
@@ -105,7 +105,7 @@ impl Options {
                     let _ = e.print();
                 }
                 preview::tell("the painting cannot start, change the code to go on");
-                watch::start_again()
+                watch::start_again(&Watched::Code)
             }
         };
         let mut controls = Controls::new(&parameters);
