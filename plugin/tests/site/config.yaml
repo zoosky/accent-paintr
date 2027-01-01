@@ -16,8 +16,5 @@ site:
 plugins:
   enabled: true
   directory: "./plugins"
-  config:
-    accent-paintr:
-      languages: ["de"]
 diagrams:
   render_mode: server

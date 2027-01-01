@@ -165,16 +165,7 @@ The plugin cannot see the photo, thus it does not know where the calm parts are.
 
 The photo can also have an address on your website that starts with `/media/` or `/content-media/`. Photos from other websites are not possible.
 
-If your website has more than one language, write the other languages in `config.yaml`. Then translated pages find the photos:
-
-```yaml
-plugins:
-  enabled: true
-  directory: "./plugins"
-  config:
-    accent-paintr:
-      languages: ["de"]
-```
+For photos, use Accent 0.30.0-rc.10 and version 0.2.1 of the plugin, or later versions. Older versions do not find the photos of some pages, for example of translated pages.
 
 Photo: © 2026 Zoo Sky. All rights reserved.
 

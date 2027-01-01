@@ -32,6 +32,8 @@ photos=../examples/photos
 mkdir -p tests/site/media
 cp "$photos/glacier.jpg" tests/site/content/01.trips/02.glacier/
 cp "$photos/glacier.jpg" "tests/site/content/01.trips/A walk & more/"
+cp "$photos/glacier.jpg" tests/site/content/01.trips/
+cp "$photos/glacier.jpg" tests/site/content/moved/
 cp "$photos/lake.jpg" "tests/site/content/01.trips/02.glacier/Zürich & lake #1.jpg"
 cp "$photos/fog.jpg" tests/site/media/shared.jpg
 cd tests/site
@@ -55,7 +57,11 @@ count "$photos" '="/content-media/trips/glacier/glacier-1200w-630h-cover.jpg"' 1
 count "$photos" '="/content-media/trips/glacier/glacier-600w-900h-cover.jpg"' 1
 count "$photos" '="/media/shared-1200w-630h-cover.jpg"' 1
 count output/de/trips/glacier/index.html '="/content-media/trips/glacier/glacier-1200w-630h-cover.jpg"' 1
-[ "$(find output -name '*-1200w-630h-cover.jpg' | wc -l)" -eq 4 ] || fail "photos are missing"
+[ "$(find output -name '*-1200w-630h-cover.jpg' | wc -l)" -eq 6 ] || fail "photos are missing"
+# The folder of a page can have another address than the page.
+count output/trips/walk/index.html '="/content-media/trips/glacier-1200w-630h-cover.jpg"' 1
+count output/else/where/index.html '="/content-media/moved/glacier-1200w-630h-cover.jpg"' 1
+count "output/trips/A walk & more/index.html" '="/content-media/trips/A%20walk%20%26%20more/glacier-1200w-630h-cover.jpg"' 1
 # For a site in a subfolder.
 accent build --clean --base-path /sub --output output-2 > output-2.log 2>&1 || fail "accent build: $(cat output-2.log)"
 count output-2/trips/glacier/index.html '="/sub/content-media/trips/glacier/glacier-1200w-630h-cover.jpg"' 1
@@ -111,7 +117,7 @@ done
 count served.html 'viewBox="0 0 1200 630"' 11
 curl -fsSk "https://127.0.0.1:$port/scripts/" -o served.html
 count served.html 'viewBox="0 0 1200 630"' 2
-for page in trips/glacier de/trips/glacier trips/A%20walk%20%26%20more; do
+for page in trips/glacier de/trips/glacier trips/A%20walk%20%26%20more trips/walk else/where; do
     curl -fsSk "https://127.0.0.1:$port/$page/" -o served.html
     addresses=$(grep -oE '<image [^>]*href="[^"]*' served.html | sed 's/.*href="//; s/&amp;/\&/g')
     [ -n "$addresses" ] || fail "no photos in $page"

@@ -62,7 +62,8 @@ fn paint(input: &RenderInput) -> std::result::Result<RenderOutput, Diagnostic> {
         let width = width_on_page(sides, &world);
         let size = photo::size(width, width * world.height / world.width);
         let languages = config::get("languages").unwrap_or_default();
-        let photos = |name: &str| photo::linked(input.page_path.as_deref(), &languages, name, size);
+        let folder = photo::folder(&input.settings, input.page_path.as_deref(), &languages);
+        let photos = |name: &str| photo::linked(folder.as_deref(), name, size);
         let options = RecipeOptions {
             photos: &photos,
             ..options

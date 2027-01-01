@@ -14,11 +14,34 @@ pub fn size(width: f32, height: f32) -> (u32, u32) {
     (pixels(width), pixels(height))
 }
 
-/// Returns the photo with a name in a recipe: a file beside the page, or its address on the site.
-pub fn linked(page: Option<&str>, languages: &str, name: &str, size: (u32, u32)) -> Result<Image> {
-    let address = ["media", "content-media"].into_iter().find_map(|folder| {
-        let file = name.strip_prefix('/')?.strip_prefix(folder)?;
-        Some((folder.to_string(), file.strip_prefix('/')?))
+/// Returns the address of the folder with the photos beside a page, without a slash at its end.
+///
+/// Accent 0.30.0-rc.10 and later send it as the setting `media-folder`. Older versions only send the address of the
+/// page, which is another one for a page such as `storm.md` and for a page with its own address.
+pub fn folder(
+    settings: &[(String, String)],
+    page: Option<&str>,
+    languages: &str,
+) -> Option<String> {
+    let sent = settings.iter().find(|(key, _)| key == "media-folder");
+    if let Some((_, folder)) = sent {
+        return Some(folder.trim_end_matches('/').to_string());
+    }
+    let page = without_language(page?.trim_matches('/'), languages);
+    // The address of the page has some escapes already, so a `%` in it stays as it is.
+    let page = escape(page, "/%");
+    Some(
+        format!("/content-media/{page}")
+            .trim_end_matches('/')
+            .to_string(),
+    )
+}
+
+/// Returns the photo with a name in a recipe: a file in the folder of the page, or its address on the site.
+pub fn linked(folder: Option<&str>, name: &str, size: (u32, u32)) -> Result<Image> {
+    let address = ["/media", "/content-media"].into_iter().find_map(|folder| {
+        let file = name.strip_prefix(folder)?;
+        Some((folder, file.strip_prefix('/')?))
     });
     let (folder, file) = match address {
         Some(address) => address,
@@ -27,9 +50,8 @@ pub fn linked(page: Option<&str>, languages: &str, name: &str, size: (u32, u32))
             "it has to be a file beside the page, or start with /media/ or /content-media/"
         ),
         None => {
-            let page = page.ok_or_else(|| anyhow::anyhow!("this text is not in a page"))?;
-            let page = without_language(page.trim_matches('/'), languages);
-            (format!("content-media/{page}"), name)
+            let folder = folder.ok_or_else(|| anyhow::anyhow!("this text is not in a page"))?;
+            (folder, name)
         }
     };
     let is_wrong = |part: &str| part.is_empty() || part.starts_with('.') || part.contains('\\');
@@ -40,12 +62,10 @@ pub fn linked(page: Option<&str>, languages: &str, name: &str, size: (u32, u32))
     if !kind.is_some_and(|kind| KINDS.contains(&kind.as_str())) {
         anyhow::bail!("its name has to end with one of {}", KINDS.join(", "));
     }
-    // The address of the page has some escapes already, so a `%` in it stays as it is.
-    let folder = escape(folder.trim_end_matches('/'), "/%");
     let file = escape(file, "/");
     let (width, height) = size;
     // JPEG, because Accent makes much larger WebP files.
-    let address = format!("/{folder}/{file}?w={width}&h={height}&fit=cover&fmt=jpeg");
+    let address = format!("{folder}/{file}?w={width}&h={height}&fit=cover&fmt=jpeg");
     Image::linked(address, size)
 }
 
@@ -72,4 +92,42 @@ fn escape(path: &str, others: &str) -> String {
         false => format!("%{byte:02X}"),
     });
     bytes.collect()
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn the_folder_from_accent_is_used() {
+        let sent = [
+            ("other".to_string(), "value".to_string()),
+            (
+                "media-folder".to_string(),
+                "/content-media/trips%20%26%20more".to_string(),
+            ),
+        ];
+        let folder = folder(&sent, Some("/de/else/where"), "[\"de\"]");
+        assert_eq!(folder.as_deref(), Some("/content-media/trips%20%26%20more"));
+    }
+
+    #[test]
+    fn older_versions_only_send_the_page() {
+        let folder = |page| folder(&[], page, "[\"de\", \"fr\"]");
+        let expected = |path: &str| Some(path.to_string());
+        assert_eq!(
+            folder(Some("/trips/glacier")),
+            expected("/content-media/trips/glacier")
+        );
+        assert_eq!(
+            folder(Some("/de/trips/glacier/")),
+            expected("/content-media/trips/glacier")
+        );
+        assert_eq!(
+            folder(Some("/A%20walk & more")),
+            expected("/content-media/A%20walk%20%26%20more")
+        );
+        assert_eq!(folder(Some("/")), expected("/content-media"));
+        assert_eq!(folder(None), None);
+    }
 }

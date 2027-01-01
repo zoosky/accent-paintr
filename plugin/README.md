@@ -61,7 +61,7 @@ place: top-right
 
 The plugin cannot see the photo. So `place` sets where the title is, such as `top-left`, `center` or `bottom-right`, and a shade behind it makes it readable on each photo.
 
-If your site has more than one language, list the others. Then translated pages find the photos beside them:
+Use Accent 0.30.0-rc.10 or later for photos, with version 0.2.1 of the plugin or later. With an older version of one of them, a site with more than one language has to list the others, or else translated pages do not find the photos beside them:
 
 ```yaml
 plugins:
@@ -73,9 +73,9 @@ plugins:
 ## Limits
 
 - `rings`, `blocks` and `layers` can show a photo, see above. The other styles need its pixels, which the plugin cannot read.
-- An article with photos has to be a folder, such as `storm/default.md`. For a page like `storm.md`, `accent serve` does not find the photo.
-- If a page has its own address, from `url` or from a pattern in `permalinks`, write the whole address of the photo. It has the folder of the page without numbers, such as `/content-media/trips/glacier/glacier.jpg`.
-- Accent makes the smaller photos. Transparent parts get white. Use Accent 0.30.0-rc.10 or later for photos: 0.30.0-rc.9 does not turn photos from phones that are stored on their side, makes transparent parts black, mixes up `storm.jpg` and `storm.png` beside the same article, and needs `accent build --clean` after you replace a photo.
+- Accent makes the smaller photos. Transparent parts get white.
+- With these older versions, an article with photos has to be a folder, such as `storm/default.md`, without an address of its own.
+- Accent 0.30.0-rc.9 does not turn photos from phones that are stored on their side, makes transparent parts black, mixes up `storm.jpg` and `storm.png` beside the same article, and needs `accent build --clean` after you replace a photo.
 - A picture can have 2 MB, 16 million pixels, 100,000 paths and 3 seconds. A web server compresses the SVG to about a third.
 - A script can have 30 million steps, 20,000 shapes and about 32 MB of memory. Lists with thousands of points are slow.
 - The SVG is a part of the page, so each reader loads all of it. `print` has up to 1.8 MB, and 200 kB with `preset: bold`. The preset `fine` can be too large for `strokes` and `print`.

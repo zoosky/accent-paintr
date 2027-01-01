@@ -1,6 +1,6 @@
 [plugin]
 name = "accent-paintr"
-version = "0.2.0"
+version = "0.2.1"
 # The first version with `diagram-v2`, in Accent 0.30.0-rc.9.
 api_version = "0.3.0"
 description = "Paints illustrations for articles from a few lines of text"
@@ -10,5 +10,6 @@ requires_fs = false
 languages = ["paintr"]
 
 [config]
-# The other languages of the site, such as ["de", "fr"]. Then translated pages find the photos beside them.
+# Only for Accent 0.30.0-rc.9: the other languages of the site, such as ["de", "fr"]. Then translated pages find the
+# photos beside them. Later versions tell the plugin the folder of the page.
 languages = []

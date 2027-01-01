@@ -92,9 +92,9 @@ Tests on 2027-01-01 with Accent 0.30.0-rc.10 show that most of these limits are 
 - Accent turns a photo that a phone stored on its side.
 - Transparent parts are white.
 - `storm.jpg` and `storm.png` give two files.
-- For a page such as `storm.md`, or a page with its own `url`, `accent build` finds the photo. `accent serve` does not find it, because the plugin still uses the address of the page.
+- For a page such as `storm.md`, or a page with its own `url`, `accent build` finds the photo. `accent serve` does not find it with version 0.2.0 of the plugin, which uses the address of the page.
 
-Accent 0.30.0-rc.10 also gives the plugin the folder of the page, as the value `media-folder`. The plugin does not use it yet.
+Accent 0.30.0-rc.10 also gives the plugin the folder of the page, as the value `media-folder`. Version 0.2.1 of the plugin uses it. Then `accent build` and `accent serve` find the photo for these pages too, and the site does not have to list its languages. For Accent 0.30.0-rc.9, the plugin still uses the address of the page.
 
 ## Open Questions
 

@@ -64,6 +64,9 @@ jobs:
     - name: Install the packed plugin, and build the template
       run: plugin/tests/release.sh
     # These need the bindings from the build.
+    - name: Run the unit tests of the plugin
+      run: cargo test
+      working-directory: plugin
     - name: Run Rustfmt and Clippy
       run: |
         cargo fmt --check

@@ -6,7 +6,7 @@
 
 [package]
 name = "accent-paintr-plugin"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 # The font Instrument Sans in it has the SIL Open Font License, see examples/docs_text/OFL.txt.
 # The library smartstring, which Rhai needs, has the Mozilla Public License.
