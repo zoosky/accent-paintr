@@ -2,7 +2,7 @@
 title: "A script language for pictures"
 uid: 01a2c3b3-2a3f-754d-a189-81037eeae157
 alias: 'd005'
-state: "proposed"
+state: "accepted"
 date: 2026-12-29
 lead: "Rhai inside of the plugin, with drawing calls of our own."
 epic: "e009"
@@ -35,9 +35,9 @@ An agent in the editor of Accent CMS should paint a picture from a description. 
 
 ## Decision Outcome
 
-Proposed option: "A script in Rhai", next to the styles of option 1, which stay the first choice for simple wishes.
+Chosen option: "A script in Rhai", next to the styles of option 1, which stay the first choice for simple wishes.
 
-Both script languages passed the test in e009. Rhai is proposed because its limits fit better:
+Both script languages passed the test in e009. Rhai is chosen because its limits fit better:
 
 | | Rhai 1.28 | JavaScript with Boa 0.22 |
 | --- | --- | --- |
@@ -74,6 +74,21 @@ Research papers of Accent look at related questions. R020 and R077 ask in which 
 ### Confirmation
 
 Before f036 is built, repeat the test of e009 with 20 articles, one large model and one that runs on the computer of the author. At least 18 of 20 scripts have to paint a picture after one correction. If Rhai misses that and JavaScript does not, take JavaScript.
+
+The test ran on 2027-01-01, and both models passed:
+
+| | Large model | Inkling 2 Mini, on a desktop computer |
+| --- | --- | --- |
+| Scripts that paint a picture at the first try | 20 of 20 | 19 of 20 |
+| After one correction | 20 of 20 | 20 of 20 |
+| Time of a script in the sandbox | 7 to 47 ms | 1 to 17 ms |
+| Size of the SVG | 35 to 272 kB | 12 to 42 kB |
+| Time to write a script | About 25 s | 2.8 to 8 min, two at the same time |
+
+- The only mistake was `a ? b : c`, which Rhai does not have. The message with its line was enough for the correction.
+- Each article had its own title, and two were in German. The models had the same description of the calls as in the first test, and could not run their scripts.
+- Inkling 2 Mini has 26 billion parameters and needs 24 GB of memory. Smaller models, for usual laptops, are not tested.
+- The test has one run for each article, and no comparison with JavaScript.
 
 ## Pros and Cons of the Options
 

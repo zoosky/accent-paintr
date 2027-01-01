@@ -46,6 +46,12 @@ The test ran on 2026-12-29 with two languages in the sandbox of a plugin, JavaSc
 - Photos below a script
 - The real titles. All pictures got the same title, not that of their article, and the model did not know that. It may have made the overlap worse
 
+## The second test
+
+d005 asked for a test with 20 articles and two models. It ran on 2027-01-01, and all 40 scripts paint a picture of their article, one of them after a correction.
+
+The title is the weak part. All titles of the large model are readable, and its art touches three of them. With Inkling 2 Mini, about half of the titles are hard to read, because art or a light area is behind them. In one picture, most of the title cannot be seen. So f037 has to protect the title without the help of the script.
+
 ## Order
 
 | Step | What works then |
