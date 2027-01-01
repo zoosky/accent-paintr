@@ -293,7 +293,7 @@ A script cannot read files, the clock or the network. It has these limits:
 - 30,000 values in a list. A point has three values.
 - 50,000 characters
 
-The plugin counts the steps and not the time. Thus a picture that works on your computer also works on other computers.
+The plugin counts the steps and not the time. Thus a picture that works on your computer also works on other computers. Only a very slow script, or one that fills about 32 MB of memory, gets a different message.
 
 ## Preview on Your Computer
 

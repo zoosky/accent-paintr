@@ -343,7 +343,16 @@ fn engine(scene: &Rc<RefCell<Scene>>, limits: &Limits) -> Engine {
                     }
                     let arguments: Vec<&Dynamic> = arguments.iter().map(|value| &**value).collect();
                     let answer = answer(call.name, &arguments, &mut scene.borrow_mut());
-                    answer.map_err(|problem| format!("`{}` {}", call.name, problem).into())
+                    answer.map_err(|problem| {
+                        let text = format!("`{}` {}", call.name, problem);
+                        match problem.contains('`') || problem.contains("such as") {
+                            true => text.into(),
+                            // A right one helps more than the name of the mistake.
+                            false => {
+                                format!("{}. Write for example `{}`", text, call.example).into()
+                            }
+                        }
+                    })
                 },
             );
         }

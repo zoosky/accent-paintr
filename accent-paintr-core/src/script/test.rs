@@ -68,7 +68,13 @@ fn mistakes_have_a_place() {
             "circle(1, 2, \"a\", \"#fff\");",
             3,
             1,
-            "`circle` needs a number, but this is \"a\"",
+            "`circle` needs a number, but this is \"a\". Write for example `circle(600, 315, 40,",
+        ),
+        (
+            "let x = random([0, W]);",
+            3,
+            9,
+            "but this is a list. Write for example `random(10, 20)`",
         ),
         (
             "  background(\"navy\");",
@@ -216,19 +222,26 @@ fn memory_and_time_have_limits() {
 /// The script itself is quick, but not the search for what is behind the title.
 #[test]
 fn the_protection_of_the_title_has_a_time_limit() {
-    let script = "let a = []; for i in 0..9900 { a.push([i % 1200, 500]); }\nfor i in 0..50 { line(a, \"#fff\", 2000); }";
-    let start = std::time::Instant::now();
+    let script = "let a = []; a.pad(9900, [600, 100]); a[0] = [0, 90];\nfor i in 0..50 { line(a, \"#fff\", 2000); }";
+    // The script needs only a few of these checks. The time itself is different on each computer.
+    let checks = std::cell::Cell::new(0);
     let options = RecipeOptions {
         limits: Limits {
-            stop: Some(std::rc::Rc::new(move || start.elapsed().as_secs_f32() > 1.)),
+            stop: Some(std::rc::Rc::new(move || {
+                checks.set(checks.get() + 1);
+                checks.get() > 1000
+            })),
             ..Limits::default()
         },
         ..RecipeOptions::default()
     };
     let recipe = format!("title: Wind\n---\n{script}");
     let error = paintings().paint(&recipe, &options).err().unwrap();
-    assert!(error.to_string().contains("took too long"), "{}", error);
-    assert!(start.elapsed().as_secs_f32() < 2.);
+    assert!(
+        error.to_string().contains("fewer or shorter lines"),
+        "{}",
+        error
+    );
 }
 
 #[test]
