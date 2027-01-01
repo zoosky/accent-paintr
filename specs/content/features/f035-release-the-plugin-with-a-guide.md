@@ -18,8 +18,8 @@ acceptance:
     done: true
   - text: "The guide says what the plugin cannot do"
     done: true
-  - text: "The guide shows the two ways to an own style: a script (f041) or a plugin in Rust"
-    done: false
+  - text: "The guide shows the two ways to an own style: a script (f036) or a plugin in Rust"
+    done: true
 file_refs: []
 related: ["f030", "f031", "f033"]
 ---
@@ -64,7 +64,6 @@ The release `plugin-v0.2.0`, from 2027-01-01, is the first one with scripts (f03
 What is missing:
 
 - The chapter in the documentation of Accent, which is a change in its repository
-- The part about scripts in the guide, after f041
 
 ## Open Questions
 
