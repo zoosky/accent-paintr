@@ -30,12 +30,11 @@ The plugin painted each picture on this page. You do not need Rust or a graphics
 
 ## Install the Plugin
 
-The plugin needs Accent 0.30.0-rc.9 or a later version. Download the plugin from its [release](https://github.com/zoosky/accent-paintr/releases/tag/plugin-v0.1.0), and install it in the folder of your website:
+The plugin needs Accent 0.30.0-rc.9 or a later version. Install it from the [hub](https://hub.accentcms.dev) of Accent, in the folder of your website:
 
 ```bash
 cd my-site
-curl -LO https://github.com/zoosky/accent-paintr/releases/download/plugin-v0.1.0/accent-paintr-0.1.0.tar.gz
-accent plugin install accent-paintr --allow-unverified --from accent-paintr-0.1.0.tar.gz
+accent plugin install accent-paintr
 ```
 
 Then turn on plugins in the `config.yaml` of your website:

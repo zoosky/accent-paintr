@@ -13,7 +13,7 @@ acceptance:
   - text: "A tag makes a release with the plugin, its settings and a checksum"
     done: true
   - text: "`accent plugin` installs it from the hub"
-    done: false
+    done: true
   - text: "A page shows each style with its recipe, painted by the plugin itself"
     done: true
   - text: "The guide says what the plugin cannot do"
@@ -52,7 +52,7 @@ The page has to name the limits: no shaders, no animation, slightly different co
 
 ## Results
 
-The first release is public: `plugin-v0.1.0`, from 2026-12-31. The entry for the hub is in [pull request 19](https://github.com/AccentCMS/hub-registry/pull/19) of its repository. Its checks downloaded the archive and found no error.
+The first release is public: `plugin-v0.1.0`, from 2026-12-31. The hub has had it since 2027-01-01, from [pull request 19](https://github.com/AccentCMS/hub-registry/pull/19) of its repository. `accent plugin install accent-paintr` was tested in a copy of the test site. It compared the checksum, and the plugin painted all pictures of the styles.
 
 - **Files of a release:** `plugin/pack.sh` makes the archive, its checksum and the entry for the hub. The archive has 0.9 MB. The workflow Release makes them for a tag such as `plugin-v0.1.0`.
 - **Licenses:** the archive has the licenses of the font and of each library in `assets/licenses.txt`. The script stops if a library has no license file.
@@ -61,7 +61,6 @@ The first release is public: `plugin-v0.1.0`, from 2026-12-31. The entry for the
 
 What is missing:
 
-- The merge of the pull request for the hub. Then test `accent plugin install accent-paintr`, and write this command in the guide and in the README
 - The chapter in the documentation of Accent, which is a change in its repository
 - The part about scripts in the guide, after f041
 
