@@ -59,11 +59,10 @@ The first release is public: `plugin-v0.1.0`, from 2026-12-31. The hub has had i
 - **Guide:** the chapter "Accent CMS" shows the seven styles and a photo. The plugin paints them when the site is built, and the workflow counts the pictures. The page has 0.9 MB, and 0.3 MB after compression.
 - **Template:** `plugin/template` is a plugin with one own style. `plugin/tests/release.sh` builds a copy of it, and installs the archive in a new site.
 
-The release `plugin-v0.2.0`, from 2027-01-01, is the first one with scripts (f036, f037). Its archive has 1.4 MB. The hub does not have it yet.
+The release `plugin-v0.2.0`, from 2027-01-01, is the first one with scripts (f036, f037). Its archive has 1.4 MB. The hub has it from [pull request 20](https://github.com/AccentCMS/hub-registry/pull/20). Tests installed it in a new site and updated a site with version 0.1.0. Both sites painted the scripts.
 
 What is missing:
 
-- The entry of version 0.2.0 in the hub. Until then, `accent plugin install` installs version 0.1.0, which cannot paint scripts
 - The chapter in the documentation of Accent, which is a change in its repository
 - The part about scripts in the guide, after f041
 
