@@ -52,7 +52,7 @@ title("#f4efe6");
 
 The lines above `---` are the recipe. The script is below this line, and it replaces the `style`. Its language is [Rhai](https://rhai.rs), which is similar to Rust and JavaScript.
 
-The plugin painted each picture on this page. Version 0.1.0 of the plugin does not know scripts. Use a later version.
+The plugin painted each picture on this page. Scripts need version 0.2.0 of the plugin, or a later version.
 
 ## The Recipe Lines
 

@@ -46,7 +46,7 @@ for i in 0..40 {
 ```
 ````
 
-The guide has [all calls](https://zoosky.github.io/accent-paintr/posts/scripts/). Version 0.1.0 does not have them yet.
+The guide has [all calls](https://zoosky.github.io/accent-paintr/posts/scripts/). Scripts need version 0.2.0 of the plugin or later.
 
 ## Photos
 
@@ -98,7 +98,7 @@ The plugin has no access to files or the network.
 
 ## Release
 
-1. Set the version in `plugin.toml` and `Cargo.toml`, and in the commands of the guide and of this page.
+1. Set the version in `plugin.toml` and `Cargo.toml`.
 2. Start the workflow Release by hand. It makes the files and publishes nothing.
 3. Push the tag, such as `plugin-v0.1.0`. The workflow makes the release with the archive, its checksum and `hub-entry-0.1.0.json`.
 4. For the hub, open a pull request in [AccentCMS/hub-registry](https://github.com/AccentCMS/hub-registry) with that file as `plugins/accent-paintr/0.1.0.json`. Do not use the file from your computer, because its archive has other bytes.

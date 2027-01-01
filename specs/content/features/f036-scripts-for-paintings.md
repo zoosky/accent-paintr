@@ -15,7 +15,7 @@ acceptance:
   - text: "A script cannot read files, the network, the clock or the environment"
     done: true
   - text: "The same script and seed give the same bytes on macOS and Linux"
-    done: false
+    done: true
   - text: "A script that is too much work stops with its line, always at the same place"
     done: true
   - text: "Each mistake gives the line in the code block and the position"
