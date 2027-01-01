@@ -57,8 +57,9 @@ rays: 100
 END
 archive=$(cd target/release-files && ls "$PWD"/accent-paintr-*.tar.gz)
 cd "$site"
-# The hub does not know this version yet, so there is nothing to compare the checksum with.
-accent plugin install accent-paintr --from "$archive" --allow-unverified
+# This archive is new, or has other bytes than the release. So Accent must not compare it with the checksum of a version
+# in the hub, and the hub never has 0.0.0.
+accent plugin install accent-paintr@0.0.0 --from "$archive" --allow-unverified
 [ -s plugins/accent-paintr/assets/licenses.txt ] || fail "the licenses are missing"
 accent build --clean > build.log 2>&1 || fail "accent build: $(cat build.log)"
 page=output/index.html
