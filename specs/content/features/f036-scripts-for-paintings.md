@@ -2,7 +2,7 @@
 title: "Scripts for paintings"
 uid: 01a2c3b3-2a97-710f-97a6-e3c16626cf6b
 alias: f036
-state: "in_progress"
+state: "done"
 priority: "high"
 complexity: "high"
 epic: "e009"

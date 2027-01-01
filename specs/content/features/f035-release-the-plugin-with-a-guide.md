@@ -2,7 +2,7 @@
 title: "Release the plugin with a guide"
 uid: 01a2c308-b597-7202-90df-2db510545eb8
 alias: f035
-state: "in_progress"
+state: "done"
 priority: "medium"
 complexity: "medium"
 epic: "e008"
@@ -61,9 +61,7 @@ The first release is public: `plugin-v0.1.0`, from 2026-12-31. The hub has had i
 
 The release `plugin-v0.2.0`, from 2027-01-01, is the first one with scripts (f036, f037). Its archive has 1.4 MB. The hub has it from [pull request 20](https://github.com/AccentCMS/hub-registry/pull/20). Tests installed it in a new site and updated a site with version 0.1.0. Both sites painted the scripts.
 
-What is missing:
-
-- The chapter in the documentation of Accent, which is a change in its repository
+The documentation of Accent has the chapter "Pictures with accent-paintr" since 2027-01-01, from pull request 2802 of its repository. Accent publishes it with its next documentation.
 
 ## Open Questions
 
