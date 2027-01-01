@@ -306,11 +306,12 @@ fn engine(scene: &Rc<RefCell<Scene>>, limits: &Limits) -> Engine {
     // lists are large.
     let (stop, full) = (limits.stop.clone(), limits.full.clone());
     engine.on_progress(move |steps| {
-        if steps % 256 != 0 {
-            return None;
-        }
+        // Each step can copy a large list.
         if full.as_ref().is_some_and(|full| full()) {
             return Some("the script needs too much memory".into());
+        }
+        if steps % 256 != 0 {
+            return None;
         }
         let is_late = stop.as_ref().is_some_and(|stop| stop());
         is_late.then(|| "the script took too long".into())
@@ -348,6 +349,19 @@ fn engine(scene: &Rc<RefCell<Scene>>, limits: &Limits) -> Engine {
         }
     }
     add_numbers(&mut engine);
+
+    // Rhai would really wait, and no limit would stop it.
+    let no_sleep = || {
+        Err(Box::<EvalAltResult>::from(
+            "a picture cannot wait, so there is no `sleep`",
+        ))
+    };
+    engine.register_fn("sleep", move |_: INT| -> Result<(), Box<EvalAltResult>> {
+        no_sleep()
+    });
+    engine.register_fn("sleep", move |_: FLOAT| -> Result<(), Box<EvalAltResult>> {
+        no_sleep()
+    });
     engine
 }
 

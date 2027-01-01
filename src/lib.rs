@@ -530,7 +530,9 @@ where
         };
         // A mistake in the new code or a bad value must not end the preview.
         let can_go_on = watcher.is_some()
-            || (was_shown && options.output.is_none() && !now.parameters.is_empty());
+            || (was_shown
+                && options.output.is_none()
+                && (!now.parameters.is_empty() || matches!(watched, Watched::Recipe(_))));
         let report = if !can_go_on {
             run()?
         } else {
@@ -544,7 +546,9 @@ where
                     let what = match (&watcher, now.parameters.is_empty()) {
                         (Some(_), true) => watched.name(),
                         (Some(_), false) => "the code or a parameter",
-                        (None, _) => "a parameter",
+                        // A script can have a mistake with some seeds only.
+                        (None, true) => "the seed",
+                        (None, false) => "a parameter",
                     };
                     preview::tell(&format!(
                         "the painting has stopped, change {} to go on",

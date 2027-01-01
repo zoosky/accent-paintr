@@ -114,6 +114,33 @@ impl Options {
     }
 }
 
+/// Returns the recipe with another seed and size.
+fn with_world(recipe: &str, world: &World) -> String {
+    let mut values = vec![
+        ("seed", world.seed.to_string()),
+        ("width", world.width.to_string()),
+        ("height", world.height.to_string()),
+    ];
+    let mut text = String::new();
+    let mut is_script = false;
+    for line in recipe.trim_start_matches('\u{feff}').split_inclusive('\n') {
+        is_script |= line.trim_end() == "---";
+        let name = line.split(':').next().unwrap_or_default();
+        match values.iter().position(|(other, _)| *other == name) {
+            Some(i) if !is_script => {
+                let (name, value) = values.remove(i);
+                text += &format!("{}: {}\n", name, value);
+            }
+            _ => text += line,
+        }
+    }
+    // Those that the recipe does not have.
+    let new = values
+        .iter()
+        .map(|(name, value)| format!("{}: {}\n", name, value));
+    new.chain([text]).collect()
+}
+
 /// The parameters of a running painting.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Controls {
@@ -121,6 +148,8 @@ pub(crate) struct Controls {
     pub values: Vec<Value>,
     /// The values from the command line.
     pub start: Vec<Value>,
+    /// The text of a recipe file, if the painting comes from one.
+    pub file: Option<String>,
 }
 
 impl Controls {
@@ -130,6 +159,7 @@ impl Controls {
             parameters: P::parameters(),
             start: values.clone(),
             values,
+            file: None,
         }
     }
 
@@ -173,6 +203,9 @@ impl Controls {
 
     /// Returns a recipe with these values. The painting has the name of the running program.
     pub fn recipe(&self, world: &World) -> String {
+        if let Some(file) = &self.file {
+            return with_world(file, world);
+        }
         let program = std::env::current_exe().unwrap_or_default();
         let name = program.file_stem().unwrap_or_default().to_string_lossy();
         let name = name.replace('_', "-").to_lowercase();
@@ -341,6 +374,18 @@ mod test {
         let arguments = [&["test"], arguments].concat();
         let matches = command::<Cover>().try_get_matches_from(arguments).unwrap();
         Controls::new(&read::<Cover>(&matches).unwrap().1)
+    }
+
+    #[test]
+    fn recipe_files_are_copied_with_their_script() {
+        let controls = Controls {
+            file: Some("title: Wind\nseed: 4\n---\nlet seed = 1;\nseed: 1\n".to_string()),
+            ..Controls::default()
+        };
+        assert_eq!(
+            controls.recipe(&World::new(1200., 630., 42)),
+            "width: 1200\nheight: 630\ntitle: Wind\nseed: 42\n---\nlet seed = 1;\nseed: 1\n"
+        );
     }
 
     #[test]

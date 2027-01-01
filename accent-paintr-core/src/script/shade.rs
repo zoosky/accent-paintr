@@ -6,7 +6,8 @@
 
 use super::{Shape, shapes::flat};
 use crate::{
-    BlendMode, Canvas, Filled, Joined, P2, PlacedImage, Rect, Title, V2, hex, place::contrast,
+    BlendMode, Canvas, Filled, Joined, Limits, P2, PlacedImage, Rect, Title, V2, hex,
+    place::contrast,
 };
 use half::f16;
 use lyon_path::{Path, PathEvent};
@@ -110,18 +111,25 @@ pub fn line_boxes(title: &Title) -> Vec<Rect> {
 }
 
 /// Finds a color for the letters, if the script has none, and the weakest shade that makes them readable.
-pub fn protect(title: &Title, wish: Option<LinSrgb>, shapes: &[Shape]) -> Letters {
+/// Returns nothing if that takes longer than the limits permit.
+pub fn protect(
+    title: &Title,
+    wish: Option<LinSrgb>,
+    shapes: &[Shape],
+    limits: &Limits,
+) -> Option<Letters> {
     let lines = line_boxes(title);
     let (light, dark) = (hex(0xfffdf8), hex(0x14151a));
     if lines.is_empty() {
-        return Letters {
+        return Some(Letters {
             ink: wish.unwrap_or(light),
             shade: None,
-        };
+        });
     }
     let mut behind = Behind::new(&lines, title.size());
+    let is_late = || limits.stop.as_ref().is_some_and(|stop| stop());
     for shape in shapes {
-        behind.add(shape);
+        behind.add(shape, &is_late)?;
     }
     let inks = match wish {
         Some(ink) => vec![ink],
@@ -143,7 +151,7 @@ pub fn protect(title: &Title, wish: Option<LinSrgb>, shapes: &[Shape]) -> Letter
         full: title.size() * 0.16,
         end: title.size() * 1.1,
     });
-    Letters { ink, shade }
+    Some(Letters { ink, shade })
 }
 
 /// The least and the largest value of each channel.
@@ -221,23 +229,31 @@ impl Behind {
         }
     }
 
-    fn add(&mut self, shape: &Shape) {
+    /// Returns nothing if it is late.
+    fn add(&mut self, shape: &Shape, is_late: &dyn Fn() -> bool) -> Option<()> {
+        if is_late() {
+            return None;
+        }
         let color = match shape {
             Shape::Ground(color) => {
                 self.cover.fill(Cover::Full);
                 color
             }
-            Shape::Photo(photo) => return self.add_photo(photo),
+            Shape::Photo(photo) => {
+                self.add_photo(photo);
+                return Some(());
+            }
             Shape::Fill(points, color) => {
-                self.cover_area(points);
+                self.cover_area(points, is_late)?;
                 color
             }
             Shape::Line(points, width, color) => {
-                self.cover_line(points, *width);
+                self.cover_line(points, *width, 0., is_late)?;
                 color
             }
             Shape::Curve(points, width, color) => {
-                self.cover_line(&flat(points), *width);
+                let (points, distance) = flat(points);
+                self.cover_line(&points, *width, distance, is_late)?;
                 color
             }
             Shape::Circle(center, radius, color) => {
@@ -266,15 +282,19 @@ impl Behind {
             }
         }
         self.cover.fill(Cover::None);
+        Some(())
     }
 
     /// A polygon. Parts that lie on top of each other are filled.
-    fn cover_area(&mut self, points: &[P2]) {
+    fn cover_area(&mut self, points: &[P2], is_late: &dyn Fn() -> bool) -> Option<()> {
         let (columns, rows) = self.size;
         let points: Vec<P2> = points.iter().map(|point| self.place(*point)).collect();
         // How the number of outlines around a place changes, from left to right.
         let mut turns = vec![0_i32; (columns + 1) * rows];
         for i in 0..points.len() {
+            if i % 256 == 255 && is_late() {
+                return None;
+            }
             let (a, b) = (points[i], points[(i + 1) % points.len()]);
             self.cover_edge(a, b, 0., Cover::Part);
             let (low, high, turn) = if a.y < b.y { (a, b, 1) } else { (b, a, -1) };
@@ -297,6 +317,7 @@ impl Behind {
                 }
             }
         }
+        Some(())
     }
 
     /// Marks all squares that are nearer to a straight line than the distance.
@@ -327,16 +348,28 @@ impl Behind {
         }
     }
 
-    fn cover_line(&mut self, points: &[P2], width: f32) {
-        let radius = width / 2. / self.side;
+    /// The real line can be a little away from the points.
+    fn cover_line(
+        &mut self,
+        points: &[P2],
+        width: f32,
+        distance: f32,
+        is_late: &dyn Fn() -> bool,
+    ) -> Option<()> {
+        let (radius, distance) = (width / 2. / self.side, distance / self.side);
         let points: Vec<P2> = points.iter().map(|point| self.place(*point)).collect();
-        for pair in points.windows(2) {
-            self.cover_edge(pair[0], pair[1], radius, Cover::Part);
+        for (i, pair) in points.windows(2).enumerate() {
+            // A thick part can touch all squares.
+            if i % 32 == 31 && is_late() {
+                return None;
+            }
+            self.cover_edge(pair[0], pair[1], radius + distance, Cover::Part);
             // Thick lines also hide what is behind them.
-            if radius > 1. {
-                self.cover_inside(pair[0], pair[1], radius);
+            if radius - distance > 1. {
+                self.cover_inside(pair[0], pair[1], radius - distance);
             }
         }
+        Some(())
     }
 
     /// Marks the squares that are completely nearer to a straight line than the distance.
@@ -395,10 +428,8 @@ impl Behind {
         let known = [numbers(limits[0]), numbers(limits[1])];
         for row in 0..rows {
             for column in 0..columns {
+                // Also those that are not near, because `worst` looks at neighbors.
                 let i = row * columns + column;
-                if !self.is_near[i] {
-                    continue;
-                }
                 let corner = self.corner + V2::new(column as f32, row as f32) * self.side;
                 // The pixels in the square, and those next to it, because programs mix neighbors.
                 let range = |from: f32, length: f32, side: f32, count: u32| {

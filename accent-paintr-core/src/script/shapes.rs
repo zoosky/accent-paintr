@@ -119,20 +119,27 @@ fn smooth(points: &[P2]) -> Path {
     path.build()
 }
 
-/// Returns the same line as short straight parts.
-pub fn flat(points: &[P2]) -> Vec<P2> {
-    const PARTS: usize = 8;
+/// Returns the same line as short straight parts, and how far it can be from them.
+pub fn flat(points: &[P2]) -> (Vec<P2>, f32) {
+    /// The distance that is small enough, in units of the picture.
+    const NEAR: f32 = 0.1;
+    const MOST: f32 = 64.;
     let mut line = vec![points[0]];
+    let mut distance = 0_f32;
     for i in 0..points.len() - 1 {
         let (from, to) = (points[i].to_vector(), points[i + 1].to_vector());
         let [a, b] = controls(points, i).map(|point| point.to_vector());
-        for part in 1..=PARTS {
-            let t = part as f32 / PARTS as f32;
+        // A curve is never further from n equal parts than its largest second derivative / (8 n²).
+        let bend = (from - a * 2. + b).length().max((a - b * 2. + to).length()) * 0.75;
+        let parts = (bend / NEAR).sqrt().ceil().clamp(1., MOST);
+        distance = distance.max(bend / (parts * parts));
+        for part in 1..=parts as usize {
+            let t = part as f32 / parts;
             let u = 1. - t;
             let place =
                 from * (u * u * u) + a * (3. * u * u * t) + b * (3. * u * t * t) + to * (t * t * t);
             line.push(place.to_point());
         }
     }
-    line
+    (line, distance)
 }

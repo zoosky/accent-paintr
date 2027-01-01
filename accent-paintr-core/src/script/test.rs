@@ -188,26 +188,78 @@ fn too_much_work_stops_with_its_line() {
 
 #[test]
 fn memory_and_time_have_limits() {
-    let message = |limits: Limits| {
+    let message = |limits: Limits, line: usize| {
         let options = RecipeOptions {
             limits,
             ..RecipeOptions::default()
         };
         let recipe = "---\nbackground(\"#000\");\nloop { }";
         let error = paintings().paint(recipe, &options).err().unwrap();
-        assert_eq!(error.downcast_ref::<RecipeError>().unwrap().line, Some(3));
+        assert_eq!(
+            error.downcast_ref::<RecipeError>().unwrap().line,
+            Some(line)
+        );
         error.to_string()
     };
     let full = Limits {
         full: Some(std::rc::Rc::new(|| true)),
         ..Limits::default()
     };
-    assert!(message(full).contains("too much memory"));
+    assert!(message(full, 2).contains("too much memory"));
     let late = Limits {
         stop: Some(std::rc::Rc::new(|| true)),
         ..Limits::default()
     };
-    assert!(message(late).contains("took too long"));
+    assert!(message(late, 3).contains("took too long"));
+}
+
+/// The script itself is quick, but not the search for what is behind the title.
+#[test]
+fn the_protection_of_the_title_has_a_time_limit() {
+    let script = "let a = []; for i in 0..9900 { a.push([i % 1200, 500]); }\nfor i in 0..50 { line(a, \"#fff\", 2000); }";
+    let start = std::time::Instant::now();
+    let options = RecipeOptions {
+        limits: Limits {
+            stop: Some(std::rc::Rc::new(move || start.elapsed().as_secs_f32() > 1.)),
+            ..Limits::default()
+        },
+        ..RecipeOptions::default()
+    };
+    let recipe = format!("title: Wind\n---\n{script}");
+    let error = paintings().paint(&recipe, &options).err().unwrap();
+    assert!(error.to_string().contains("took too long"), "{}", error);
+    assert!(start.elapsed().as_secs_f32() < 2.);
+}
+
+#[test]
+fn curves_are_near_their_straight_parts() {
+    use crate::P2;
+    let points = [P2::new(0., 0.), P2::new(600., 600.), P2::new(1200., 0.)];
+    let (line, distance) = crate::script::shapes::flat(&points);
+    assert!(
+        distance <= 0.1 && line.len() > 20,
+        "{} {}",
+        distance,
+        line.len()
+    );
+    let (line, distance) = crate::script::shapes::flat(&[P2::new(0., 0.), P2::new(9., 9.)]);
+    assert!(distance <= 0.1 && line.len() < 10);
+}
+
+/// The squares around the letters have the colors of the photo too.
+#[test]
+fn bright_photos_get_no_shade_behind_dark_letters() {
+    let mut file = std::io::Cursor::new(vec![]);
+    let pixels = image::RgbImage::from_pixel(120, 63, image::Rgb([250; 3]));
+    pixels.write_to(&mut file, image::ImageFormat::Png).unwrap();
+    let photo = |_: &str| Image::from_bytes(file.get_ref().clone());
+    let options = RecipeOptions {
+        photos: &photo,
+        ..RecipeOptions::default()
+    };
+    let recipe = "title: Wind\nphoto: snow.jpg\n---\nphoto(); title(\"#000\");";
+    let picture = paintings().paint(recipe, &options).unwrap();
+    assert_eq!(picture.canvas().elements().len(), 2);
 }
 
 #[test]
@@ -217,6 +269,10 @@ fn scripts_reach_nothing_else() {
         "import \"a\" as a;",
         "let a = timestamp();",
         "let a = open(\"/etc/hosts\");",
+        "sleep(100000);",
+        "sleep(1e5);",
+        "Fn(\"sleep\").call(100000);",
+        "100000.sleep();",
     ] {
         mistake(script);
     }

@@ -9,7 +9,7 @@ use crate::{
 use euclid::approxeq::ApproxEq;
 use lyon_path::{Path, builder::WithSvg, path::BuilderImpl};
 use palette::{Alpha, LinSrgb, LinSrgba, convert::IntoColorUnclamped};
-use std::rc::Rc;
+use std::{collections::HashMap, rc::Rc};
 
 /// How the ends of lines look.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
@@ -228,8 +228,40 @@ impl Canvas {
             return;
         }
         if self.count(other.paths, other.points) {
-            self.elements.extend_from_slice(&other.elements);
-            self.description = other.description.clone();
+            // Elements with the same clip still share it.
+            let mut clips = HashMap::new();
+            for element in &other.elements {
+                let mut clip = self.clip.clone();
+                for inner in Clip::chain(element.clip.as_ref()) {
+                    let level = clip.as_ref().map_or(0, |clip| clip.level) + 1;
+                    if level > Clip::MAX_LEVEL {
+                        let problem = "there are too many clips inside of each other";
+                        self.problem.get_or_insert(problem.to_string());
+                        return;
+                    }
+                    let outer = clip.take();
+                    clip = Some(match outer {
+                        None => inner,
+                        Some(outer) => clips
+                            .entry((Rc::as_ptr(&outer), Rc::as_ptr(&inner)))
+                            .or_insert_with(|| {
+                                Rc::new(Clip {
+                                    outer: Some(outer.clone()),
+                                    level,
+                                    shapes: inner.shapes.clone(),
+                                })
+                            })
+                            .clone(),
+                    });
+                }
+                self.elements.push(Element {
+                    clip,
+                    ..element.clone()
+                });
+            }
+            if other.description.is_some() {
+                self.description = other.description.clone();
+            }
         }
     }
 
@@ -526,5 +558,35 @@ mod test {
         let hsl: Hsl = Hsl::new(0., 1., 0.25);
         assert_eq!(convert(hsv), LinSrgb::new(0.5, 0., 0.));
         assert_eq!(convert(hsl), LinSrgb::new(0.5, 0., 0.));
+    }
+
+    #[test]
+    fn pictures_stay_inside_of_clips() {
+        use crate::{Context, Ellipse, Filled, Picture, World};
+        let world = World::new(100., 100., 0);
+        let circle = |radius| Filled(Ellipse::circle(P2::new(50., 50.), radius));
+        let picture = Picture::paint(world, 0, |_, _| {
+            Ok(move |_: Context, canvas: &mut Canvas| {
+                canvas.paint(Filled(world));
+                canvas.clip(circle(20.), |canvas| {
+                    canvas.paint(Filled(world));
+                    canvas.paint(Filled(world));
+                });
+            })
+        })
+        .unwrap();
+        let mut canvas = Canvas::new(1.);
+        canvas.set_description("Two circles");
+        canvas.clip(circle(40.), |canvas| picture.paint(canvas));
+        let levels: Vec<_> = canvas
+            .elements()
+            .iter()
+            .map(|element| element.clip.as_ref().unwrap().level)
+            .collect();
+        assert_eq!(levels, [1, 2, 2]);
+        let clip = |i: usize| canvas.elements()[i].clip.as_ref().unwrap();
+        assert!(Rc::ptr_eq(clip(1), clip(2)));
+        assert!(Rc::ptr_eq(clip(0), clip(1).outer.as_ref().unwrap()));
+        assert_eq!(canvas.description(), Some("Two circles"));
     }
 }

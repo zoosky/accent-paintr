@@ -60,7 +60,11 @@ pub fn run_recipe() -> Result<()> {
         job.paint(job.options.world.into())?;
     }
     let options = job.options.clone();
-    run_loop(options, Controls::default(), watched, |_, world, _, _| {
+    let controls = Controls {
+        file: Some(job.recipe.clone()),
+        ..Controls::default()
+    };
+    run_loop(options, controls, watched, |_, world, _, _| {
         let picture = job.paint(world)?;
         Ok(move |_: Context, canvas: &mut Canvas| picture.paint(canvas))
     })

@@ -54,7 +54,11 @@ pub fn scripted(
         limits,
     };
     let (shapes, ink) = run(script, setting, rng)?;
-    let letters = protect(&title, ink, &shapes);
+    let letters = protect(&title, ink, &shapes, limits).ok_or_else(|| crate::RecipeError {
+        line: None,
+        column: None,
+        message: "the script took too long, paint fewer or shorter lines".to_string(),
+    })?;
     let description = basics.describe("a painted illustration");
     Ok(move |_: Context, canvas: &mut Canvas| {
         canvas.set_description(&description);
