@@ -51,14 +51,14 @@ count "$pictures" 'width="600" height="315"' 1
 count "$pictures" 'width="200" height="105"' 1
 # Photos have the size of the picture, and Accent finds all of them.
 photos=output/trips/glacier/index.html
-count "$photos" '="/content-media/trips/glacier/glacier-1200w-630h.jpg"' 1
-count "$photos" '="/content-media/trips/glacier/glacier-600w-900h.jpg"' 1
-count "$photos" '="/media/shared-1200w-630h.jpg"' 1
-count output/de/trips/glacier/index.html '="/content-media/trips/glacier/glacier-1200w-630h.jpg"' 1
-[ "$(find output -name '*-1200w-630h.jpg' | wc -l)" -eq 4 ] || fail "photos are missing"
+count "$photos" '="/content-media/trips/glacier/glacier-1200w-630h-cover.jpg"' 1
+count "$photos" '="/content-media/trips/glacier/glacier-600w-900h-cover.jpg"' 1
+count "$photos" '="/media/shared-1200w-630h-cover.jpg"' 1
+count output/de/trips/glacier/index.html '="/content-media/trips/glacier/glacier-1200w-630h-cover.jpg"' 1
+[ "$(find output -name '*-1200w-630h-cover.jpg' | wc -l)" -eq 4 ] || fail "photos are missing"
 # For a site in a subfolder.
 accent build --clean --base-path /sub --output output-2 > output-2.log 2>&1 || fail "accent build: $(cat output-2.log)"
-count output-2/trips/glacier/index.html '="/sub/content-media/trips/glacier/glacier-1200w-630h.jpg"' 1
+count output-2/trips/glacier/index.html '="/sub/content-media/trips/glacier/glacier-1200w-630h-cover.jpg"' 1
 # Texts of the author are not markup.
 count output/markup/index.html '“Signs such as &lt;b&gt; &amp; ' 1
 count output/markup/index.html '<script>alert(1)' 0

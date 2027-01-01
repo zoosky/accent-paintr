@@ -7,7 +7,7 @@ runs:
   - name: Install accent
     shell: bash
     env:
-      ACCENT_VERSION: v0.30.0-rc.9
+      ACCENT_VERSION: v0.30.0-rc.10
     run: |
       curl -fsSL "https://raw.githubusercontent.com/AccentCMS/accent/$ACCENT_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
       sh "$RUNNER_TEMP/install.sh" --require-verify

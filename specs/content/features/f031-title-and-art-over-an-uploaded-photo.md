@@ -17,7 +17,7 @@ acceptance:
   - text: "It works on a site in a subfolder, with folders that have a number, and in several languages"
     done: true
   - text: "A replaced photo is shown after the next build, without clearing the cache of Accent"
-    done: false
+    done: true
   - text: "Only photos of the site work, no address of another server"
     done: true
   - text: "The title is readable on a white and on a black photo"
@@ -85,6 +85,16 @@ These limits are in Accent 0.30.0-rc.9, and not in the plugin:
 - Two photos with the same name and different types, such as `storm.jpg` and `storm.png`, give the same file in `accent build`.
 
 The plugin also does not know the folder of a page that sets its own address with `url` or `permalinks`. Then the recipe needs the full address of the photo. A new value from Accent with the folder of the page can remove this limit, and also the setting for the languages.
+
+Tests on 2027-01-01 with Accent 0.30.0-rc.10 show that most of these limits are gone:
+
+- After a photo is replaced, `accent build` makes it new without `--clean`.
+- Accent turns a photo that a phone stored on its side.
+- Transparent parts are white.
+- `storm.jpg` and `storm.png` give two files.
+- For a page such as `storm.md`, or a page with its own `url`, `accent build` finds the photo. `accent serve` does not find it, because the plugin still uses the address of the page.
+
+Accent 0.30.0-rc.10 also gives the plugin the folder of the page, as the value `media-folder`. The plugin does not use it yet.
 
 ## Open Questions
 
