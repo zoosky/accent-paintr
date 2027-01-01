@@ -84,7 +84,7 @@ Rhai has a function `sleep`, which no limit can stop. Thus a script gets an erro
 
 **The same numbers everywhere.** The plugin contains its own `sin` and `cos`, so they do not depend on the computer. The desktop tool now uses the same functions, from the crate `libm`. The operator `**` also uses them. It starts at the left, so `2 ** 3 ** 2` is 64.
 
-`tests/shared/script.svg` is a picture with all calls. macOS and WebAssembly give the same bytes. CI compares Linux after the next push.
+`tests/shared/script.svg` is a picture with all calls. macOS, Linux and WebAssembly give the same bytes. CI compares them after each change.
 
 **The desktop tool.** The new program `accent-paintr` paints a recipe file. With `--watch`, it starts again when the file changes. The options of the command line are stronger than the lines of the recipe.
 
