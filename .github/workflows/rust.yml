@@ -55,7 +55,7 @@ jobs:
       contents: read
 
     env:
-      ACCENT_VERSION: v0.30.0-rc.9
+      ACCENT_VERSION: v0.30.0-rc.11
       CARGO_COMPONENT_VERSION: 0.21.1
       WASM_TOOLS_VERSION: 1.252.0
       WASM_TOOLS_SHA256: 097b1181d5b2bc3f2ebc44b4e72edf18308902023f1f1483a1a7dc1268ea988d

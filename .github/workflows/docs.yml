@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 env:
-  ACCENT_VERSION: v0.30.0-rc.9
+  ACCENT_VERSION: v0.30.0-rc.11
 
 # Let a running deployment finish, then deploy the newest commit.
 concurrency:
